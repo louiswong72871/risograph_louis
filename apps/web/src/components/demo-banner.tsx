@@ -7,6 +7,7 @@ const LABELS = [
   ["stripe", "Stripe 收款"],
   ["r2", "R2 檔案"],
   ["n8n", "n8n 通知"],
+  ["payme", "PayMe 收款"],
 ] as const;
 
 export function DemoBanner() {

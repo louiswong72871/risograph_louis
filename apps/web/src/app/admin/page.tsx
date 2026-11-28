@@ -12,6 +12,7 @@ import type { FinanceTotals } from "@/lib/types";
 type Summary = {
   realized: FinanceTotals;
   unpaidCount: number;
+  awaitingPaymeCount: number;
   byStatus: { pending: number; printing: number; completed: number };
 };
 
@@ -81,7 +82,7 @@ export default function AdminHomePage() {
       ) : null}
       {summary ? (
         <p className="mt-6 text-sm">
-          待印 {summary.byStatus.pending} · 印製中 {summary.byStatus.printing} · 完成 {summary.byStatus.completed} · 未付款 {summary.unpaidCount}
+          待印 {summary.byStatus.pending} · 印製中 {summary.byStatus.printing} · 完成 {summary.byStatus.completed} · 未付款 {summary.unpaidCount} · PayMe 待確認 {summary.awaitingPaymeCount}
           {totals ? ` · 紙張成本 ${formatTwd(totals.paperCostCents)} · 其他 ${formatTwd(totals.otherCostCents)}` : ""}
         </p>
       ) : null}

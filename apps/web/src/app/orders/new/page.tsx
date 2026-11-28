@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatTwd } from "@/lib/money";
+import type { CheckoutMethod } from "@/lib/payme";
 import { MAX_COPIES, MIN_COPIES } from "@/lib/pricing";
 import type { PaperSize } from "@/lib/types";
 
@@ -22,8 +23,9 @@ type QuoteResponse = {
 const PAPERS: PaperSize[] = ["A4", "A3", "B5", "B4"];
 
 export default function NewOrderPage() {
-  const { user, loading } = useStudio();
+  const { user, loading, config } = useStudio();
   const router = useRouter();
+  const [method, setMethod] = useState<CheckoutMethod>("stripe");
   const [paperSize, setPaperSize] = useState<PaperSize>("A4");
   const [inkColorCount, setInkColorCount] = useState(1);
   const [copyQuantity, setCopyQuantity] = useState(50);
@@ -56,9 +58,15 @@ export default function NewOrderPage() {
     return () => clearTimeout(handle);
   }, [user, paperSize, inkColorCount, copyQuantity]);
 
+  const paymeReady = Boolean(config?.integrations.payme);
+
   async function submit() {
     if (!file) {
       setError("請選擇 PDF、PNG 或 JPG。");
+      return;
+    }
+    if (method === "payme" && !paymeReady) {
+      setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
       return;
     }
     setSubmitting(true);
@@ -106,7 +114,7 @@ export default function NewOrderPage() {
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId: created.order.id }),
+        body: JSON.stringify({ orderId: created.order.id, method }),
       });
       const checkout = (await checkoutResponse.json()) as { error?: string; url?: string | null; demo?: boolean };
       if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
@@ -143,6 +151,49 @@ export default function NewOrderPage() {
         <h1 className="text-3xl font-black">建立孔版印單</h1>
         <p className="mt-2 text-sm text-muted-foreground">售價由伺服器依紙張、墨色與印量計算。客戶端不能改價。</p>
       </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>付款方式</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <fieldset className="grid gap-2">
+            <legend className="sr-only">付款方式</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="payment-method"
+                value="stripe"
+                checked={method === "stripe"}
+                onChange={() => setMethod("stripe")}
+              />
+              Stripe
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="payment-method"
+                value="payme"
+                checked={method === "payme"}
+                disabled={!paymeReady}
+                onChange={() => setMethod("payme")}
+              />
+              {paymeReady ? "PayMe" : "PayMe（待設定）"}
+            </label>
+            {method === "payme" && paymeReady ? (
+              <p className="text-sm leading-6 text-muted-foreground">
+                選好後填寫下面的印單。應付金額由伺服器計算並記在訂單上。個人 PayMe
+                收款連結不能自動確認入帳，PayMe 頁面可能要再輸入一次金額。送出後訂單維持「PayMe
+                待確認」，工作室核對到帳後才會標成已付款。
+              </p>
+            ) : null}
+            {!paymeReady ? (
+              <p className="text-sm leading-6 text-muted-foreground">
+                PayMe 待設定。留空就不會前往付款，也不會把訂單標成已付款。
+              </p>
+            ) : null}
+          </fieldset>
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>印刷規格</CardTitle>
@@ -207,13 +258,30 @@ export default function NewOrderPage() {
             )}
           </div>
           {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
-          <Button disabled={submitting || !user} onClick={() => void submit()}>
-            {submitting ? "送出中…" : "建立訂單並前往付款"}
+          <Button
+            disabled={submitting || !user || (method === "payme" && !paymeReady)}
+            onClick={() => void submit()}
+          >
+            {submitLabel(submitting, method, paymeReady)}
           </Button>
         </CardContent>
       </Card>
     </main>
   );
+}
+
+function submitLabel(submitting: boolean, method: CheckoutMethod, paymeReady: boolean): string {
+  if (submitting) return "送出中…";
+  switch (method) {
+    case "payme":
+      return paymeReady ? "建立訂單並前往 PayMe" : "待設定";
+    case "stripe":
+      return "建立訂單並前往付款";
+    default: {
+      const exhaustive: never = method;
+      return exhaustive;
+    }
+  }
 }
 
 function parsePaper(value: string): PaperSize {

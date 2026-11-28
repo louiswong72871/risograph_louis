@@ -1,9 +1,12 @@
+import { readPaymePaymentUrl } from "@/lib/payme";
+
 export type IntegrationStatus = {
   demoMode: boolean;
   supabase: boolean;
   stripe: boolean;
   r2: boolean;
   n8n: boolean;
+  payme: boolean;
   supabaseUrl: string | null;
   supabaseAnonKey: string | null;
   serviceRoleKey: string | null;
@@ -28,12 +31,14 @@ export function integrationStatus(): IntegrationStatus {
       filled("R2_BUCKET"),
   );
   const n8n = Boolean(filled("N8N_WEBHOOK_URL") && filled("N8N_WEBHOOK_SECRET"));
+  const payme = Boolean(readPaymePaymentUrl(process.env.PAYME_PAYMENT_URL));
   return {
     demoMode: !supabase,
     supabase,
     stripe,
     r2,
     n8n,
+    payme,
     supabaseUrl,
     supabaseAnonKey,
     serviceRoleKey,

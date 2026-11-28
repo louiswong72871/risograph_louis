@@ -13,6 +13,7 @@ export async function GET(request: Request) {
         stripe: status.stripe,
         r2: status.r2,
         n8n: status.n8n,
+        payme: status.payme,
       },
     },
     200,

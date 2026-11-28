@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { integrationStatus } from "@/lib/env";
+import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Role } from "@/lib/types";
 
 type ProfileRow = {
@@ -132,7 +133,7 @@ export class SupabaseOrderRepository {
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
-      .eq("payment_status", "unpaid")
+      .in("payment_status", [...UNSETTLED_PAYMENT_STATUSES])
       .select("id");
     if (error) throw new Error(error.message);
     if (!data || data.length === 0) return null;
