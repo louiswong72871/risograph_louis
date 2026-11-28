@@ -1,0 +1,143 @@
+# 孔版印務社
+
+這是一個給學生看的起步專案。顧客可以在網頁或手機建立孔版印刷訂單；店務可以在網頁看訂單、改印製狀態，並記錄每一張單的營收與墨水成本，算出毛利。
+
+還沒申請 Supabase、Stripe、Cloudflare R2 或 n8n 也可以把兩個 App 跑起來。畫面上會寫 **示範／待設定模式（Demo / Setup mode）**。那種狀態不會真的收款，也不會把檔案傳到雲端。
+
+## 資料夾
+
+```text
+apps/web          網頁與唯一的後端（Next.js）
+apps/mobile       顧客用的 Expo App
+supabase/migrations   資料表與 RLS
+automation        預設停用的 n8n 流程
+docs              專案計畫與核准範圍
+```
+
+`apps/web` 和 `apps/mobile` 各有自己的 `package.json` 與 `package-lock.json`。不要在根目錄用 npm workspaces 把它們捆在一起。
+
+## 需要先裝好的東西
+
+- Node.js 22 或更新的版本
+- npm
+- 看手機時：手機上的 Expo Go，或模擬器。電腦與手機要在同一個 Wi-Fi
+
+## 啟動網頁
+
+在專案根目錄：
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+瀏覽器打開 [http://127.0.0.1:43123](http://127.0.0.1:43123)。請用這個位址。開發模式預設只信任 `localhost` 與 `127.0.0.1`；用別的主機名稱開頁時，Next 會擋住開發用的腳本，黃條和登入按鈕就不會動。手機打 API 不受這條限制。
+
+1. 首頁會看到工作室介紹，上方有黃色的示範模式提示。
+2. 到「登入」，選「以顧客身分繼續」，建立一張印單。示範模式不會打開 Stripe，訂單會標成「示範入帳」。
+3. 登出後改選「以店務管理員身分繼續」，打開「店務」。你會看到營收、墨水成本與毛利。改成本後再儲存，毛利會重算。
+
+網頁聽在 `0.0.0.0:43123`，所以區網裡的手機連得到這台電腦。
+
+## 啟動手機
+
+另開一個終端機：
+
+```bash
+cd apps/mobile
+cp .env.example .env
+npm install
+npm run start
+```
+
+`.env` 裡的 `EXPO_PUBLIC_API_URL` 要改成你電腦的區網 IP，例如 `http://192.168.1.20:43123`。不要寫 `localhost`：手機上的 localhost 是手機自己。
+
+看 IP 的方式：
+
+- macOS：系統設定 → 網路，或在終端機跑 `ipconfig getifaddr en0`
+- Windows：`ipconfig`，看無線網路的 IPv4
+- Linux：`ip addr`
+
+預覽方式：
+
+- **Expo Go**：終端機的 QR code 用手機相機或 Expo Go 掃描。
+- **模擬器**：在 Expo 終端機按 `i`（iOS，需要 Mac）或 `a`（Android 模擬器）。模擬器有時可以用 `http://10.0.2.2:43123`（Android）或電腦 IP。
+- 改完 `.env` 要停掉 Expo 再啟動。公開的 `EXPO_PUBLIC_` 變數是在啟動時讀的。
+
+手機這一版只有顧客流程。店務看板在網頁。
+
+## 環境變數放哪裡
+
+| 檔案 | 你要做的事 |
+| --- | --- |
+| `apps/web/.env.example` | 複製成 `apps/web/.env.local`，再填值 |
+| `apps/mobile/.env.example` | 複製成 `apps/mobile/.env`，再填 API 網址 |
+| `apps/web/.dev.vars.example` | 以後部署 Workers 才用，現在保持空白 |
+
+這些複製出來的檔案已經被 git 忽略。範例檔裡沒有真實金鑰。
+
+可以放進 `NEXT_PUBLIC_` / `EXPO_PUBLIC_` 的只有 Supabase 的網址與 anon key。anon key 設計上就是給瀏覽器的，真正擋住資料的是 RLS。**service role、Stripe 密鑰、R2 密鑰、n8n 密鑰、webhook 密鑰只能留在 `apps/web` 的伺服器環境。**
+
+改了 `NEXT_PUBLIC_` 之後要重新啟動 `npm run dev`。正式 `npm run build` 會把公開變數包進前端，所以 build 之前就要填好。
+
+共用專案 **louiswong72871's Project** 已經有別的 `public.profiles` 與 `public.orders`。這個 App 只用已套用的 `supabase/migrations/20261128140000_init_rs_risograph.sql`（`rs_profiles`、`rs_orders`、`rs_stripe_events`）。不要再執行它，也不要執行未加前綴的 `20261127140000_init_risograph.sql`。
+
+第一個店務管理員：在 Supabase SQL 執行
+
+```sql
+update public.rs_profiles set role = 'admin' where email = 'you@example.com';
+```
+
+或在 `.env.local` 設定 `ADMIN_EMAILS=you@example.com`。那個人登入後，後端會把資料庫角色升成 admin。
+
+## 已經檢查過的事
+
+在這個專案寫成的當下，於本機跑過：
+
+- `apps/web`：`npm test`、`npm run lint`、`npm run typecheck`、`npm run build`
+- 用本機伺服器點過首頁、示範下單、店務看板的毛利
+- `apps/mobile`：`npm run typecheck`，以及當時環境允許的 Expo doctor / export
+
+單元測試涵蓋售價與毛利、R2 上傳前的檔案檢查、Stripe webhook 驗簽與重複入帳。
+
+## 還沒做、需要你的帳號或裝置
+
+- Supabase：前綴資料表已經在共用專案上。打開 Google 登入，用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。
+- Cloudflare R2：建立私人桶、填 API token、套用 `apps/web/r2-cors.example.json`，再真的上傳一個 PDF。
+- Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
+- n8n：匯入 `automation/order-status-notification.json`，保持停用，直到你在 n8n 裡建好 Header Auth。
+- 手機：用實體裝置與區網 IP 走一次下單。這台開發環境沒有你的手機。
+
+不要把練習用的免費專案直接拿去收真實客戶的錢。Supabase 免費專案可能因閒置暫停，R2 免費額度也有上限。細節在 `docs/project-plan.md`。
+
+## 第一個練習
+
+1. 打開 `apps/web/src/lib/brand.ts`。
+2. 把 `STUDIO_NAME` 從 `孔版印務社` 改成你自己的工作室名字。
+3. 存檔。`npm run dev` 會重新載入，看頁首標題。
+4. 手機的標題在 `apps/mobile/src/lib/brand.ts`，改完要重新載入 Expo。
+
+改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用 migration 裡的 `rs_enforce_order_insert()`，否則資料庫與 API 會算出不同的售價。不要去改共用專案上未加前綴的表。
+
+## 常用指令
+
+在 `apps/web`：
+
+```bash
+npm test
+npm run lint
+npm run typecheck
+npm run build
+npm run start
+```
+
+在 `apps/mobile`：
+
+```bash
+npm run typecheck
+npx expo-doctor
+npx expo export --platform web --output-dir dist
+```
+
+Workers 的部署筆記在 `apps/web/CLOUDFLARE.md`。這一版沒有部署。
