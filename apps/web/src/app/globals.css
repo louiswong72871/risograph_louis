@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f3ecdf;
+  --foreground: #1a1612;
+  --card: #fffaf2;
+  --card-foreground: #1a1612;
+  --primary: #e23b6a;
+  --primary-foreground: #fffaf2;
+  --secondary: #2346d6;
+  --secondary-foreground: #fffaf2;
+  --muted: #e7dcc8;
+  --muted-foreground: #5c5348;
+  --accent: #f2c94c;
+  --accent-foreground: #1a1612;
+  --border: #1a1612;
+  --input: #1a1612;
+  --ring: #e23b6a;
+  --destructive: #9f1239;
+  --radius: 0.7rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --font-sans: var(--font-sans);
+}
+
+body {
+  background:
+    radial-gradient(circle at 12% 8%, rgb(226 59 106 / 0.16), transparent 28%),
+    radial-gradient(circle at 90% 0%, rgb(35 70 214 / 0.14), transparent 26%),
+    var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), "Noto Sans TC", sans-serif;
+}
+
+::selection {
+  background: #f2c94c;
+  color: #1a1612;
+}
