@@ -1,0 +1,14 @@
+{
+  "name": "risograph-studio",
+  "private": true,
+  "description": "孔版印務社學生起步專案。兩個 app 各自有 package.json，這裡只是捷徑指令。",
+  "scripts": {
+    "web:dev": "npm run dev --prefix apps/web",
+    "web:lint": "npm run lint --prefix apps/web",
+    "web:typecheck": "npm run typecheck --prefix apps/web",
+    "web:test": "npm run test --prefix apps/web",
+    "web:build": "npm run build --prefix apps/web",
+    "mobile:start": "npm run start --prefix apps/mobile",
+    "mobile:typecheck": "npm run typecheck --prefix apps/mobile"
+  }
+}
