@@ -1,0 +1,189 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import { integrationStatus } from "@/lib/env";
+import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Role } from "@/lib/types";
+
+type ProfileRow = {
+  email: string | null;
+  display_name: string | null;
+  role: Role;
+};
+
+type OrderRow = {
+  id: string;
+  user_id: string;
+  paper_size: PaperSize;
+  ink_color_count: number;
+  copy_quantity: number;
+  r2_object_key: string | null;
+  file_name: string | null;
+  status: PrintStatus;
+  payment_status: PaymentStatus;
+  stripe_session_id: string | null;
+  revenue_cents: number;
+  ink_cost_cents: number;
+  paper_cost_cents: number;
+  other_cost_cents: number;
+  created_at: string;
+  updated_at: string;
+  rs_profiles: ProfileRow | ProfileRow[] | null;
+};
+
+const ORDER_COLUMNS =
+  "id, user_id, paper_size, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, rs_profiles(email, display_name, role)";
+
+let client: SupabaseClient | null = null;
+
+function serviceClient(): SupabaseClient {
+  const status = integrationStatus();
+  if (!status.supabaseUrl || !status.serviceRoleKey) {
+    throw new Error("Supabase service role is not configured.");
+  }
+  if (!client) {
+    client = createClient(status.supabaseUrl, status.serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return client;
+}
+
+export class SupabaseOrderRepository {
+  listForUser(userId: string): Promise<Order[]> {
+    return this.query(userId);
+  }
+
+  listAll(): Promise<Order[]> {
+    return this.query();
+  }
+
+  async get(id: string): Promise<Order | null> {
+    const { data, error } = await serviceClient()
+      .from("rs_orders")
+      .select(ORDER_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? mapOrder(data as unknown as OrderRow) : null;
+  }
+
+  async insert(order: Order): Promise<Order> {
+    const { error } = await serviceClient().from("rs_orders").insert({
+      id: order.id,
+      user_id: order.userId,
+      paper_size: order.paperSize,
+      ink_color_count: order.inkColorCount,
+      copy_quantity: order.copyQuantity,
+      r2_object_key: order.r2ObjectKey,
+      file_name: order.fileName,
+      status: "pending",
+      payment_status: "unpaid",
+      stripe_session_id: null,
+      revenue_cents: order.revenueCents,
+      ink_cost_cents: order.inkCostCents,
+      paper_cost_cents: order.paperCostCents,
+      other_cost_cents: order.otherCostCents,
+    });
+    if (error) throw new Error(error.message);
+    const stored = await this.get(order.id);
+    if (!stored) throw new Error("寫入訂單後讀不到資料。");
+    return stored;
+  }
+
+  async update(id: string, patch: OrderPatch): Promise<Order | null> {
+    const row: Record<string, string | number | null> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.status) row.status = patch.status;
+    if (patch.paymentStatus) row.payment_status = patch.paymentStatus;
+    if (patch.stripeSessionId !== undefined) row.stripe_session_id = patch.stripeSessionId;
+    if (patch.revenueCents !== undefined) row.revenue_cents = patch.revenueCents;
+    if (patch.inkCostCents !== undefined) row.ink_cost_cents = patch.inkCostCents;
+    if (patch.paperCostCents !== undefined) row.paper_cost_cents = patch.paperCostCents;
+    if (patch.otherCostCents !== undefined) row.other_cost_cents = patch.otherCostCents;
+    const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
+    if (error) throw new Error(error.message);
+    return this.get(id);
+  }
+
+  async hasStripeEvent(eventId: string): Promise<boolean> {
+    const { data, error } = await serviceClient()
+      .from("rs_stripe_events")
+      .select("id")
+      .eq("id", eventId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  }
+
+  async recordStripeEvent(eventId: string, orderId: string): Promise<void> {
+    const { error } = await serviceClient().from("rs_stripe_events").insert({
+      id: eventId,
+      order_id: orderId,
+    });
+    if (error && error.code !== "23505") throw new Error(error.message);
+  }
+
+  async markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null> {
+    const { data, error } = await serviceClient()
+      .from("rs_orders")
+      .update({
+        payment_status: "paid",
+        stripe_session_id: sessionId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .eq("payment_status", "unpaid")
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) return null;
+    return this.get(id);
+  }
+
+  async listProfiles(): Promise<Array<{ id: string; email: string; displayName: string; role: Role }>> {
+    const { data, error } = await serviceClient()
+      .from("rs_profiles")
+      .select("id, email, display_name, role")
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      email: typeof row.email === "string" ? row.email : "",
+      displayName: typeof row.display_name === "string" ? row.display_name : "顧客",
+      role: row.role === "admin" ? "admin" : "customer",
+    }));
+  }
+
+  private async query(userId?: string): Promise<Order[]> {
+    let request = serviceClient().from("rs_orders").select(ORDER_COLUMNS).order("created_at", { ascending: false });
+    if (userId) request = request.eq("user_id", userId);
+    const { data, error } = await request;
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row) => mapOrder(row as unknown as OrderRow));
+  }
+}
+
+function mapOrder(row: OrderRow): Order {
+  const profile = Array.isArray(row.rs_profiles) ? row.rs_profiles[0] : row.rs_profiles;
+  const ink = row.ink_color_count;
+  const inkColorCount: InkColorCount = ink === 2 || ink === 3 ? ink : 1;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customerEmail: profile?.email ?? "",
+    customerName: profile?.display_name ?? "顧客",
+    paperSize: row.paper_size,
+    inkColorCount,
+    copyQuantity: row.copy_quantity,
+    r2ObjectKey: row.r2_object_key,
+    fileName: row.file_name,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    stripeSessionId: row.stripe_session_id,
+    revenueCents: row.revenue_cents,
+    inkCostCents: row.ink_cost_cents,
+    paperCostCents: row.paper_cost_cents,
+    otherCostCents: row.other_cost_cents,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}

@@ -1,0 +1,82 @@
+export const PAPER_SIZES = ["A3", "A4", "B4", "B5"] as const;
+export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
+export const PAYMENT_STATUSES = ["unpaid", "paid", "demo"] as const;
+export const ROLES = ["customer", "admin"] as const;
+
+export type PaperSize = (typeof PAPER_SIZES)[number];
+export type PrintStatus = (typeof PRINT_STATUSES)[number];
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+export type Role = (typeof ROLES)[number];
+export type InkColorCount = 1 | 2 | 3;
+
+export type Actor = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  source: "demo" | "supabase";
+};
+
+export type Order = {
+  id: string;
+  userId: string;
+  customerEmail: string;
+  customerName: string;
+  paperSize: PaperSize;
+  inkColorCount: InkColorCount;
+  copyQuantity: number;
+  r2ObjectKey: string | null;
+  fileName: string | null;
+  status: PrintStatus;
+  paymentStatus: PaymentStatus;
+  stripeSessionId: string | null;
+  revenueCents: number;
+  inkCostCents: number;
+  paperCostCents: number;
+  otherCostCents: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OrderPatch = {
+  status?: PrintStatus;
+  paymentStatus?: PaymentStatus;
+  stripeSessionId?: string | null;
+  revenueCents?: number;
+  inkCostCents?: number;
+  paperCostCents?: number;
+  otherCostCents?: number;
+};
+
+export type CustomerRecord = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  orderCount: number;
+  realizedRevenueCents: number;
+};
+
+export type FinanceTotals = {
+  orderCount: number;
+  revenueCents: number;
+  inkCostCents: number;
+  paperCostCents: number;
+  otherCostCents: number;
+  grossProfitCents: number;
+};
+
+export const DEMO_USERS = {
+  customer: {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "customer.demo@risograph.local",
+    displayName: "示範顧客",
+    role: "customer" as const,
+  },
+  admin: {
+    id: "00000000-0000-4000-8000-000000000002",
+    email: "admin.demo@risograph.local",
+    displayName: "示範店務",
+    role: "admin" as const,
+  },
+};
