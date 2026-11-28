@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Noto_Sans_TC } from "next/font/google";
 
+import Link from "next/link";
+
 import { DemoBanner } from "@/components/demo-banner";
 import { SiteHeader } from "@/components/site-header";
 import { StudioProvider } from "@/components/studio-provider";
@@ -29,8 +31,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <SiteHeader />
           <DemoBanner />
           <div className="flex-1">{children}</div>
-          <footer className="border-t-2 border-foreground px-4 py-6 text-center text-xs text-muted-foreground">
-            教學用起步專案。實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe，不使用 App 內購。
+          <footer className="border-t-2 border-foreground">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-8 text-xs font-black">
+              <span>{STUDIO_NAME}</span>
+              <Link href="/orders/new">建立印單</Link>
+            </div>
           </footer>
         </StudioProvider>
       </body>

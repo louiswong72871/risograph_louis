@@ -1,4 +1,4 @@
-import type { PaperSize, PaymentStatus, PrintStatus } from "@/lib/types";
+import type { PaperSize, PaymentStatus, PrintStatus, Role } from "@/lib/types";
 
 export function printStatusLabel(status: PrintStatus): string {
   switch (status) {
@@ -44,6 +44,16 @@ export function paperSizeLabel(size: PaperSize): string {
       const exhaustive: never = size;
       return exhaustive;
     }
+  }
+}
+
+export function parseRole(value: unknown): Role | null {
+  switch (value) {
+    case "customer":
+    case "admin":
+      return value;
+    default:
+      return null;
   }
 }
 

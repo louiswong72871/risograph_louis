@@ -1,4 +1,5 @@
-import type { FinanceTotals, PaymentStatus } from "@/lib/types";
+import { quoteOrder } from "@/lib/pricing";
+import type { FinanceTotals, Order, PaymentStatus } from "@/lib/types";
 
 export type CostInput = {
   revenueCents: number;
@@ -25,6 +26,40 @@ export function summarizeOrders(orders: CostInput[]): FinanceTotals {
     orderCount: orders.length,
     ...totals,
     grossProfitCents: grossProfitCents(totals),
+  };
+}
+
+export type CostLines = {
+  inkCostCents: number;
+  paperCostCents: number;
+  otherCostCents: number;
+};
+
+export type CostComparison = {
+  suggested: CostLines;
+  delta: CostLines;
+};
+
+export function compareOrderCost(
+  order: Pick<Order, "paperSize" | "inkColorCount" | "copyQuantity"> & CostLines,
+): CostComparison {
+  const quote = quoteOrder({
+    paperSize: order.paperSize,
+    inkColorCount: order.inkColorCount,
+    copyQuantity: order.copyQuantity,
+  });
+  const suggested: CostLines = {
+    inkCostCents: quote.suggestedInkCostCents,
+    paperCostCents: quote.suggestedPaperCostCents,
+    otherCostCents: quote.suggestedOtherCostCents,
+  };
+  return {
+    suggested,
+    delta: {
+      inkCostCents: order.inkCostCents - suggested.inkCostCents,
+      paperCostCents: order.paperCostCents - suggested.paperCostCents,
+      otherCostCents: order.otherCostCents - suggested.otherCostCents,
+    },
   };
 }
 

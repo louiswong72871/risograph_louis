@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { integrationStatus } from "@/lib/env";
-import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Role } from "@/lib/types";
+import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -31,6 +31,8 @@ type OrderRow = {
 
 const ORDER_COLUMNS =
   "id, user_id, paper_size, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, rs_profiles(email, display_name, role)";
+
+const PROFILE_COLUMNS = "id, email, display_name, role";
 
 let client: SupabaseClient | null = null;
 
@@ -139,18 +141,24 @@ export class SupabaseOrderRepository {
     return this.get(id);
   }
 
-  async listProfiles(): Promise<Array<{ id: string; email: string; displayName: string; role: Role }>> {
+  async listProfiles(): Promise<Profile[]> {
     const { data, error } = await serviceClient()
       .from("rs_profiles")
-      .select("id, email, display_name, role")
+      .select(PROFILE_COLUMNS)
       .order("created_at", { ascending: true });
     if (error) throw new Error(error.message);
-    return (data ?? []).map((row) => ({
-      id: String(row.id),
-      email: typeof row.email === "string" ? row.email : "",
-      displayName: typeof row.display_name === "string" ? row.display_name : "顧客",
-      role: row.role === "admin" ? "admin" : "customer",
-    }));
+    return (data ?? []).map(mapProfile);
+  }
+
+  async updateRole(id: string, role: Role): Promise<Profile | null> {
+    const { data, error } = await serviceClient()
+      .from("rs_profiles")
+      .update({ role })
+      .eq("id", id)
+      .select(PROFILE_COLUMNS)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? mapProfile(data) : null;
   }
 
   private async query(userId?: string): Promise<Order[]> {
@@ -160,6 +168,15 @@ export class SupabaseOrderRepository {
     if (error) throw new Error(error.message);
     return (data ?? []).map((row) => mapOrder(row as unknown as OrderRow));
   }
+}
+
+function mapProfile(row: { id: unknown; email: unknown; display_name: unknown; role: unknown }): Profile {
+  return {
+    id: String(row.id),
+    email: typeof row.email === "string" ? row.email : "",
+    displayName: typeof row.display_name === "string" ? row.display_name : "顧客",
+    role: row.role === "admin" ? "admin" : "customer",
+  };
 }
 
 function mapOrder(row: OrderRow): Order {

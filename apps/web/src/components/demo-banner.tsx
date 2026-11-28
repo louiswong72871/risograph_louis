@@ -3,29 +3,26 @@
 import { useStudio } from "@/components/studio-provider";
 
 const LABELS = [
-  ["supabase", "Supabase 登入"],
-  ["stripe", "Stripe 收款"],
-  ["r2", "R2 檔案"],
-  ["n8n", "n8n 通知"],
+  ["supabase", "登入"],
+  ["stripe", "收款"],
+  ["r2", "檔案"],
+  ["n8n", "通知"],
 ] as const;
 
 export function DemoBanner() {
   const { config, loading } = useStudio();
   if (loading || !config) return null;
   const missing = LABELS.filter(([key]) => !config.integrations[key]);
-  if (missing.length === 0) return null;
+  if (missing.length === 0 && !config.demoMode) return null;
   return (
-    <div className="border-b-2 border-foreground bg-accent text-accent-foreground">
-      <div className="mx-auto max-w-5xl px-4 py-3 text-sm">
-        <p className="font-black">
-          {config.demoMode ? "示範／待設定模式（Demo / Setup mode）" : "還有服務尚未設定"}
-        </p>
-        <p className="mt-1">
-          {missing.map(([, label]) => `${label}：未設定`).join(" · ")}
-          {config.demoMode
-            ? "。訂單只存在這台電腦，不會真的收款或上傳檔案。"
-            : "。缺少的服務會明確失敗，不會被當成已經接通。"}
-        </p>
+    <div className="mb-8 border-b-2 border-foreground bg-accent text-accent-foreground">
+      <div className="mx-auto flex max-w-6xl flex-wrap gap-3 px-6 py-3">
+        {config.demoMode ? <span className="rounded-md border-2 border-foreground bg-card px-2 py-1 text-xs font-black">示範</span> : null}
+        {missing.map(([key, label]) => (
+          <span key={key} className="rounded-md border-2 border-foreground bg-card px-2 py-1 text-xs font-black">
+            {label}
+          </span>
+        ))}
       </div>
     </div>
   );

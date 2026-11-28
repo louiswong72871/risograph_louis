@@ -1,17 +1,29 @@
 "use client";
 
 import { createBrowserClient } from "@supabase/ssr";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
+import { PngFrame } from "@/components/png-frame";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { sameOriginPath } from "@/lib/same-origin-path";
 
 export default function LoginPage() {
-  const { config, loading, refresh, user } = useStudio();
+  return (
+    <Suspense fallback={<main className="px-4 py-12">登入</main>}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
+  const { config, refresh, user } = useStudio();
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
+  const search = useSearchParams();
+  const [error, setError] = useState<string | null>(search.get("error") === "google" ? "Google 用戶端密碼不正確" : null);
   const [pending, setPending] = useState(false);
 
   async function chooseDemo(role: "customer" | "admin") {
@@ -29,7 +41,7 @@ export default function LoginPage() {
         return;
       }
       await refresh();
-      router.push(role === "admin" ? "/admin" : "/orders");
+      router.push(role === "admin" ? "/admin" : sameOriginPath(search.get("next"), window.location.origin));
     } catch {
       setError("無法進入示範模式。");
     } finally {
@@ -46,39 +58,38 @@ export default function LoginPage() {
       return;
     }
     const supabase = createBrowserClient(url, key);
+    const nextPath = sameOriginPath(search.get("next"), window.location.origin);
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}` },
     });
     if (oauthError) setError(oauthError.message);
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-12">
+    <main className="mx-auto max-w-lg px-6 py-16">
       <Card>
         <CardHeader>
           <CardTitle>登入</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
-          {loading ? <p>正在確認設定…</p> : null}
-          {user ? <p>你目前是 {user.displayName}（{user.role === "admin" ? "店務" : "顧客"}）。</p> : null}
+          <PngFrame alt="孔版印務社的登入" className="aspect-[4/3]" />
+          {user ? (
+            <Button asChild variant="outline">
+              <Link href="/member">{user.displayName}</Link>
+            </Button>
+          ) : null}
           {config?.demoMode ? (
             <>
-              <p className="text-sm leading-6">
-                Supabase 還沒設定，所以這是示範／待設定模式。選一個身分即可操作，這不是正式登入。
-              </p>
               <Button disabled={pending} onClick={() => void chooseDemo("customer")}>
-                以顧客身分繼續
+                顧客
               </Button>
               <Button disabled={pending} variant="secondary" onClick={() => void chooseDemo("admin")}>
-                以店務管理員身分繼續
+                店務
               </Button>
             </>
           ) : (
-            <>
-              <p className="text-sm leading-6">使用 Supabase OAuth。請先在 Supabase 啟用 Google 提供者，並把重新導向網址設為這個網站的 /auth/callback。</p>
-              <Button onClick={() => void signInWithGoogle()}>使用 Google 登入</Button>
-            </>
+            <Button onClick={() => void signInWithGoogle()}>Google 登入</Button>
           )}
           {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
         </CardContent>

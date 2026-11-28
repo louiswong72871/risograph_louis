@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { FlowPath } from "@/components/flow-path";
+import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
@@ -34,11 +36,10 @@ export default function OrdersPage() {
   }, [loading, user]);
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="mx-auto max-w-3xl px-6 py-12">
       <div className="mb-6 flex items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-black">我的訂單</h1>
-          <p className="mt-1 text-sm text-muted-foreground">只看你自己的印單與目前印製狀態。</p>
         </div>
         <Button asChild>
           <Link href="/orders/new">新印單</Link>
@@ -47,9 +48,9 @@ export default function OrdersPage() {
       {!loading && !user ? (
         <Card>
           <CardContent className="pt-5">
-            <p>請先登入。若還在示範模式，到登入頁選「以顧客身分繼續」。</p>
+            <FlowPath />
             <Button asChild className="mt-4">
-              <Link href="/login">前往登入</Link>
+              <Link href="/login">登入</Link>
             </Button>
           </CardContent>
         </Card>
@@ -58,7 +59,9 @@ export default function OrdersPage() {
       {user && orders === null && !error ? <p>正在讀取訂單…</p> : null}
       {user && orders?.length === 0 ? (
         <Card>
-          <CardContent className="pt-5">還沒有訂單。建立第一張孔版印單吧。</CardContent>
+          <CardContent className="grid gap-4 pt-5">
+            <FlowPath />
+          </CardContent>
         </Card>
       ) : null}
       <div className="grid gap-4">
@@ -72,6 +75,7 @@ export default function OrdersPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <PngFrame alt={artworkAlt(order.fileName)} className="aspect-square w-24" />
               <p>
                 {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · {formatTwd(order.revenueCents)}
               </p>

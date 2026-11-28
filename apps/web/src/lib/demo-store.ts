@@ -1,25 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { DEMO_USERS, type Order, type OrderPatch, type Role } from "@/lib/types";
-
-type DemoProfile = {
-  id: string;
-  email: string;
-  displayName: string;
-  role: Role;
-};
+import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
 
 type DemoDatabase = {
   orders: Order[];
   stripeEventIds: string[];
+  roles: Record<string, Role>;
 };
-
-const EMPTY: DemoDatabase = { orders: [], stripeEventIds: [] };
 
 export class DemoOrderRepository {
   private queue: Promise<void> = Promise.resolve();
-  private db: DemoDatabase = EMPTY;
+  private db: DemoDatabase;
   private readonly filePath: string;
 
   constructor(filePath = path.join(process.cwd(), ".data", "demo-db.json")) {
@@ -83,24 +75,36 @@ export class DemoOrderRepository {
     });
   }
 
-  listProfiles(): Promise<DemoProfile[]> {
+  listProfiles(): Promise<Profile[]> {
+    return this.run(() => this.profiles());
+  }
+
+  updateRole(id: string, role: Role): Promise<Profile | null> {
     return this.run(() => {
-      const known = new Map<string, DemoProfile>([
-        [DEMO_USERS.customer.id, DEMO_USERS.customer],
-        [DEMO_USERS.admin.id, DEMO_USERS.admin],
-      ]);
-      for (const order of this.db.orders) {
-        if (!known.has(order.userId)) {
-          known.set(order.userId, {
-            id: order.userId,
-            email: order.customerEmail,
-            displayName: order.customerName,
-            role: "customer",
-          });
-        }
-      }
-      return [...known.values()];
+      const profile = this.profiles().find((item) => item.id === id);
+      if (!profile) return null;
+      this.db.roles[id] = role;
+      this.persist();
+      return { ...profile, role };
     });
+  }
+
+  private profiles(): Profile[] {
+    const known = new Map<string, Profile>([
+      [DEMO_USERS.customer.id, DEMO_USERS.customer],
+      [DEMO_USERS.admin.id, DEMO_USERS.admin],
+    ]);
+    for (const order of this.db.orders) {
+      if (!known.has(order.userId)) {
+        known.set(order.userId, {
+          id: order.userId,
+          email: order.customerEmail,
+          displayName: order.customerName,
+          role: "customer",
+        });
+      }
+    }
+    return [...known.values()].map((profile) => ({ ...profile, role: this.db.roles[profile.id] ?? profile.role }));
   }
 
   private run<T>(fn: () => T): Promise<T> {
@@ -121,15 +125,29 @@ export class DemoOrderRepository {
 function readDatabase(filePath: string): DemoDatabase {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    if (!parsed || typeof parsed !== "object") return { orders: [], stripeEventIds: [] };
+    if (!parsed || typeof parsed !== "object") return emptyDatabase();
     const record = parsed as Partial<DemoDatabase>;
     return {
       orders: Array.isArray(record.orders) ? record.orders : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
+      roles: readRoles(record.roles),
     };
   } catch {
-    return { orders: [], stripeEventIds: [] };
+    return emptyDatabase();
   }
+}
+
+function readRoles(value: unknown): Record<string, Role> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const roles: Record<string, Role> = {};
+  for (const [id, role] of Object.entries(value)) {
+    if (role === "customer" || role === "admin") roles[id] = role;
+  }
+  return roles;
+}
+
+function emptyDatabase(): DemoDatabase {
+  return { orders: [], stripeEventIds: [], roles: {} };
 }
 
 function byNewest(a: Order, b: Order): number {

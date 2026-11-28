@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { centsToDollarInput, formatTwd, parseDollarInput } from "@/lib/money";
-import { grossProfitCents } from "@/lib/profit";
+import { compareOrderCost, grossProfitCents } from "@/lib/profit";
 import type { Order, PrintStatus } from "@/lib/types";
 
 const STATUSES: PrintStatus[] = ["pending", "printing", "completed"];
@@ -100,6 +100,7 @@ export function OrderFinanceForm({
         </strong>
         <span className="text-muted-foreground">（營收 − 墨水 − 紙張 − 其他，儲存後以伺服器結果為準）</span>
       </p>
+      <CostComparisonTable order={order} />
       {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
       <div>
         <Button type="submit" disabled={saving}>
@@ -107,6 +108,43 @@ export function OrderFinanceForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function CostComparisonTable({ order }: { order: Order }) {
+  const comparison = compareOrderCost(order);
+  const rows = [
+    ["墨水成本", "inkCostCents"],
+    ["紙張成本", "paperCostCents"],
+    ["其他成本", "otherCostCents"],
+  ] as const;
+  return (
+    <div className="grid gap-1 text-sm">
+      <table className="w-full text-left">
+        <thead>
+          <tr className="text-muted-foreground">
+            <th className="font-bold">項目</th>
+            <th className="font-bold">建議</th>
+            <th className="font-bold">已儲存</th>
+            <th className="font-bold">差額</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, key]) => (
+            <tr key={key}>
+              <td>{label}</td>
+              <td>{formatTwd(comparison.suggested[key])}</td>
+              <td>{formatTwd(order[key])}</td>
+              <td className={comparison.delta[key] > 0 ? "font-bold text-destructive" : ""}>
+                {comparison.delta[key] > 0 ? "+" : ""}
+                {formatTwd(comparison.delta[key])}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-muted-foreground">對照的是現行價目，不是下單當下的快照。</p>
+    </div>
   );
 }
 

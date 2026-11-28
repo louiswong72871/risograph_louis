@@ -5,14 +5,14 @@ import { cn } from "@/lib/utils";
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-lg border-2 border-foreground bg-card text-card-foreground shadow-[4px_4px_0_#1a1612]", className)}
+      className={cn("rounded-none border-2 border-foreground bg-card text-card-foreground shadow-[4px_4px_0_#111111]", className)}
       {...props}
     />
   );
 }
 
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("flex flex-col gap-1 p-5", className)} {...props} />;
+  return <div className={cn("flex flex-col gap-2 p-6", className)} {...props} />;
 }
 
 function CardTitle({ className, ...props }: React.ComponentProps<"h2">) {
@@ -20,7 +20,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"h2">) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("p-5 pt-0", className)} {...props} />;
+  return <div className={cn("p-6 pt-0", className)} {...props} />;
 }
 
 export { Card, CardContent, CardHeader, CardTitle };

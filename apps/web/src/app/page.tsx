@@ -1,57 +1,48 @@
 import Link from "next/link";
 
+import { PngFrame } from "@/components/png-frame";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
-import { MIN_COPIES, SETUP_FEE_CENTS } from "@/lib/pricing";
-import { formatTwd } from "@/lib/money";
 
-const STEPS = [
-  { title: "選規格", body: "紙張尺寸、墨色數、印量。價格由伺服器計算，畫面不能自己改售價。" },
-  { title: "上傳稿件", body: "PDF、PNG 或 JPG。正式環境會拿到短時效的 R2 上傳網址，桶子保持私人。" },
-  { title: "付款與追蹤", body: "Stripe 測試模式結帳。印製狀態是待印、印製中、完成。" },
-];
+const STUDIO_FRAMES = [
+  { alt: "紙張樣本" },
+  { alt: "墨色色票" },
+  { alt: "印刷成品" },
+] as const;
 
 export default function HomePage() {
   return (
     <main>
-      <section className="mx-auto grid max-w-5xl items-center gap-10 px-4 py-14 md:grid-cols-[1.2fr_0.8fr] md:py-20">
-        <div>
-          <p className="text-xs font-bold tracking-[0.28em] text-secondary">孔版印刷 · RISOGRAPH</p>
-          <h1 className="mt-3 text-5xl font-black leading-none md:text-6xl">{STUDIO_NAME}</h1>
-          <p className="mt-4 max-w-xl text-lg leading-8">{STUDIO_TAGLINE}。把專色印在紙上，不把流程做成黑盒子。</p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Button asChild size="lg">
+      <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 md:grid-cols-[minmax(0,1.2fr)_minmax(16rem,22rem)] md:py-20">
+        <div className="grid gap-6">
+          <p className="text-xs font-black tracking-[0.32em]">RISOGRAPH</p>
+          <h1 className="max-w-4xl text-6xl font-black leading-[0.9] md:text-8xl">{STUDIO_NAME}</h1>
+          <p className="max-w-xl text-xl">{STUDIO_TAGLINE}</p>
+          <p className="max-w-xl text-base leading-relaxed">
+            這裡接專色、小量的孔版印刷。套印可能有一點偏差，墨色也可能有濃淡。那是孔版的手感，不是保證印得和螢幕完全一樣。
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-6">
+            <Button asChild size="lg" variant="accent" className="w-fit px-8">
               <Link href="/orders/new">建立印單</Link>
             </Button>
-            <Button asChild size="lg" variant="outline">
-              <Link href="/login">登入或進入示範</Link>
-            </Button>
+            <Link href="/guide" className="text-sm font-black">
+              印刷說明
+            </Link>
+            <Link href="/about" className="text-sm font-black">
+              關於／聯絡
+            </Link>
           </div>
         </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>這一版在做什麼</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-sm leading-6">
-            <p>顧客：登入、選孔版規格、上傳檔案、用 Stripe Hosted Checkout 付款、看自己的訂單。</p>
-            <p>店務：看顧客與全部訂單、下載授權連結、改印製狀態，並記錄每張單的營收與墨水／紙張成本，算出毛利。</p>
-            <p>
-              開版費 {formatTwd(SETUP_FEE_CENTS)}，印量 {MIN_COPIES} 張起。還沒接上外部帳號時，會停在示範／待設定模式。
-            </p>
-          </CardContent>
-        </Card>
+        <PngFrame alt="孔版印刷成品" />
       </section>
-      <section className="mx-auto grid max-w-5xl gap-4 px-4 pb-16 md:grid-cols-3">
-        {STEPS.map((step, index) => (
-          <Card key={step.title}>
-            <CardHeader>
-              <p className="text-xs font-bold text-primary">0{index + 1}</p>
-              <CardTitle>{step.title}</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm leading-6 text-muted-foreground">{step.body}</CardContent>
-          </Card>
-        ))}
+      <section className="border-t-2 border-foreground">
+        <ul className="mx-auto grid max-w-6xl gap-6 px-6 py-12 sm:grid-cols-3">
+          {STUDIO_FRAMES.map((frame) => (
+            <li key={frame.alt}>
+              <PngFrame alt={frame.alt} className="aspect-[4/3]" />
+            </li>
+          ))}
+        </ul>
       </section>
     </main>
   );

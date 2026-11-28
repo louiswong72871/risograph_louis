@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { OrderFinanceForm } from "@/components/order-finance-form";
+import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
@@ -54,19 +55,18 @@ export default function AdminOrdersPage() {
 
   if (!loading && user?.role !== "admin") {
     return (
-      <main className="mx-auto max-w-lg px-4 py-12">
+      <main className="mx-auto max-w-lg px-6 py-12">
         <p>需要店務管理員身分。</p>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="mx-auto max-w-3xl px-6 py-12">
       <Button asChild variant="ghost" size="sm">
         <Link href="/admin">回店務看板</Link>
       </Button>
       <h1 className="mt-3 text-3xl font-black">全部訂單</h1>
-      <p className="mt-1 text-sm text-muted-foreground">改狀態或成本後，毛利會重算。狀態有變才會通知 n8n。</p>
       {error ? <p className="mt-4 font-bold text-destructive">{error}</p> : null}
       {fileNote ? <p className="mt-4 text-sm">{fileNote}</p> : null}
       {orders === null && !error ? <p className="mt-6">正在讀取訂單…</p> : null}
@@ -82,6 +82,7 @@ export default function AdminOrdersPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4">
+              <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
               <p className="text-sm leading-6">
                 {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 ·{" "}
                 {order.copyQuantity} 張

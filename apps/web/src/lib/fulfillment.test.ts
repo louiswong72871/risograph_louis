@@ -4,7 +4,7 @@ import { decideStripeFulfillment, factsFromStripeEvent, fulfillStripeEvent, type
 import type { Order } from "@/lib/types";
 
 const order: Order = {
-  id: "order_1",
+  id: "11111111-1111-4111-8111-111111111111",
   userId: "user_1",
   customerEmail: "a@example.com",
   customerName: "A",
@@ -33,8 +33,8 @@ function paidEvent(overrides: Record<string, unknown> = {}) {
         id: "cs_1",
         payment_status: "paid",
         amount_total: 29_000,
-        client_reference_id: "order_1",
-        metadata: { order_id: "order_1" },
+        client_reference_id: "11111111-1111-4111-8111-111111111111",
+        metadata: { order_id: "11111111-1111-4111-8111-111111111111" },
         ...overrides,
       },
     },
@@ -48,7 +48,7 @@ describe("Stripe fulfillment decisions", () => {
     if (!facts.ok) return;
     expect(decideStripeFulfillment({ order, alreadyProcessed: false, facts: facts.facts })).toMatchObject({
       action: "fulfill",
-      orderId: "order_1",
+      orderId: "11111111-1111-4111-8111-111111111111",
       sessionId: "cs_1",
     });
     expect(decideStripeFulfillment({ order, alreadyProcessed: true, facts: facts.facts }).action).toBe("ignore");
@@ -77,6 +77,34 @@ describe("Stripe fulfillment decisions", () => {
         facts: (factsFromStripeEvent(paidEvent()) as { ok: true; facts: never }).facts,
       }),
     ).toMatchObject({ reason: "already_fulfilled" });
+  });
+
+  it("acks a completed event that names no order", async () => {
+    const repo = memoryRepo(order);
+    const event = paidEvent({ metadata: {}, client_reference_id: null });
+    const result = await fulfillStripeEvent(event, repo);
+    expect(result.httpStatus).toBe(200);
+    expect(result.body.ignored).toBe("missing_order");
+    expect(result.notifyOrder).toBeNull();
+    expect(repo.paidCalls).toBe(0);
+  });
+
+  it("does not look up an order id that is not a uuid", async () => {
+    const repo = memoryRepo(order);
+    let lookups = 0;
+    const watched: FulfillmentRepository & { paidCalls: number } = {
+      ...repo,
+      async get(id) {
+        lookups += 1;
+        return repo.get(id);
+      },
+    };
+    const event = paidEvent({ metadata: { order_id: "not-a-uuid" }, client_reference_id: "not-a-uuid" });
+    const result = await fulfillStripeEvent(event, watched);
+    expect(result.httpStatus).toBe(200);
+    expect(result.body.ignored).toBe("missing_order");
+    expect(lookups).toBe(0);
+    expect(repo.paidCalls).toBe(0);
   });
 
   it("marks an order paid only on the first repository update", async () => {

@@ -48,6 +48,13 @@ export type OrderPatch = {
   otherCostCents?: number;
 };
 
+export type Profile = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+};
+
 export type CustomerRecord = {
   id: string;
   email: string;

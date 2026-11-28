@@ -1,12 +1,14 @@
+import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
+import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
-import { parsePrintStatus } from "@/lib/labels";
-import { parseCostCents, grossProfitCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
+import { parsePrintStatus, parseRole } from "@/lib/labels";
+import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { assertUploadedObject, presignDownload, presignUpload } from "@/lib/r2";
 import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
-import type { Actor, CustomerRecord, Order, PrintStatus } from "@/lib/types";
+import type { Actor, CustomerRecord, Order, PrintStatus, Profile } from "@/lib/types";
 import { buildObjectKey, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = { ok: false; status: number; error: string };
@@ -148,6 +150,22 @@ export async function startCheckout(
   }
 
   const stripe = getStripe();
+  if (order.stripeSessionId) {
+    const existing = await stripe.checkout.sessions.retrieve(order.stripeSessionId);
+    const decision = decideCheckoutReuse({ status: existing.status, url: existing.url });
+    switch (decision.action) {
+      case "reuse":
+        return { ok: true, data: { demo: false, url: decision.url, order } };
+      case "wait":
+        return { ok: true, data: { demo: false, url: null, order } };
+      case "create":
+        break;
+      default: {
+        const exhaustive: never = decision;
+        return exhaustive;
+      }
+    }
+  }
   const session = await stripe.checkout.sessions.create({
     mode: "payment",
     client_reference_id: order.id,
@@ -222,11 +240,14 @@ export async function updateOrder(
 export async function downloadFor(
   actor: Actor,
   orderId: string,
+  repo: OrderRepository = getOrderRepository(),
 ): Promise<ServiceOk<{ demo: boolean; downloadUrl: string | null; expiresIn: number; message?: string }> | ServiceError> {
-  const order = await getOrderRepository().get(orderId);
+  const order = await repo.get(orderId);
   if (!order) return fail(404, "找不到這張訂單。");
   if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能下載別人的檔案。");
-  if (!order.r2ObjectKey) return fail(404, "這張訂單沒有檔案。");
+  if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) {
+    return fail(404, "這張訂單沒有檔案。");
+  }
   const status = integrationStatus();
   if (status.demoMode || !status.r2) {
     return {
@@ -243,46 +264,67 @@ export async function downloadFor(
   return { ok: true, data: { demo: false, downloadUrl: signed.downloadUrl, expiresIn: signed.expiresIn } };
 }
 
-export async function adminSummary(repo: OrderRepository = getOrderRepository()) {
-  const orders = await repo.listAll();
-  const realized = orders.filter((order) => isRealizedPayment(order.paymentStatus));
-  const byStatus = { pending: 0, printing: 0, completed: 0 };
-  for (const order of realized) {
-    switch (order.status) {
-      case "pending":
-      case "printing":
-      case "completed":
-        byStatus[order.status] += 1;
-        break;
-      default: {
-        const exhaustive: never = order.status;
-        return exhaustive;
-      }
-    }
-  }
+export async function adminSummary(repo: OrderRepository, filter: SummaryFilter = ALL_TIME) {
+  const { inWindow, realized } = selectSummaryOrders(await repo.listAll(), filter);
+  const totals = summarizeOrders(realized);
   return {
-    realized: summarizeOrders(realized),
-    unpaidCount: orders.filter((order) => order.paymentStatus === "unpaid").length,
-    byStatus,
-    grossProfitCents: grossProfitCents(summarizeOrders(realized)),
+    realized: totals,
+    unpaidCount: inWindow.filter((order) => order.paymentStatus === "unpaid").length,
+    byStatus: countByPrintStatus(realized),
+    allByStatus: countByPrintStatus(inWindow),
+    grossProfitCents: totals.grossProfitCents,
   };
 }
 
-export async function listCustomers(): Promise<CustomerRecord[]> {
-  const repo = getOrderRepository();
+export async function setCustomerRole(
+  id: string,
+  role: unknown,
+  repo: OrderRepository = getOrderRepository(),
+): Promise<ServiceOk<{ profile: Profile }> | ServiceError> {
+  const next = parseRole(role);
+  if (!next) return fail(400, "角色必須是 customer 或 admin。");
+  const profiles = await repo.listProfiles();
+  const current = profiles.find((profile) => profile.id === id);
+  if (!current) return fail(404, "找不到這位顧客。");
+  if (current.role === next) return { ok: true, data: { profile: current } };
+  const adminCount = profiles.filter((profile) => profile.role === "admin").length;
+  if (current.role === "admin" && adminCount <= 1) {
+    return fail(409, "這是最後一位店務，不能改成顧客。");
+  }
+  const updated = await repo.updateRole(id, next);
+  if (!updated) return fail(404, "找不到這位顧客。");
+  return { ok: true, data: { profile: updated } };
+}
+
+export function customerRecord(profile: Profile, orders: Order[]): CustomerRecord {
+  const own = orders.filter((order) => order.userId === profile.id);
+  const realized = own.filter((order) => isRealizedPayment(order.paymentStatus));
+  return {
+    id: profile.id,
+    email: profile.email,
+    displayName: profile.displayName,
+    role: profile.role,
+    orderCount: own.length,
+    realizedRevenueCents: summarizeOrders(realized).revenueCents,
+  };
+}
+
+export async function listCustomers(repo: OrderRepository = getOrderRepository()): Promise<CustomerRecord[]> {
   const [profiles, orders] = await Promise.all([repo.listProfiles(), repo.listAll()]);
-  return profiles.map((profile) => {
-    const own = orders.filter((order) => order.userId === profile.id);
-    const realized = own.filter((order) => isRealizedPayment(order.paymentStatus));
-    return {
-      id: profile.id,
-      email: profile.email,
-      displayName: profile.displayName,
-      role: profile.role,
-      orderCount: own.length,
-      realizedRevenueCents: summarizeOrders(realized).revenueCents,
-    };
-  });
+  return profiles.map((profile) => customerRecord(profile, orders));
+}
+
+export async function getCustomer(
+  id: string,
+  repo: OrderRepository = getOrderRepository(),
+): Promise<{ customer: CustomerRecord; orders: Order[] } | null> {
+  const [profiles, orders] = await Promise.all([repo.listProfiles(), repo.listAll()]);
+  const profile = profiles.find((item) => item.id === id);
+  if (!profile) return null;
+  const own = orders
+    .filter((order) => order.userId === profile.id)
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  return { customer: customerRecord(profile, own), orders: own };
 }
 
 async function notifyPaid(order: Order) {

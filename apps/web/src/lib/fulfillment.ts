@@ -138,17 +138,17 @@ export async function fulfillStripeEvent(
   }
 
   const alreadyProcessed = await repo.hasStripeEvent(parsed.facts.eventId);
-  const order = parsed.facts.orderId ? await repo.get(parsed.facts.orderId) : null;
+  const orderId = isOrderUuid(parsed.facts.orderId) ? parsed.facts.orderId : null;
+  const order = orderId ? await repo.get(orderId) : null;
   const decision = decideStripeFulfillment({
     order,
     alreadyProcessed,
-    facts: parsed.facts,
+    facts: { ...parsed.facts, orderId },
   });
 
   if (decision.action === "ignore") {
-    const httpStatus = decision.reason === "missing_order" ? 500 : 200;
     return {
-      httpStatus,
+      httpStatus: 200,
       body: { received: true, ignored: decision.reason },
       notifyOrder: null,
     };
@@ -168,6 +168,13 @@ export async function fulfillStripeEvent(
     body: { received: true, fulfilled: true },
     notifyOrder: updated,
   };
+}
+
+function isOrderUuid(value: string | null): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

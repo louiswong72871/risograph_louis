@@ -1,7 +1,7 @@
 import { DemoOrderRepository } from "@/lib/demo-store";
 import { integrationStatus } from "@/lib/env";
 import { SupabaseOrderRepository } from "@/lib/supabase-orders";
-import type { Order, OrderPatch, Role } from "@/lib/types";
+import type { Order, OrderPatch, Profile, Role } from "@/lib/types";
 
 export type OrderRepository = {
   listForUser(userId: string): Promise<Order[]>;
@@ -12,7 +12,8 @@ export type OrderRepository = {
   hasStripeEvent(eventId: string): Promise<boolean>;
   recordStripeEvent(eventId: string, orderId: string): Promise<void>;
   markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null>;
-  listProfiles(): Promise<Array<{ id: string; email: string; displayName: string; role: Role }>>;
+  listProfiles(): Promise<Profile[]>;
+  updateRole(id: string, role: Role): Promise<Profile | null>;
 };
 
 let demoRepository: DemoOrderRepository | null = null;
