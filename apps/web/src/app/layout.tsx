@@ -32,8 +32,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <DemoBanner />
           <div className="flex-1">{children}</div>
           <footer className="border-t-2 border-foreground">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-8 text-xs font-black">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-6 py-8 text-xs font-black">
               <span>{STUDIO_NAME}</span>
+              <span>實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe。</span>
               <Link href="/orders/new">建立印單</Link>
             </div>
           </footer>

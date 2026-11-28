@@ -4,6 +4,7 @@ import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePrintStatus, parseRole } from "@/lib/labels";
+import { paymeCheckoutPath, planPaymeCheckout, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { assertUploadedObject, presignDownload, presignUpload } from "@/lib/r2";
@@ -130,6 +131,7 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
 export async function startCheckout(
   actor: Actor,
   orderId: string,
+  method: CheckoutMethod = "stripe",
 ): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
   const repo = getOrderRepository();
   const order = await repo.get(orderId);
@@ -138,6 +140,49 @@ export async function startCheckout(
     return { ok: true, data: { demo: order.paymentStatus === "demo", url: null, order } };
   }
 
+  switch (method) {
+    case "payme":
+      return startPaymeCheckout(repo, order);
+    case "stripe":
+      return startStripeCheckout(repo, order);
+    default: {
+      const exhaustive: never = method;
+      return exhaustive;
+    }
+  }
+}
+
+async function startPaymeCheckout(
+  repo: OrderRepository,
+  order: Order,
+): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
+  const plan = planPaymeCheckout({
+    configured: integrationStatus().payme,
+    paymentStatus: order.paymentStatus,
+  });
+  switch (plan.action) {
+    case "unavailable":
+      return fail(503, "PayMe 尚未設定。不會把這張訂單標成已付款。");
+    case "settled":
+      return { ok: true, data: { demo: order.paymentStatus === "demo", url: null, order } };
+    case "redirect": {
+      const current = plan.markAwaiting
+        ? await repo.update(order.id, { paymentStatus: "awaiting_payme" })
+        : order;
+      if (!current) return fail(500, "無法更新訂單。");
+      return { ok: true, data: { demo: false, url: paymeCheckoutPath(current.id), order: current } };
+    }
+    default: {
+      const exhaustive: never = plan;
+      return exhaustive;
+    }
+  }
+}
+
+async function startStripeCheckout(
+  repo: OrderRepository,
+  order: Order,
+): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) {
     const updated = await repo.update(order.id, { paymentStatus: "demo" });
@@ -187,7 +232,11 @@ export async function startCheckout(
     ],
   });
   if (!session.url) return fail(502, "Stripe 沒有回傳結帳網址。");
-  await repo.update(order.id, { stripeSessionId: session.id });
+  const patch =
+    order.paymentStatus === "awaiting_payme"
+      ? { stripeSessionId: session.id, paymentStatus: "unpaid" as const }
+      : { stripeSessionId: session.id };
+  await repo.update(order.id, patch);
   return { ok: true, data: { demo: false, url: session.url, order } };
 }
 
@@ -267,9 +316,29 @@ export async function downloadFor(
 export async function adminSummary(repo: OrderRepository, filter: SummaryFilter = ALL_TIME) {
   const { inWindow, realized } = selectSummaryOrders(await repo.listAll(), filter);
   const totals = summarizeOrders(realized);
+  let unpaidCount = 0;
+  let awaitingPaymeCount = 0;
+  for (const order of inWindow) {
+    switch (order.paymentStatus) {
+      case "unpaid":
+        unpaidCount += 1;
+        break;
+      case "awaiting_payme":
+        awaitingPaymeCount += 1;
+        break;
+      case "paid":
+      case "demo":
+        break;
+      default: {
+        const exhaustive: never = order.paymentStatus;
+        return exhaustive;
+      }
+    }
+  }
   return {
     realized: totals,
-    unpaidCount: inWindow.filter((order) => order.paymentStatus === "unpaid").length,
+    unpaidCount,
+    awaitingPaymeCount,
     byStatus: countByPrintStatus(realized),
     allByStatus: countByPrintStatus(inWindow),
     grossProfitCents: totals.grossProfitCents,

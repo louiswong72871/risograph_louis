@@ -11,7 +11,7 @@
 - 使用 Supabase OAuth 登入。Supabase 環境變數還沒設定時，進入示範／待設定模式，並清楚標示，不要把假資料說成已經接通的服務。
 - 建立印單：選擇紙張尺寸、墨色數、印量。
 - 上傳 PDF 或圖片。後端先檢查身分、擁有者、檔案類型與大小，再發出短時效的 Cloudflare R2 預簽上傳網址。桶子保持私人。
-- 使用 Stripe Hosted Checkout 的測試模式付款。售價由伺服器計算。
+- 使用 Stripe Hosted Checkout 的測試模式付款。售價由伺服器計算。PayMe 是另一個選項：個人收款連結由伺服器的 `PAYME_PAYMENT_URL` 導向，訂單停在待確認，不會自動入帳。真實連結只放在 `apps/web/.env.local`。
 - 查看自己的訂單與印製狀態：待印 `pending`、印製中 `printing`、完成 `completed`。
 
 ## 店務流程（網頁）

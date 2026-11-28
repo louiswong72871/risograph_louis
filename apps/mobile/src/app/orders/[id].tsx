@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, statusLabel, type Order } from "@/lib/types";
+import { formatTwd, statusLabel, type Order, type PaymentStatus } from "@/lib/types";
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -45,17 +45,28 @@ export default function OrderScreen() {
             {order.paperSize} · {order.inkColorCount} 色 · {order.copyQuantity} 張
           </Text>
           <Text>營收 {formatTwd(order.revenueCents)}</Text>
-          <Text style={styles.note}>
-            {order.paymentStatus === "demo"
-              ? "這是示範入帳，不是 Stripe 收款。"
-              : order.paymentStatus === "unpaid"
-                ? "尚未入帳。回到這個畫面不代表已經付款。"
-                : "已由 webhook 入帳。"}
-          </Text>
+          <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>
         </View>
       ) : null}
     </View>
   );
+}
+
+function paymentNote(status: PaymentStatus): string {
+  switch (status) {
+    case "demo":
+      return "這是示範入帳，不是 Stripe 收款。";
+    case "unpaid":
+      return "尚未入帳。回到這個畫面不代表已經付款。";
+    case "awaiting_payme":
+      return "PayMe 待確認。個人收款連結不會自動入帳，工作室核對後才會標成已付款。";
+    case "paid":
+      return "已由 webhook 入帳。";
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
 }
 
 const styles = StyleSheet.create({

@@ -1,6 +1,6 @@
 export const PAPER_SIZES = ["A3", "A4", "B4", "B5"] as const;
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
-export const PAYMENT_STATUSES = ["unpaid", "paid", "demo"] as const;
+export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme"] as const;
 export const ROLES = ["customer", "admin"] as const;
 
 export type PaperSize = (typeof PAPER_SIZES)[number];

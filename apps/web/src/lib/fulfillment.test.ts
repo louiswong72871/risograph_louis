@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideStripeFulfillment, factsFromStripeEvent, fulfillStripeEvent, type FulfillmentRepository } from "@/lib/fulfillment";
+import { isUnsettledPayment } from "@/lib/profit";
 import type { Order } from "@/lib/types";
 
 const order: Order = {
@@ -107,6 +108,13 @@ describe("Stripe fulfillment decisions", () => {
     expect(repo.paidCalls).toBe(0);
   });
 
+  it("still fulfills a PayMe-pending order when Stripe reports the same amount as paid", async () => {
+    const repo = memoryRepo({ ...order, paymentStatus: "awaiting_payme" });
+    const result = await fulfillStripeEvent(paidEvent(), repo);
+    expect(result.body.fulfilled).toBe(true);
+    expect(result.notifyOrder?.paymentStatus).toBe("paid");
+  });
+
   it("marks an order paid only on the first repository update", async () => {
     const repo = memoryRepo(order);
     const first = await fulfillStripeEvent(paidEvent(), repo);
@@ -135,7 +143,7 @@ function memoryRepo(initial: Order): FulfillmentRepository & { paidCalls: number
     },
     async markPaidIfUnpaid(id, sessionId) {
       repo.paidCalls += 1;
-      if (current.id !== id || current.paymentStatus !== "unpaid") return null;
+      if (current.id !== id || !isUnsettledPayment(current.paymentStatus)) return null;
       current = { ...current, paymentStatus: "paid", stripeSessionId: sessionId };
       return current;
     },

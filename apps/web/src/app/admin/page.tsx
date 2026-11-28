@@ -16,6 +16,7 @@ import type { FinanceTotals } from "@/lib/types";
 type Summary = {
   realized: FinanceTotals;
   unpaidCount: number;
+  awaitingPaymeCount: number;
   byStatus: PrintStatusCounts;
   allByStatus: PrintStatusCounts;
 };
@@ -120,7 +121,8 @@ export default function AdminHomePage() {
             {totals ? ` · 紙張成本 ${formatTwd(totals.paperCostCents)} · 其他 ${formatTwd(totals.otherCostCents)}` : ""}
           </p>
           <p>
-            全部訂單的印製狀態：{statusLine(summary.allByStatus)} · 未付款 {summary.unpaidCount}
+            全部訂單的印製狀態：{statusLine(summary.allByStatus)} · 未付款 {summary.unpaidCount} · PayMe 待確認{" "}
+            {summary.awaitingPaymeCount}
           </p>
         </div>
       ) : null}

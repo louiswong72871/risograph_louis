@@ -88,6 +88,9 @@ export default function AdminOrdersPage() {
                 {order.copyQuantity} 張
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatTwd(order.grossProfitCents)}
+                {order.paymentStatus === "awaiting_payme"
+                  ? " · PayMe 待確認。工作室核對到帳後，這張單才計入營收。"
+                  : ""}
               </p>
               <Button variant="outline" size="sm" onClick={() => void download(order.id)}>
                 授權下載連結

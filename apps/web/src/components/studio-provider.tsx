@@ -13,6 +13,7 @@ export type PublicConfig = {
     stripe: boolean;
     r2: boolean;
     n8n: boolean;
+    payme: boolean;
   };
 };
 

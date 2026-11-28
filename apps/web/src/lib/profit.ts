@@ -29,6 +29,8 @@ export function summarizeOrders(orders: CostInput[]): FinanceTotals {
   };
 }
 
+export const UNSETTLED_PAYMENT_STATUSES = ["unpaid", "awaiting_payme"] as const;
+
 export type CostLines = {
   inkCostCents: number;
   paperCostCents: number;
@@ -69,6 +71,22 @@ export function isRealizedPayment(status: PaymentStatus): boolean {
     case "demo":
       return true;
     case "unpaid":
+    case "awaiting_payme":
+      return false;
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
+}
+
+export function isUnsettledPayment(status: PaymentStatus): boolean {
+  switch (status) {
+    case "unpaid":
+    case "awaiting_payme":
+      return true;
+    case "paid":
+    case "demo":
       return false;
     default: {
       const exhaustive: never = status;

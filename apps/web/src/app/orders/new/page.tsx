@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatTwd } from "@/lib/money";
+import type { CheckoutMethod } from "@/lib/payme";
 import {
   INK_PRICE_PER_COLOR_PER_COPY_CENTS,
   PAPER_PRICE_PER_COPY_CENTS,
@@ -36,9 +37,10 @@ const MAX_INK_COLORS = 3;
 const COPY_QUANTITIES = [10, 50, 100] as const;
 
 export default function NewOrderPage() {
-  const { user, loading } = useStudio();
+  const { user, loading, config } = useStudio();
   const router = useRouter();
   const optionsRef = useRef<HTMLDivElement>(null);
+  const [method, setMethod] = useState<CheckoutMethod>("stripe");
   const [paperSize, setPaperSize] = useState<PaperSize>("A4");
   const [selectedColors, setSelectedColors] = useState<InkColorId[]>(["black"]);
   const [copyQuantity, setCopyQuantity] = useState(50);
@@ -115,6 +117,8 @@ export default function NewOrderPage() {
     setSelectedColors([...selectedColors, id]);
   }
 
+  const paymeReady = Boolean(config?.integrations.payme);
+
   async function submit() {
     if (!user) {
       setNeedLogin(true);
@@ -127,6 +131,10 @@ export default function NewOrderPage() {
     }
     if (!file) {
       setError("請選擇 PDF、PNG 或 JPG。");
+      return;
+    }
+    if (method === "payme" && !paymeReady) {
+      setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
       return;
     }
     setSubmitting(true);
@@ -179,7 +187,7 @@ export default function NewOrderPage() {
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, method }),
       });
       const checkout = (await checkoutResponse.json()) as { error?: string; url?: string | null; demo?: boolean };
       if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
@@ -281,8 +289,7 @@ export default function NewOrderPage() {
               <span className="border-2 border-foreground px-2 py-1">PDF</span>
               <span className="border-2 border-foreground px-2 py-1">PNG</span>
               <span className="border-2 border-foreground px-2 py-1">JPG</span>
-            </span>
-            <Input
+            </span>            <Input
               className="order-option-item"
               type="file"
               accept="application/pdf,image/png,image/jpeg"
@@ -345,8 +352,22 @@ export default function NewOrderPage() {
             </Button>
           </div>
         ) : null}
-        <Button disabled={submitting || loading} onClick={() => void submit()}>
-          付款
+        <div className="grid gap-2 border-t-2 border-foreground pt-4">
+          <p className="text-xs font-black tracking-[0.16em]">付款</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant={method === "stripe" ? "accent" : "outline"} onClick={() => setMethod("stripe")}>
+              Stripe
+            </Button>
+            <Button type="button" variant={method === "payme" ? "accent" : "outline"} onClick={() => setMethod("payme")}>
+              {paymeReady ? "PayMe" : "PayMe 待設定"}
+            </Button>
+          </div>
+        </div>
+        <Button
+          disabled={submitting || loading || (method === "payme" && !paymeReady)}
+          onClick={() => void submit()}
+        >
+          {submitLabel(submitting, method, paymeReady)}
         </Button>
       </aside>
     </main>
@@ -391,6 +412,20 @@ function toInkColorCount(count: number): InkColorCount | null {
       return count;
     default:
       return null;
+  }
+}
+
+function submitLabel(submitting: boolean, method: CheckoutMethod, paymeReady: boolean): string {
+  if (submitting) return "送出中…";
+  switch (method) {
+    case "payme":
+      return paymeReady ? "建立訂單並前往 PayMe" : "待設定";
+    case "stripe":
+      return "建立訂單並前往付款";
+    default: {
+      const exhaustive: never = method;
+      return exhaustive;
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 export type PrintStatus = "pending" | "printing" | "completed";
-export type PaymentStatus = "unpaid" | "paid" | "demo";
+export type PaymentStatus = "unpaid" | "paid" | "demo" | "awaiting_payme";
 export type PaperSize = "A3" | "A4" | "B4" | "B5";
 
 export type PublicConfig = {
