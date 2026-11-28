@@ -1,0 +1,8 @@
+# Future Cloudflare Workers secrets. Copy to .dev.vars when you deploy.
+# Leave these blank in git. Do not put real keys here.
+SUPABASE_SERVICE_ROLE_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+N8N_WEBHOOK_SECRET=
