@@ -1,0 +1,315 @@
+import { integrationStatus } from "@/lib/env";
+import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
+import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
+import { parsePrintStatus } from "@/lib/labels";
+import { parseCostCents, grossProfitCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
+import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
+import { assertUploadedObject, presignDownload, presignUpload } from "@/lib/r2";
+import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
+import type { Actor, CustomerRecord, Order, PrintStatus } from "@/lib/types";
+import { buildObjectKey, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
+
+type ServiceError = { ok: false; status: number; error: string };
+type ServiceOk<T> = { ok: true; data: T };
+
+function fail(status: number, error: string): ServiceError {
+  return { ok: false, status, error };
+}
+
+export async function createPresign(actor: Actor, body: unknown): Promise<
+  ServiceOk<{
+    demo: boolean;
+    objectKey: string;
+    uploadUrl: string | null;
+    headers: Record<string, string>;
+    expiresIn: number;
+    safeFileName: string;
+  }> | ServiceError
+> {
+  const record = asRecord(body);
+  const upload = validateUploadRequest({
+    fileName: record?.fileName,
+    contentType: record?.contentType,
+    sizeBytes: record?.sizeBytes,
+  });
+  if (!upload.ok) return fail(400, upload.error);
+
+  const objectKey = buildObjectKey(actor.id, upload.safeFileName, crypto.randomUUID());
+  const status = integrationStatus();
+  if (status.demoMode) {
+    return {
+      ok: true,
+      data: {
+        demo: true,
+        objectKey,
+        uploadUrl: null,
+        headers: {},
+        expiresIn: 0,
+        safeFileName: upload.safeFileName,
+      },
+    };
+  }
+  if (!status.r2) {
+    return fail(503, "Cloudflare R2 尚未設定。示範模式只在 Supabase 也未設定時啟用，目前不會假裝檔案已上傳。");
+  }
+  const signed = await presignUpload({ objectKey, contentType: upload.contentType });
+  return {
+    ok: true,
+    data: {
+      demo: false,
+      objectKey,
+      uploadUrl: signed.uploadUrl,
+      headers: { "content-type": upload.contentType },
+      expiresIn: signed.expiresIn,
+      safeFileName: upload.safeFileName,
+    },
+  };
+}
+
+export async function createOrder(actor: Actor, body: unknown): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  const quoteInput = validateQuoteInput({
+    paperSize: record?.paperSize,
+    inkColorCount: record?.inkColorCount,
+    copyQuantity: record?.copyQuantity,
+  });
+  if (!quoteInput.ok) return fail(400, quoteInput.error);
+
+  const upload = validateUploadRequest({
+    fileName: record?.fileName,
+    contentType: record?.contentType,
+    sizeBytes: record?.sizeBytes,
+  });
+  if (!upload.ok) return fail(400, upload.error);
+  if (typeof record?.objectKey !== "string" || !objectKeyBelongsToUser(record.objectKey, actor.id)) {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  if (!record.objectKey.endsWith(upload.safeFileName)) {
+    return fail(400, "檔案路徑與檔名不符。");
+  }
+
+  const status = integrationStatus();
+  if (!status.demoMode) {
+    if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法建立需要檔案的訂單。");
+    const stored = await assertUploadedObject({
+      objectKey: record.objectKey,
+      contentType: upload.contentType,
+      sizeBytes: Number(record.sizeBytes),
+    });
+    if (!stored.ok) return fail(400, stored.error);
+  }
+
+  const quote = quoteOrder(quoteInput.value);
+  const now = new Date().toISOString();
+  const draft: Order = {
+    id: crypto.randomUUID(),
+    userId: actor.id,
+    customerEmail: actor.email,
+    customerName: actor.displayName,
+    paperSize: quoteInput.value.paperSize,
+    inkColorCount: quoteInput.value.inkColorCount,
+    copyQuantity: quoteInput.value.copyQuantity,
+    r2ObjectKey: record.objectKey,
+    fileName: upload.safeFileName,
+    status: "pending",
+    paymentStatus: "unpaid",
+    stripeSessionId: null,
+    revenueCents: quote.revenueCents,
+    inkCostCents: quote.suggestedInkCostCents,
+    paperCostCents: quote.suggestedPaperCostCents,
+    otherCostCents: quote.suggestedOtherCostCents,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const order = await getOrderRepository().insert(draft);
+  return { ok: true, data: { order } };
+}
+
+export async function startCheckout(
+  actor: Actor,
+  orderId: string,
+): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
+  const repo = getOrderRepository();
+  const order = await repo.get(orderId);
+  if (!order || order.userId !== actor.id) return fail(404, "找不到這張訂單。");
+  if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
+    return { ok: true, data: { demo: order.paymentStatus === "demo", url: null, order } };
+  }
+
+  const status = integrationStatus();
+  if (status.demoMode) {
+    const updated = await repo.update(order.id, { paymentStatus: "demo" });
+    if (!updated) return fail(500, "無法更新示範訂單。");
+    await notifyPaid(updated);
+    return { ok: true, data: { demo: true, url: null, order: updated } };
+  }
+  if (!status.stripe) {
+    return fail(503, "Stripe 尚未設定。不會把這張訂單標成已付款。");
+  }
+
+  const stripe = getStripe();
+  const session = await stripe.checkout.sessions.create({
+    mode: "payment",
+    client_reference_id: order.id,
+    metadata: { order_id: order.id },
+    success_url: `${status.appUrl}/orders/${order.id}?checkout=success`,
+    cancel_url: `${status.appUrl}/orders/${order.id}?checkout=cancel`,
+    integration_identifier: integrationIdentifier(),
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: "twd",
+          unit_amount: order.revenueCents,
+          product_data: {
+            name: `孔版印刷 ${order.paperSize} · ${order.inkColorCount} 色 · ${order.copyQuantity} 張`,
+          },
+        },
+      },
+    ],
+  });
+  if (!session.url) return fail(502, "Stripe 沒有回傳結帳網址。");
+  await repo.update(order.id, { stripeSessionId: session.id });
+  return { ok: true, data: { demo: false, url: session.url, order } };
+}
+
+export async function updateOrder(
+  orderId: string,
+  body: unknown,
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供要更新的欄位。");
+  const repo = getOrderRepository();
+  const current = await repo.get(orderId);
+  if (!current) return fail(404, "找不到這張訂單。");
+
+  const patch: {
+    status?: PrintStatus;
+    revenueCents?: number;
+    inkCostCents?: number;
+    paperCostCents?: number;
+    otherCostCents?: number;
+  } = {};
+
+  if ("status" in record) {
+    const status = parsePrintStatus(record.status);
+    if (!status) return fail(400, "印製狀態必須是 pending、printing 或 completed。");
+    patch.status = status;
+  }
+  const costs = [
+    ["revenueCents", "營收"],
+    ["inkCostCents", "墨水成本"],
+    ["paperCostCents", "紙張成本"],
+    ["otherCostCents", "其他成本"],
+  ] as const;
+  for (const [key, label] of costs) {
+    if (key in record) {
+      const parsed = parseCostCents(record[key], label);
+      if (!parsed.ok) return fail(400, parsed.error);
+      patch[key] = parsed.value;
+    }
+  }
+  if (Object.keys(patch).length === 0) return fail(400, "沒有可更新的欄位。");
+
+  const updated = await repo.update(orderId, patch);
+  if (!updated) return fail(404, "找不到這張訂單。");
+  if (patch.status && patch.status !== current.status) {
+    await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
+  }
+  return { ok: true, data: { order: updated } };
+}
+
+export async function downloadFor(
+  actor: Actor,
+  orderId: string,
+): Promise<ServiceOk<{ demo: boolean; downloadUrl: string | null; expiresIn: number; message?: string }> | ServiceError> {
+  const order = await getOrderRepository().get(orderId);
+  if (!order) return fail(404, "找不到這張訂單。");
+  if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能下載別人的檔案。");
+  if (!order.r2ObjectKey) return fail(404, "這張訂單沒有檔案。");
+  const status = integrationStatus();
+  if (status.demoMode || !status.r2) {
+    return {
+      ok: true,
+      data: {
+        demo: true,
+        downloadUrl: null,
+        expiresIn: 0,
+        message: "示範／待設定模式沒有真實的 R2 檔案，只保留檔名與物件鍵。",
+      },
+    };
+  }
+  const signed = await presignDownload(order.r2ObjectKey);
+  return { ok: true, data: { demo: false, downloadUrl: signed.downloadUrl, expiresIn: signed.expiresIn } };
+}
+
+export async function adminSummary(repo: OrderRepository = getOrderRepository()) {
+  const orders = await repo.listAll();
+  const realized = orders.filter((order) => isRealizedPayment(order.paymentStatus));
+  const byStatus = { pending: 0, printing: 0, completed: 0 };
+  for (const order of realized) {
+    switch (order.status) {
+      case "pending":
+      case "printing":
+      case "completed":
+        byStatus[order.status] += 1;
+        break;
+      default: {
+        const exhaustive: never = order.status;
+        return exhaustive;
+      }
+    }
+  }
+  return {
+    realized: summarizeOrders(realized),
+    unpaidCount: orders.filter((order) => order.paymentStatus === "unpaid").length,
+    byStatus,
+    grossProfitCents: grossProfitCents(summarizeOrders(realized)),
+  };
+}
+
+export async function listCustomers(): Promise<CustomerRecord[]> {
+  const repo = getOrderRepository();
+  const [profiles, orders] = await Promise.all([repo.listProfiles(), repo.listAll()]);
+  return profiles.map((profile) => {
+    const own = orders.filter((order) => order.userId === profile.id);
+    const realized = own.filter((order) => isRealizedPayment(order.paymentStatus));
+    return {
+      id: profile.id,
+      email: profile.email,
+      displayName: profile.displayName,
+      role: profile.role,
+      orderCount: own.length,
+      realizedRevenueCents: summarizeOrders(realized).revenueCents,
+    };
+  });
+}
+
+async function notifyPaid(order: Order) {
+  await notifyOrderEvent(eventPayload("order.paid", order, `paid:${order.id}:${order.paymentStatus}`));
+}
+
+function eventPayload(type: OrderEventPayload["type"], order: Order, eventId: string): OrderEventPayload {
+  return {
+    eventId,
+    type,
+    occurredAt: new Date().toISOString(),
+    order: {
+      id: order.id,
+      userId: order.userId,
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      revenueCents: order.revenueCents,
+      inkCostCents: order.inkCostCents,
+      paperCostCents: order.paperCostCents,
+      otherCostCents: order.otherCostCents,
+    },
+  };
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+export { notifyPaid };
