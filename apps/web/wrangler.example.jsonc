@@ -1,0 +1,12 @@
+{
+  // Example only. This app is developed and built with Next.js on Node.
+  // Do not deploy from this file. See CLOUDFLARE.md.
+  "name": "risograph-studio",
+  "compatibility_date": "2026-11-27",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

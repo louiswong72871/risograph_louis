@@ -1,0 +1,124 @@
+{
+  "name": "孔版印務社 — 訂單狀態通知（預設停用）",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 先不要啟用這條流程\n\n- 這個檔案的 active 是 false。匯入後先在 n8n 建立 Header Auth 認證，建議標頭名稱是 `x-webhook-secret`。\n- 不要把真正的密鑰寫進這個 JSON。認證只存在 n8n，值要和 apps/web 的 `N8N_WEBHOOK_SECRET` 相同。\n- 後端最多重試 3 次（網路錯誤、429、5xx），其他 4xx 不重試。這裡不要再加無限重試。\n- 去重看 `eventId` 與標頭 `x-event-id`，用 workflow static data 記住最近 500 筆。正式環境若有多個 n8n worker，請改成資料庫。\n- Webhook 節點釘了一份假資料。這條流程不會寄信，也沒有真實收件人。",
+        "height": 320,
+        "width": 460,
+        "color": 4
+      },
+      "id": "b5a1c3e0-6d11-4a6e-9c21-note00000001",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 40]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "risograph-order-events",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b5a1c3e0-6d11-4a6e-9c21-webhook0001",
+      "name": "Order webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 420],
+      "webhookId": "placeholder-keep-inactive",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_CREDENTIAL_ID",
+          "name": "Placeholder header auth — create in n8n, do not commit the secret"
+        }
+      },
+      "notes": "Header name suggestion: x-webhook-secret. No real secret is stored in this file."
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body ?? $json;\nconst headerId = $json.headers?.['x-event-id'] || $json.headers?.['X-Event-Id'] || '';\nconst eventId = body.eventId || headerId || '';\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.seen) staticData.seen = {};\nconst duplicate = Boolean(eventId && staticData.seen[eventId]);\nif (eventId && !duplicate) {\n  staticData.seen[eventId] = new Date().toISOString();\n  const keys = Object.keys(staticData.seen);\n  if (keys.length > 500) delete staticData.seen[keys[0]];\n}\nreturn [{\n  json: {\n    duplicate,\n    eventId,\n    type: body.type || 'unknown',\n    note: 'No message is sent. Replace the placeholder credential before activating.',\n    payload: body\n  }\n}];"
+      },
+      "id": "b5a1c3e0-6d11-4a6e-9c21-dedupe00001",
+      "name": "Deduplicate by eventId",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 420]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, duplicate: $json.duplicate, eventId: $json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b5a1c3e0-6d11-4a6e-9c21-respond0001",
+      "name": "Acknowledge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [860, 420]
+    }
+  ],
+  "connections": {
+    "Order webhook": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate by eventId",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate by eventId": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Order webhook": [
+      {
+        "json": {
+          "headers": {
+            "x-webhook-secret": "REPLACE_WITH_SHARED_SECRET",
+            "x-event-id": "paid:00000000-0000-4000-8000-000000000099:demo"
+          },
+          "body": {
+            "eventId": "paid:00000000-0000-4000-8000-000000000099:demo",
+            "type": "order.paid",
+            "occurredAt": "2026-11-27T00:00:00.000Z",
+            "order": {
+              "id": "00000000-0000-4000-8000-000000000099",
+              "userId": "00000000-0000-4000-8000-000000000001",
+              "status": "pending",
+              "paymentStatus": "demo",
+              "revenueCents": 29000,
+              "inkCostCents": 2800,
+              "paperCostCents": 4500,
+              "otherCostCents": 0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Taipei"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
