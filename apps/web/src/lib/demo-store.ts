@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isUnsettledPayment } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type Role } from "@/lib/types";
 
 type DemoProfile = {
@@ -74,7 +75,7 @@ export class DemoOrderRepository {
   markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null> {
     return this.run(() => {
       const order = this.db.orders.find((item) => item.id === id);
-      if (!order || order.paymentStatus !== "unpaid") return null;
+      if (!order || !isUnsettledPayment(order.paymentStatus)) return null;
       order.paymentStatus = "paid";
       order.stripeSessionId = sessionId;
       order.updatedAt = new Date().toISOString();

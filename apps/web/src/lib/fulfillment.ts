@@ -101,8 +101,17 @@ export function decideStripeFulfillment(input: {
   if (input.facts.amountTotal === null || input.facts.amountTotal !== input.order.revenueCents) {
     return { action: "ignore", reason: "amount_mismatch" };
   }
-  if (input.order.paymentStatus === "paid" || input.order.paymentStatus === "demo") {
-    return { action: "ignore", reason: "already_fulfilled" };
+  switch (input.order.paymentStatus) {
+    case "paid":
+    case "demo":
+      return { action: "ignore", reason: "already_fulfilled" };
+    case "unpaid":
+    case "awaiting_payme":
+      break;
+    default: {
+      const exhaustive: never = input.order.paymentStatus;
+      return exhaustive;
+    }
   }
   if (input.facts.sessionId === "") {
     return { action: "ignore", reason: "missing_order" };

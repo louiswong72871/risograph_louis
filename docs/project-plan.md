@@ -41,7 +41,7 @@
 | 手機 | Expo SDK 58、expo-router、TypeScript。打到 `apps/web` |
 | 資料 | Supabase Postgres。SQL 在 `supabase/migrations/` |
 | 檔案 | Cloudflare R2，私人桶，預簽網址 |
-| 付款 | Stripe Checkout Sessions，測試模式。履行只看簽過名的 webhook |
+| 付款 | Stripe Checkout Sessions，測試模式。履行只看簽過名的 webhook。PayMe 是另一個選項，個人收款連結只從伺服器的 `PAYME_PAYMENT_URL` 導向，訂單停在 `awaiting_payme` |
 | 通知 | n8n webhook，標頭密鑰，最多重試 3 次 |
 | 套件 | `apps/web` 與 `apps/mobile` 各自 `package.json` 與 lockfile。沒有 monorepo 框架 |
 
@@ -52,7 +52,7 @@
 1. 手機或網頁先向 `POST /api/uploads/presign` 報檔名、類型與大小。後端確認登入、類型（PDF/PNG/JPG）與 20 MB 上限，才簽 120 秒的上傳網址。物件鍵一定是 `orders/{userId}/...`。
 2. 瀏覽器或 App 直接 `PUT` 到 R2。秘密金鑰不出後端。
 3. `POST /api/orders` 再用 R2 的 HeadObject 核對類型與大小，並用伺服器價目表寫入 `revenue_cents` 與建議成本。客戶端改不了售價。
-4. `POST /api/checkout` 用訂單上的金額建立 Stripe Checkout。成功頁重新導向不算付款成功。
+4. `POST /api/checkout` 用訂單上的金額建立 Stripe Checkout。成功頁重新導向不算付款成功。選擇 PayMe 時，同一支結帳把訂單改成 `awaiting_payme`，再由伺服器導向 `PAYME_PAYMENT_URL`。個人收款連結沒有可核對的通知，所以不會自動入帳；金額記在訂單上，付款頁可能要再輸入一次。變數留空時維持待設定，不標成已付款。
 5. `POST /api/webhooks/stripe` 用原始 body 驗簽。只處理 `checkout.session.completed` 與 `checkout.session.async_payment_succeeded`，而且 `payment_status` 必須是 `paid`，金額必須等於 `revenue_cents`。同一事件或已經入帳的訂單不會再改一次，也不會再通知 n8n。
 6. 店務改狀態時，若狀態有變，後端再送 `order.status_changed`。
 

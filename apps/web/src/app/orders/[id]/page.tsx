@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatTwd } from "@/lib/money";
+import { paymeCheckoutPath } from "@/lib/payme";
 import { grossProfitCents } from "@/lib/profit";
 import type { Order } from "@/lib/types";
 
@@ -81,6 +82,11 @@ function OrderDetail() {
           示範／待設定模式已把這張單標成「示範入帳」，沒有連到 Stripe。
         </p>
       ) : null}
+      {checkout === "payme-setup" ? (
+        <p className="mt-4 rounded-md border-2 border-foreground bg-accent p-3 text-sm">
+          PayMe 待設定。沒有前往付款，也不會把這張訂單標成已付款。
+        </p>
+      ) : null}
       {error ? <p className="mt-4 font-bold text-destructive">{error}</p> : null}
       {!error && !order ? <p className="mt-4">正在讀取訂單…</p> : null}
       {order ? (
@@ -97,6 +103,17 @@ function OrderDetail() {
               {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
             </p>
             <p>營收 {formatTwd(order.revenueCents)}</p>
+            {order.paymentStatus === "awaiting_payme" ? (
+              <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
+                <p>
+                  這張訂單是 PayMe 待確認。應付 {formatTwd(order.revenueCents)}{" "}
+                  已記在訂單上。個人收款連結不會自動入帳，PayMe 頁面可能要再輸入一次金額。工作室核對到帳後才會標成已付款。
+                </p>
+                <Button asChild className="mt-3" variant="outline">
+                  <a href={paymeCheckoutPath(order.id)}>再次前往 PayMe</a>
+                </Button>
+              </div>
+            ) : null}
             <p>物件鍵：{order.r2ObjectKey ?? "無"}</p>
             <Button variant="outline" onClick={() => void download()}>
               取得檔案連結

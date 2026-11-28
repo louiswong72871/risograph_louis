@@ -23,6 +23,8 @@ export function paymentStatusLabel(status: PaymentStatus): string {
       return "已付款";
     case "demo":
       return "示範入帳";
+    case "awaiting_payme":
+      return "PayMe 待確認";
     default: {
       const exhaustive: never = status;
       return exhaustive;

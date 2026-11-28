@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <DemoBanner />
           <div className="flex-1">{children}</div>
           <footer className="border-t-2 border-foreground px-4 py-6 text-center text-xs text-muted-foreground">
-            教學用起步專案。實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe，不使用 App 內購。
+            教學用起步專案。實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe，不使用 App 內購。
           </footer>
         </StudioProvider>
       </body>
