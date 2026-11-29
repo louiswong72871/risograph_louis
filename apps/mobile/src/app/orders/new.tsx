@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 
 import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, type OrderablePaperSize } from "@/lib/types";
+import { formatHkd, type OrderablePaperSize } from "@/lib/types";
 
 const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: string }[] = [
   { size: "A3", label: "A3", source: require("../../../assets/paper-sizes/paper-a3.webp"), alt: "母版上的一張 A3" },
@@ -49,7 +49,7 @@ export default function NewOrderScreen() {
         },
         ...authHeaders(session),
       })
-        .then((body) => setPrice(body.quote ? formatTwd(body.quote.revenueCents) : null))
+        .then((body) => setPrice(body.quote ? formatHkd(body.quote.revenueCents) : null))
         .catch((caught: unknown) => setPrice(caught instanceof Error ? caught.message : "無法計價"));
     }, 200);
     return () => clearTimeout(handle);

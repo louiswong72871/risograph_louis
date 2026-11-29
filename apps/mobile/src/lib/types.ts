@@ -64,9 +64,9 @@ export function paperSizeLabel(order: Pick<Order, "paperSize" | "widthMm" | "hei
   }
 }
 
-export function formatTwd(cents: number): string {
+export function formatHkd(cents: number): string {
   const sign = cents < 0 ? "-" : "";
   const absolute = Math.abs(cents);
   const fraction = (absolute % 100).toString().padStart(2, "0");
-  return `${sign}NT$${Math.floor(absolute / 100)}.${fraction}`;
+  return `${sign}HK$${Math.floor(absolute / 100)}.${fraction}`;
 }

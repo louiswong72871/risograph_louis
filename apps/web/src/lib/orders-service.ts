@@ -226,7 +226,7 @@ async function startStripeCheckout(
       {
         quantity: 1,
         price_data: {
-          currency: "twd",
+          currency: "hkd",
           unit_amount: order.revenueCents,
           product_data: {
             name: `孔版印刷 ${order.paperSize} · ${order.inkColorCount} 色 · ${order.copyQuantity} 張`,

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { STUDIO_EN } from "@/lib/brand";
 import { paperSizeLabel } from "@/lib/labels";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import {
   A4_HEIGHT_MM,
   A4_WIDTH_MM,
@@ -45,7 +45,7 @@ export default function GuidePage() {
               <dl className="grid gap-3">
                 <div className="grid gap-1 border-t-2 border-foreground pt-3">
                   <dt className="text-xs font-black tracking-[0.16em]">開版費</dt>
-                  <dd>{formatTwd(SETUP_FEE_CENTS)}，每張印單一次。</dd>
+                  <dd>{formatHkd(SETUP_FEE_CENTS)}，每張印單一次。</dd>
                 </div>
                 <div className="grid gap-1 border-t-2 border-foreground pt-3">
                   <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
@@ -70,13 +70,13 @@ export default function GuidePage() {
                     {PAPER_ORDER.map((size) => (
                       <span key={size} className="flex justify-between gap-4">
                         <span>{paperSizeLabel(size)}</span>
-                        <span>每張 {formatTwd(PAPER_PRICE_PER_COPY_CENTS[size])}</span>
+                        <span>每張 {formatHkd(PAPER_PRICE_PER_COPY_CENTS[size])}</span>
                       </span>
                     ))}
                     <span>
                       自訂尺寸依面積相對 A4（{A4_WIDTH_MM} × {A4_HEIGHT_MM} mm）計價。每張為{" "}
-                      {formatTwd(PAPER_PRICE_PER_COPY_CENTS.A4)} ×（寬 × 高）／（{A4_WIDTH_MM} × {A4_HEIGHT_MM}
-                      ），四捨五入成整數分，且不低於 {formatTwd(PAPER_PRICE_PER_COPY_CENTS.A6)}。每邊至少{" "}
+                      {formatHkd(PAPER_PRICE_PER_COPY_CENTS.A4)} ×（寬 × 高）／（{A4_WIDTH_MM} × {A4_HEIGHT_MM}
+                      ），四捨五入成整數分，且不低於 {formatHkd(PAPER_PRICE_PER_COPY_CENTS.A6)}。每邊至少{" "}
                       {CUSTOM_MIN_SIDE_MM} mm，短邊最多 {CUSTOM_MAX_SHORT_SIDE_MM} mm，長邊最多 {CUSTOM_MAX_LONG_SIDE_MM}{" "}
                       mm。
                     </span>
@@ -85,7 +85,7 @@ export default function GuidePage() {
                 <div className="grid gap-1 border-t-2 border-foreground pt-3">
                   <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
                   <dd>
-                    1、2 或 3 色，專色疊印。每色每張 {formatTwd(INK_PRICE_PER_COLOR_PER_COPY_CENTS)}。色塊在下單頁選擇，例如螢光粉、藍、黃。
+                    1、2 或 3 色，專色疊印。每色每張 {formatHkd(INK_PRICE_PER_COLOR_PER_COPY_CENTS)}。色塊在下單頁選擇，例如螢光粉、藍、黃。
                   </dd>
                 </div>
               </dl>

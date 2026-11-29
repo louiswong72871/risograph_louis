@@ -7,17 +7,19 @@ import {
 } from "@/lib/types";
 
 /**
- * Server-side price list in TWD cents (1 元 = 100).
- * Stripe charges TWD as a two-decimal currency.
+ * Server-side price list in HKD cents (1 元 = 100).
+ * Stripe charges HKD as a two-decimal currency.
+ * Converted from TWD at 1 TWD = 0.2375 HKD (2026-11-29), rounded half-up to the nearest cent.
  * Keep these numbers in sync with `rs_enforce_order_insert()` in
- * `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql`.
+ * `supabase/migrations/20261129143000_rs_orders_hkd_prices.sql`.
+ * Apply that migration only after `20261129120000_rs_orders_paper_sizes.sql`.
  * Do not edit or re-run `20261128140000_init_rs_risograph.sql`.
  * The shared Supabase project uses the prefixed function, not `enforce_order_insert()`.
  */
-export const SETUP_FEE_CENTS = 12_000;
+export const SETUP_FEE_CENTS = 2_850;
 export const MIN_COPIES = 10;
 export const MAX_COPIES = 500;
-export const INK_PRICE_PER_COLOR_PER_COPY_CENTS = 350;
+export const INK_PRICE_PER_COLOR_PER_COPY_CENTS = 83;
 export const SUGGESTED_PAPER_COST_RATIO = 0.45;
 export const SUGGESTED_INK_COST_RATIO = 0.4;
 export const A4_WIDTH_MM = 210;
@@ -29,12 +31,12 @@ export const CUSTOM_MAX_LONG_SIDE_MM = 420;
 const A4_AREA_MM = A4_WIDTH_MM * A4_HEIGHT_MM;
 
 export const PAPER_PRICE_PER_COPY_CENTS: Record<Exclude<PaperSize, "custom">, number> = {
-  A6: 200,
-  A5: 300,
-  B5: 400,
-  A4: 500,
-  B4: 700,
-  A3: 800,
+  A6: 48,
+  A5: 71,
+  B5: 95, // legacy sizes: price old orders only, not offered on the new form
+  A4: 119,
+  B4: 166, // legacy sizes: price old orders only, not offered on the new form
+  A3: 190,
 };
 
 export type QuoteInput = {

@@ -10,7 +10,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paperSizeLabel } from "@/lib/labels";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import type { Order } from "@/lib/types";
 
 type ListedOrder = Order & { grossProfitCents: number };
@@ -87,7 +87,7 @@ export default function AdminOrdersPage() {
                 {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 ·{" "}
                 {order.copyQuantity} 張
                 <br />
-                物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatTwd(order.grossProfitCents)}
+                物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatHkd(order.grossProfitCents)}
                 {order.paymentStatus === "awaiting_payme"
                   ? " · PayMe 待確認。工作室核對到帳後，這張單才計入營收。"
                   : ""}

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { STUDIO_EN, STUDIO_TAGLINE } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import type { CheckoutMethod } from "@/lib/payme";
 import {
   CUSTOM_MAX_LONG_SIDE_MM,
@@ -346,8 +346,8 @@ export default function NewOrderPage() {
                   <span className="text-xs font-black">張</span>
                   {priced ? (
                     <>
-                      <span className="text-sm font-black">每張 {formatTwd(priced.unitCents)}</span>
-                      <span className="text-lg font-black">{formatTwd(priced.totalCents)}</span>
+                      <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                      <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
                     </>
                   ) : (
                     <span className="text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
@@ -413,7 +413,7 @@ export default function NewOrderPage() {
               <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
                 <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
                 <dd className="text-base font-black">
-                  {formatTwd(
+                  {formatHkd(
                     paperPricePerCopyCents(quoteInput) +
                       quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
                   )}
@@ -427,7 +427,7 @@ export default function NewOrderPage() {
           </dl>
           {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
           {quote ? (
-            <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatTwd(quote.revenueCents)}</p>
+            <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
           ) : null}
           {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
           {needLogin ? (

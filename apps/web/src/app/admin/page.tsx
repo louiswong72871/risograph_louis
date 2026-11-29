@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { PrintStatusCounts } from "@/lib/admin-summary";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import type { FinanceTotals } from "@/lib/types";
 
 type Summary = {
@@ -109,16 +109,16 @@ export default function AdminHomePage() {
       {totals ? (
         <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Metric title="已入帳訂單" value={String(totals.orderCount)} />
-          <Metric title="營收" value={formatTwd(totals.revenueCents)} />
-          <Metric title="墨水成本" value={formatTwd(totals.inkCostCents)} />
-          <Metric title="毛利" value={formatTwd(totals.grossProfitCents)} emphasize />
+          <Metric title="營收" value={formatHkd(totals.revenueCents)} />
+          <Metric title="墨水成本" value={formatHkd(totals.inkCostCents)} />
+          <Metric title="毛利" value={formatHkd(totals.grossProfitCents)} emphasize />
         </section>
       ) : null}
       {summary ? (
         <div className="mt-6 grid gap-1 text-sm">
           <p>
             已入帳的印製狀態：{statusLine(summary.byStatus)}
-            {totals ? ` · 紙張成本 ${formatTwd(totals.paperCostCents)} · 其他 ${formatTwd(totals.otherCostCents)}` : ""}
+            {totals ? ` · 紙張成本 ${formatHkd(totals.paperCostCents)} · 其他 ${formatHkd(totals.otherCostCents)}` : ""}
           </p>
           <p>
             全部訂單的印製狀態：{statusLine(summary.allByStatus)} · 未付款 {summary.unpaidCount} · PayMe 待確認{" "}
