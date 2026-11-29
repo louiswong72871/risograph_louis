@@ -3,7 +3,7 @@ import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
-import { parsePrintStatus, parseRole } from "@/lib/labels";
+import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { paymeCheckoutPath, planPaymeCheckout, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
@@ -250,6 +250,9 @@ export async function updateOrder(
 ): Promise<ServiceOk<{ order: Order }> | ServiceError> {
   const record = asRecord(body);
   if (!record) return fail(400, "請提供要更新的欄位。");
+  if ("paymentStatus" in record) {
+    return fail(400, "不能從這個接口改付款狀態。");
+  }
   const repo = getOrderRepository();
   const current = await repo.get(orderId);
   if (!current) return fail(404, "找不到這張訂單。");
@@ -287,6 +290,28 @@ export async function updateOrder(
   if (patch.status && patch.status !== current.status) {
     await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
   }
+  return { ok: true, data: { order: updated } };
+}
+
+export async function reviewPaymePayment(
+  orderId: string,
+  body: unknown,
+  repo: OrderRepository = getOrderRepository(),
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供要更新的欄位。");
+  const next = parsePaymeReviewStatus(record.paymentStatus);
+  if (!next) return fail(400, "只能把 PayMe 待確認改成已付款或未付款。");
+
+  const current = await repo.get(orderId);
+  if (!current) return fail(404, "找不到這張訂單。");
+  if (current.paymentStatus !== "awaiting_payme") {
+    return fail(409, "只有 PayMe 待確認的訂單可以在這裡改付款狀態。");
+  }
+
+  const updated = await repo.update(orderId, { paymentStatus: next });
+  if (!updated) return fail(404, "找不到這張訂單。");
+  if (next === "paid") await notifyPaid(updated);
   return { ok: true, data: { order: updated } };
 }
 
