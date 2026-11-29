@@ -9,7 +9,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paperSizeLabel } from "@/lib/labels";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import type { CustomerRecord, Order, Role } from "@/lib/types";
 
 type CustomerDetail = {
@@ -96,7 +96,7 @@ function CustomerDetail() {
           <h1 className="mt-3 text-3xl font-black">{customer.displayName}</h1>
           <p className="mt-2 text-sm leading-6">
             {customer.email} · {customer.role === "admin" ? "店務" : "顧客"} · {customer.orderCount} 張訂單 · 已入帳營收{" "}
-            {formatTwd(customer.realizedRevenueCents)}
+            {formatHkd(customer.realizedRevenueCents)}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button
@@ -132,7 +132,7 @@ function CustomerDetail() {
                 <CardContent className="grid gap-3 text-sm leading-6">
                   <p>
                     {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · 營收{" "}
-                    {formatTwd(order.revenueCents)}
+                    {formatHkd(order.revenueCents)}
                   </p>
                   <Button asChild variant="outline" size="sm">
                     <Link href={`/orders/${order.id}`}>查看訂單</Link>

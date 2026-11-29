@@ -65,7 +65,7 @@ RLS 讓顧客只能讀寫自己的 `rs_orders`，不能改成本或狀態。管�
 ## 假設
 
 - 賣的是實體印刷品。依 Apple App Store 審核指南 3.1.3(e)，這類實體商品可以在 App 裡導到 Stripe 結帳，不必用 In-App Purchase。網頁與手機都走 Stripe。
-- 金額用新台幣的「分」存成整數（1 元 = 100）。Stripe 對 TWD 收款使用兩位小數。手動 payout 另有「金額必須是 100 的倍數」的規則，這一版沒有做撥款。
+- 金額用港幣的「分」存成整數（1 元 = 100）。Stripe 對 HKD 收款使用兩位小數。手動 payout 另有「金額必須是 100 的倍數」的規則，這一版沒有做撥款。
 - 價目表同時寫在 `apps/web/src/lib/pricing.ts` 與已套用的 `rs_enforce_order_insert()`。改一邊就要改另一邊。未加前綴的 `enforce_order_insert()` 不在這個共用專案上。
 - 第一個管理員：在 SQL 把 `rs_profiles.role` 改成 `admin`，或把 email 放進伺服器的 `ADMIN_EMAILS`。後者只影響後端，登入時會寫入 `rs_profiles.role`。
 - Supabase 與 Cloudflare 免費額度夠做課堂練習，但不保證流量、檔案大小或 webhook 延遲。R2 免費額度用完會停止或開始計費，要看當時的方案。Supabase 免費專案閒置可能暫停。不要把正式客戶資料放進沒有備份的練習專案。

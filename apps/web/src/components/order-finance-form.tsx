@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { centsToDollarInput, formatTwd, parseDollarInput } from "@/lib/money";
+import { centsToDollarInput, formatHkd, parseDollarInput } from "@/lib/money";
 import { compareOrderCost, grossProfitCents } from "@/lib/profit";
 import type { Order, PrintStatus } from "@/lib/types";
 
@@ -96,7 +96,7 @@ export function OrderFinanceForm({
       <p className="text-sm">
         毛利 gross profit：{" "}
         <strong className={preview !== null && preview < 0 ? "text-destructive" : ""}>
-          {preview === null ? "—" : formatTwd(preview)}
+          {preview === null ? "—" : formatHkd(preview)}
         </strong>
         <span className="text-muted-foreground">（營收 − 墨水 − 紙張 − 其他，儲存後以伺服器結果為準）</span>
       </p>
@@ -133,11 +133,11 @@ function CostComparisonTable({ order }: { order: Order }) {
           {rows.map(([label, key]) => (
             <tr key={key}>
               <td>{label}</td>
-              <td>{formatTwd(comparison.suggested[key])}</td>
-              <td>{formatTwd(order[key])}</td>
+              <td>{formatHkd(comparison.suggested[key])}</td>
+              <td>{formatHkd(order[key])}</td>
               <td className={comparison.delta[key] > 0 ? "font-bold text-destructive" : ""}>
                 {comparison.delta[key] > 0 ? "+" : ""}
-                {formatTwd(comparison.delta[key])}
+                {formatHkd(comparison.delta[key])}
               </td>
             </tr>
           ))}

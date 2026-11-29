@@ -11,7 +11,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paperSizeLabel } from "@/lib/labels";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
@@ -141,11 +141,11 @@ function OrderDetail() {
             <p>
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
             </p>
-            <p>營收 {formatTwd(order.revenueCents)}</p>
+            <p>營收 {formatHkd(order.revenueCents)}</p>
             {order.paymentStatus === "awaiting_payme" ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
                 <p>
-                  這張訂單是 PayMe 待確認。應付 {formatTwd(order.revenueCents)}{" "}
+                  這張訂單是 PayMe 待確認。應付 {formatHkd(order.revenueCents)}{" "}
                   已記在訂單上。個人收款連結不會自動入帳，PayMe 頁面可能要再輸入一次金額。工作室核對到帳後才會標成已付款。
                 </p>
                 <Button asChild className="mt-3" variant="outline">
@@ -160,7 +160,7 @@ function OrderDetail() {
             {fileMessage ? <p>{fileMessage}</p> : null}
             {user?.role === "admin" ? (
               <div className="mt-2 border-t-2 border-foreground pt-4">
-                <p className="mb-3 font-black">毛利 {formatTwd(grossProfitCents(order))}</p>
+                <p className="mb-3 font-black">毛利 {formatHkd(grossProfitCents(order))}</p>
                 <OrderFinanceForm order={order} onUpdated={setOrder} />
               </div>
             ) : null}

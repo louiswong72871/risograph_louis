@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, paperSizeLabel, statusLabel, type Order } from "@/lib/types";
+import { formatHkd, paperSizeLabel, statusLabel, type Order } from "@/lib/types";
 
 export default function OrdersScreen() {
   const router = useRouter();
@@ -58,7 +58,7 @@ export default function OrdersScreen() {
           <Pressable style={styles.card}>
             <Text style={styles.cardTitle}>{order.fileName ?? "未命名稿件"}</Text>
             <Text>
-              {statusLabel(order.status)} / {order.status} · {formatTwd(order.revenueCents)}
+              {statusLabel(order.status)} / {order.status} · {formatHkd(order.revenueCents)}
             </Text>
             <Text>
               {paperSizeLabel(order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
