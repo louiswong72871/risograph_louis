@@ -8,15 +8,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-if (typeof window !== "undefined") {
-  gsap.registerPlugin(ScrollTrigger, useGSAP);
-}
-
 import { InkSwatch } from "@/components/ink-swatch";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { STUDIO_EN, STUDIO_TAGLINE } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatTwd } from "@/lib/money";
 import type { CheckoutMethod } from "@/lib/payme";
@@ -31,6 +28,10 @@ import {
   type QuoteInput,
 } from "@/lib/pricing";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
+
+if (typeof window !== "undefined") {
+  gsap.registerPlugin(ScrollTrigger, useGSAP);
+}
 
 const PAPER_OPTIONS: {
   size: OrderablePaperSize;
@@ -105,17 +106,16 @@ export default function NewOrderPage() {
         gsap.utils.toArray<HTMLElement>(".order-option").forEach((panel) => {
           gsap.fromTo(
             panel.querySelectorAll(".order-option-item"),
-            { autoAlpha: 0, y: 32 },
+            { y: 24 },
             {
-              autoAlpha: 1,
               y: 0,
               duration: 0.8,
               ease: "power2.inOut",
               stagger: 0.08,
               scrollTrigger: {
                 trigger: panel,
-                start: "top 80%",
-                toggleActions: "play reverse play reverse",
+                start: "top 85%",
+                toggleActions: "play none none none",
               },
             },
           );
@@ -233,11 +233,14 @@ export default function NewOrderPage() {
   }
 
   return (
-    <main className="mx-auto grid max-w-6xl items-start gap-12 px-6 md:grid-cols-[minmax(0,1.4fr)_24rem]">
-      <div ref={optionsRef}>
-        <section className="order-option flex min-h-dvh flex-col">
-          <OptionHeading title="紙張" pageTitle />
-          <div className="grid grid-cols-2 gap-3 py-8 sm:grid-cols-3 lg:grid-cols-5">
+    <main className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-stretch">
+      <div ref={optionsRef} className="page-pad pb-16 pt-10">
+        <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
+        <h1 className="misregister-lg mt-3 max-w-4xl text-6xl font-black leading-[0.9] md:text-8xl">建立印單</h1>
+        <p className="mt-4 max-w-xl">{STUDIO_TAGLINE}</p>
+        <section className="order-option border-t-2 border-foreground py-8">
+          <SectionHeading index="01" title="紙張" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {PAPER_OPTIONS.map((item) => {
               const selected = paperSize === item.size;
               return (
@@ -246,15 +249,15 @@ export default function NewOrderPage() {
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setPaperSize(item.size)}
-                  className={`order-option-item flex flex-col gap-2 border-2 border-foreground p-2 text-left ${selected ? "bg-accent shadow-[4px_4px_0_#111111]" : "bg-card"}`}
+                  className={`order-option-item flex flex-col gap-2 bg-card p-2 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
                 >
-                  <span className="relative block h-28 w-full">
+                  <span className="relative block h-36 w-full sm:h-44">
                     <Image
                       src={item.src}
                       alt={item.alt}
                       fill
                       unoptimized
-                      sizes="180px"
+                      sizes="(min-width: 1024px) 16vw, 40vw"
                       className="object-contain"
                     />
                   </span>
@@ -264,7 +267,7 @@ export default function NewOrderPage() {
             })}
           </div>
           {paperSize === "custom" ? (
-            <div className="grid gap-3 pb-8">
+            <div className="mt-4 grid gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
                   寬（mm）
@@ -298,9 +301,9 @@ export default function NewOrderPage() {
             </div>
           ) : null}
         </section>
-        <section className="order-option flex min-h-dvh flex-col">
-          <OptionHeading title="墨色" note="最多 3" />
-          <div className="grid grid-cols-2 gap-4 py-8">
+        <section className="order-option border-t-2 border-foreground py-8">
+          <SectionHeading index="02" title="墨色" note="最多 3" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {INK_COLORS.map((color) => {
               const selected = selectedColors.includes(color.id);
               return (
@@ -323,11 +326,11 @@ export default function NewOrderPage() {
               );
             })}
           </div>
-          {colorMessage ? <p className="text-sm font-black">{colorMessage}</p> : null}
+          {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
         </section>
-        <section className="order-option flex min-h-dvh flex-col">
-          <OptionHeading title="印量" />
-          <div className="grid gap-4 py-8 sm:grid-cols-3">
+        <section className="order-option border-t-2 border-foreground py-8">
+          <SectionHeading index="03" title="印量" />
+          <div className="grid gap-3 sm:grid-cols-3">
             {COPY_QUANTITIES.map((quantity) => {
               const selected = copyQuantity === quantity;
               const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
@@ -337,7 +340,7 @@ export default function NewOrderPage() {
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setCopyQuantity(quantity)}
-                  className={`order-option-item grid gap-2 border-2 border-foreground p-5 text-left ${selected ? "bg-accent shadow-[4px_4px_0_#111111]" : "bg-card"}`}
+                  className={`order-option-item grid gap-2 bg-card p-5 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
                 >
                   <span className="text-4xl font-black">{quantity}</span>
                   <span className="text-xs font-black">張</span>
@@ -354,14 +357,15 @@ export default function NewOrderPage() {
             })}
           </div>
         </section>
-        <section className="order-option flex min-h-dvh flex-col">
-          <OptionHeading title="稿件" />
-          <div className="grid gap-4 py-8">
+        <section className="order-option border-t-2 border-foreground py-8">
+          <SectionHeading index="04" title="稿件" />
+          <div className="grid gap-4">
             <span className="order-option-item flex gap-2 text-xs font-black">
-              <span className="border-2 border-foreground px-2 py-1">PDF</span>
-              <span className="border-2 border-foreground px-2 py-1">PNG</span>
-              <span className="border-2 border-foreground px-2 py-1">JPG</span>
-            </span>            <Input
+              <span className="border-2 border-foreground bg-card px-2 py-1">PDF</span>
+              <span className="border-2 border-foreground bg-card px-2 py-1">PNG</span>
+              <span className="border-2 border-foreground bg-card px-2 py-1">JPG</span>
+            </span>
+            <Input
               className="order-option-item"
               type="file"
               accept="application/pdf,image/png,image/jpeg"
@@ -371,105 +375,108 @@ export default function NewOrderPage() {
           </div>
         </section>
       </div>
-      <aside className="my-16 grid h-fit gap-6 border-2 border-foreground bg-card p-6 md:sticky md:top-[var(--site-header,0px)] md:my-0">
-        <h2 className="text-2xl font-black">訂單摘要</h2>
-        <dl className="grid gap-5">
-          <div className="grid gap-1 border-t-2 border-foreground pt-4">
-            <dt className="text-xs font-black tracking-[0.16em]">紙張</dt>
-            <dd className="text-base font-black">
-              {paper.size === "custom"
-                ? quoteInput?.widthMm != null && quoteInput.heightMm != null
-                  ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
-                  : "自訂"
-                : `${paper.label} · ${paper.mm}`}
-            </dd>
-          </div>
-          <div className="grid gap-2 border-t-2 border-foreground pt-4">
-            <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
-            <dd className="grid grid-cols-3 gap-2">
-              {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
-              {pickedColors.map((color) => (
-                <InkSwatch
-                  key={color.id}
-                  name={color.name}
-                  classic={color.classic}
-                  hex={color.hex}
-                  label={color.label}
-                  compact
-                />
-              ))}
-            </dd>
-          </div>
-          <div className="grid gap-1 border-t-2 border-foreground pt-4">
-            <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
-            <dd className="text-base font-black">{copyQuantity} 張</dd>
-          </div>
-          {quoteInput ? (
-            <div className="grid gap-1 border-t-2 border-foreground pt-4">
-              <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
+      <aside className="bg-secondary text-secondary-foreground lg:sticky lg:top-[var(--site-header,0px)] lg:self-start">
+        <div className="grid gap-6 px-6 py-8">
+          <h2 className="text-2xl font-black">訂單摘要</h2>
+          <dl className="grid gap-5">
+            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">紙張</dt>
               <dd className="text-base font-black">
-                {formatTwd(
-                  paperPricePerCopyCents(quoteInput) +
-                    quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-                )}
+                {paper.size === "custom"
+                  ? quoteInput?.widthMm != null && quoteInput.heightMm != null
+                    ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
+                    : "自訂"
+                  : `${paper.label} · ${paper.mm}`}
               </dd>
             </div>
+            <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
+              <dd className="grid grid-cols-3 gap-2">
+                {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
+                {pickedColors.map((color) => (
+                  <InkSwatch
+                    key={color.id}
+                    name={color.name}
+                    classic={color.classic}
+                    hex={color.hex}
+                    label={color.label}
+                    compact
+                  />
+                ))}
+              </dd>
+            </div>
+            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
+              <dd className="text-base font-black">{copyQuantity} 張</dd>
+            </div>
+            {quoteInput ? (
+              <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+                <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
+                <dd className="text-base font-black">
+                  {formatTwd(
+                    paperPricePerCopyCents(quoteInput) +
+                      quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
+                  )}
+                </dd>
+              </div>
+            ) : null}
+            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
+              <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
+            </div>
+          </dl>
+          {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
+          {quote ? (
+            <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatTwd(quote.revenueCents)}</p>
           ) : null}
-          <div className="grid gap-1 border-t-2 border-foreground pt-4">
-            <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
-            <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
+          {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
+          {needLogin ? (
+            <div className="grid gap-3">
+              <p className="text-sm font-black">請先登入，登入後再送出這張印單。</p>
+              <Button asChild>
+                <Link href="/login?next=/orders/new">登入</Link>
+              </Button>
+            </div>
+          ) : null}
+          <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
+            <p className="text-xs font-black tracking-[0.16em]">付款</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={method === "stripe" ? "default" : "outline"}
+                className={method === "stripe" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setMethod("stripe")}
+              >
+                Stripe
+              </Button>
+              <Button
+                type="button"
+                variant={method === "payme" ? "default" : "outline"}
+                className={method === "payme" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setMethod("payme")}
+              >
+                {paymeReady ? "PayMe" : "PayMe 待設定"}
+              </Button>
+            </div>
           </div>
-        </dl>
-        {quoteError ? <p className="text-sm text-destructive">{quoteError}</p> : null}
-        {quote ? (
-          <p className="border-t-2 border-foreground pt-4 text-2xl font-black">合計 {formatTwd(quote.revenueCents)}</p>
-        ) : null}
-        {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
-        {needLogin ? (
-          <div className="grid gap-3">
-            <p className="text-sm font-black">請先登入，登入後再送出這張印單。</p>
-            <Button asChild>
-              <Link href="/login?next=/orders/new">登入</Link>
-            </Button>
-          </div>
-        ) : null}
-        <div className="grid gap-2 border-t-2 border-foreground pt-4">
-          <p className="text-xs font-black tracking-[0.16em]">付款</p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant={method === "stripe" ? "accent" : "outline"} onClick={() => setMethod("stripe")}>
-              Stripe
-            </Button>
-            <Button type="button" variant={method === "payme" ? "accent" : "outline"} onClick={() => setMethod("payme")}>
-              {paymeReady ? "PayMe" : "PayMe 待設定"}
-            </Button>
-          </div>
+          <Button
+            disabled={submitting || loading || (method === "payme" && !paymeReady)}
+            onClick={() => void submit()}
+          >
+            {submitLabel(submitting, method, paymeReady)}
+          </Button>
         </div>
-        <Button
-          disabled={submitting || loading || (method === "payme" && !paymeReady)}
-          onClick={() => void submit()}
-        >
-          {submitLabel(submitting, method, paymeReady)}
-        </Button>
       </aside>
     </main>
   );
 }
 
-function OptionHeading({
-  title,
-  note,
-  pageTitle = false,
-}: {
-  title: string;
-  note?: string;
-  pageTitle?: boolean;
-}) {
-  const Title = pageTitle ? "h1" : "h2";
+function SectionHeading({ index, title, note }: { index: string; title: string; note?: string }) {
   return (
-    <div className="sticky top-[var(--site-header,0px)] z-10 -mx-6 border-b-2 border-foreground bg-background px-6 py-4">
-      <p className="text-xs font-black tracking-[0.18em]">印單</p>
-      <Title className="text-3xl font-black">{title}</Title>
-      {note ? <p className="mt-1 text-sm">{note}</p> : null}
+    <div className="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <span className="font-display text-3xl text-primary">{index}</span>
+      <h2 className="text-3xl font-black">{title}</h2>
+      {note ? <p className="text-sm">{note}</p> : null}
     </div>
   );
 }

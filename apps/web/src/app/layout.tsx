@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Noto_Sans_TC } from "next/font/google";
+import { Archivo_Black, Noto_Sans_TC } from "next/font/google";
 
 import Link from "next/link";
 
@@ -18,6 +18,14 @@ const noto = Noto_Sans_TC({
   preload: false,
 });
 
+const archivo = Archivo_Black({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-display",
+  display: "swap",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: STUDIO_NAME,
   description: `${STUDIO_NAME}：${STUDIO_TAGLINE}。學生用的下單與輕量店務系統。`,
@@ -25,17 +33,19 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-Hant" className={`${noto.variable} h-full`}>
+    <html lang="zh-Hant" className={`${noto.variable} ${archivo.variable} h-full`}>
       <body className="flex min-h-full flex-col antialiased">
         <StudioProvider>
           <SiteHeader />
           <DemoBanner />
           <div className="flex-1">{children}</div>
-          <footer className="border-t-2 border-foreground">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-6 py-8 text-xs font-black">
+          <footer className="bg-secondary text-secondary-foreground">
+            <div className="page-pad flex w-full flex-wrap items-center justify-between gap-4 py-6 text-sm font-black">
               <span>{STUDIO_NAME}</span>
-              <span>實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe。</span>
-              <Link href="/orders/new">建立印單</Link>
+              <span className="max-w-md text-xs font-medium">
+                實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe。
+              </span>
+              <Link href="/orders/new">建立印單 →</Link>
             </div>
           </footer>
         </StudioProvider>
