@@ -84,3 +84,13 @@ export function parsePrintStatus(value: unknown): PrintStatus | null {
       return null;
   }
 }
+
+export function parsePaymeReviewStatus(value: unknown): "paid" | "unpaid" | null {
+  switch (value) {
+    case "paid":
+    case "unpaid":
+      return value;
+    default:
+      return null;
+  }
+}

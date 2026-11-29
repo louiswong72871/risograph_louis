@@ -121,8 +121,10 @@ export default function AdminHomePage() {
             {totals ? ` · 紙張成本 ${formatHkd(totals.paperCostCents)} · 其他 ${formatHkd(totals.otherCostCents)}` : ""}
           </p>
           <p>
-            全部訂單的印製狀態：{statusLine(summary.allByStatus)} · 未付款 {summary.unpaidCount} · PayMe 待確認{" "}
-            {summary.awaitingPaymeCount}
+            全部訂單的印製狀態：{statusLine(summary.allByStatus)} · 未付款 {summary.unpaidCount} ·{" "}
+            <Link href="/admin/orders?payment=awaiting_payme" className="font-bold underline underline-offset-2">
+              PayMe 待確認 {summary.awaitingPaymeCount}
+            </Link>
           </p>
         </div>
       ) : null}
