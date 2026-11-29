@@ -18,6 +18,8 @@ const order: Order = {
   customerEmail: actor.email,
   customerName: actor.displayName,
   paperSize: "A4",
+  widthMm: null,
+  heightMm: null,
   inkColorCount: 1,
   copyQuantity: 20,
   r2ObjectKey: "orders/33333333-3333-4333-8333-333333333333/file.pdf",

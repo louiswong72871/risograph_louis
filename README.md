@@ -107,6 +107,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 - Cloudflare R2：建立私人桶、填 API token、套用 `apps/web/r2-cors.example.json`，再真的上傳一個 PDF。
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
 - PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
+- 紙張：在共用專案執行 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql` 一次，才接受 A5、A6、自訂，並寫入 `width_mm` / `height_mm`。這次的網頁會讀這兩個欄位，套用前不要部署。已經用 B4 或 B5 下的單仍可讀。新表單不再提供 B4、B5。
 - n8n：匯入 `automation/order-status-notification.json`，保持停用，直到你在 n8n 裡建好 Header Auth。
 - 手機：用實體裝置與區網 IP 走一次下單。這台開發環境沒有你的手機。
 
@@ -119,7 +120,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 3. 存檔。`npm run dev` 會重新載入，看頁首標題。
 4. 手機的標題在 `apps/mobile/src/lib/brand.ts`，改完要重新載入 Expo。
 
-改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用 migration 裡的 `rs_enforce_order_insert()`，否則資料庫與 API 會算出不同的售價。不要去改共用專案上未加前綴的表。
+改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用的 `rs_enforce_order_insert()`。最新函式在 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql`。不要改、也不要重跑 `20261128140000_init_rs_risograph.sql`。不要去改共用專案上未加前綴的表。
 
 ## 常用指令
 

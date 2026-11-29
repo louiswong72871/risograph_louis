@@ -139,7 +139,7 @@ function OrderDetail() {
           <CardContent className="grid gap-3 text-sm leading-7">
             <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
             <p>
-              {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
+              {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
             </p>
             <p>營收 {formatTwd(order.revenueCents)}</p>
             {order.paymentStatus === "awaiting_payme" ? (

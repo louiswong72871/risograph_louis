@@ -32,16 +32,31 @@ export function paymentStatusLabel(status: PaymentStatus): string {
   }
 }
 
-export function paperSizeLabel(size: PaperSize): string {
+export function paperSizeLabel(
+  size: PaperSize,
+  dimensions?: { widthMm?: number | null; heightMm?: number | null } | null,
+): string {
   switch (size) {
-    case "A4":
-      return "A4（210 × 297 mm）";
     case "A3":
       return "A3（297 × 420 mm）";
-    case "B5":
-      return "B5（176 × 250 mm）";
+    case "A4":
+      return "A4（210 × 297 mm）";
+    case "A5":
+      return "A5（148 × 210 mm）";
+    case "A6":
+      return "A6（105 × 148 mm）";
     case "B4":
       return "B4（250 × 353 mm）";
+    case "B5":
+      return "B5（176 × 250 mm）";
+    case "custom": {
+      const width = dimensions?.widthMm;
+      const height = dimensions?.heightMm;
+      if (typeof width === "number" && typeof height === "number") {
+        return `自訂（${width} × ${height} mm）`;
+      }
+      return "自訂";
+    }
     default: {
       const exhaustive: never = size;
       return exhaustive;

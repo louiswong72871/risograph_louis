@@ -3,6 +3,7 @@
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -20,18 +21,35 @@ import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatTwd } from "@/lib/money";
 import type { CheckoutMethod } from "@/lib/payme";
 import {
+  CUSTOM_MAX_LONG_SIDE_MM,
+  CUSTOM_MAX_SHORT_SIDE_MM,
+  CUSTOM_MIN_SIDE_MM,
   INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-  PAPER_PRICE_PER_COPY_CENTS,
+  paperPricePerCopyCents,
   quoteOrder,
   validateQuoteInput,
+  type QuoteInput,
 } from "@/lib/pricing";
-import type { InkColorCount, PaperSize } from "@/lib/types";
+import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
-const PAPER_FRAMES: { size: PaperSize; mm: string }[] = [
-  { size: "A4", mm: "210×297" },
-  { size: "A3", mm: "297×420" },
-  { size: "B5", mm: "176×250" },
-  { size: "B4", mm: "250×353" },
+const PAPER_OPTIONS: {
+  size: OrderablePaperSize;
+  label: string;
+  mm: string | null;
+  src: string;
+  alt: string;
+}[] = [
+  { size: "A3", label: "A3", mm: "297×420", src: "/paper-sizes/paper-a3.webp", alt: "母版上的一張 A3" },
+  { size: "A4", label: "A4", mm: "210×297", src: "/paper-sizes/paper-a4.webp", alt: "並排的兩張 A4" },
+  { size: "A5", label: "A5", mm: "148×210", src: "/paper-sizes/paper-a5.webp", alt: "四張 A5" },
+  { size: "A6", label: "A6", mm: "105×148", src: "/paper-sizes/paper-a6.webp", alt: "八張 A6" },
+  {
+    size: "custom",
+    label: "自訂",
+    mm: null,
+    src: "/paper-sizes/paper-custom.webp",
+    alt: "自訂矩形，標著寬高與問號毫米",
+  },
 ];
 const MAX_INK_COLORS = 3;
 const COPY_QUANTITIES = [10, 50, 100] as const;
@@ -41,7 +59,9 @@ export default function NewOrderPage() {
   const router = useRouter();
   const optionsRef = useRef<HTMLDivElement>(null);
   const [method, setMethod] = useState<CheckoutMethod>("stripe");
-  const [paperSize, setPaperSize] = useState<PaperSize>("A4");
+  const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
+  const [customWidth, setCustomWidth] = useState("");
+  const [customHeight, setCustomHeight] = useState("");
   const [selectedColors, setSelectedColors] = useState<InkColorId[]>(["black"]);
   const [copyQuantity, setCopyQuantity] = useState(50);
   const [file, setFile] = useState<File | null>(null);
@@ -56,10 +76,13 @@ export default function NewOrderPage() {
     paperSize,
     inkColorCount: inkColorCount ?? selectedColors.length,
     copyQuantity,
+    widthMm: paperSize === "custom" ? customWidth : null,
+    heightMm: paperSize === "custom" ? customHeight : null,
   });
-  const quote = parsedQuote.ok ? quoteOrder(parsedQuote.value) : null;
+  const quoteInput = parsedQuote.ok ? parsedQuote.value : null;
+  const quote = quoteInput ? quoteOrder(quoteInput) : null;
   const quoteError = parsedQuote.ok ? null : parsedQuote.error;
-  const paper = PAPER_FRAMES.find((item) => item.size === paperSize) ?? PAPER_FRAMES[0];
+  const paper = PAPER_OPTIONS.find((item) => item.size === paperSize) ?? PAPER_OPTIONS[0];
   const pickedColors = selectedColors.flatMap((id) => {
     const color = INK_COLORS.find((item) => item.id === id);
     return color ? [color] : [];
@@ -133,6 +156,10 @@ export default function NewOrderPage() {
       setError("請選擇 PDF、PNG 或 JPG。");
       return;
     }
+    if (!parsedQuote.ok) {
+      setError(parsedQuote.error);
+      return;
+    }
     if (method === "payme" && !paymeReady) {
       setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
       return;
@@ -170,9 +197,11 @@ export default function NewOrderPage() {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            paperSize,
-            inkColorCount,
-            copyQuantity,
+            paperSize: parsedQuote.value.paperSize,
+            widthMm: parsedQuote.value.widthMm,
+            heightMm: parsedQuote.value.heightMm,
+            inkColorCount: parsedQuote.value.inkColorCount,
+            copyQuantity: parsedQuote.value.copyQuantity,
             fileName: file.name,
             contentType: file.type,
             sizeBytes: file.size,
@@ -208,8 +237,8 @@ export default function NewOrderPage() {
       <div ref={optionsRef}>
         <section className="order-option flex min-h-dvh flex-col">
           <OptionHeading title="紙張" pageTitle />
-          <div className="grid grid-cols-2 gap-4 py-8 sm:grid-cols-4">
-            {PAPER_FRAMES.map((item) => {
+          <div className="grid grid-cols-2 gap-3 py-8 sm:grid-cols-3 lg:grid-cols-5">
+            {PAPER_OPTIONS.map((item) => {
               const selected = paperSize === item.size;
               return (
                 <button
@@ -217,14 +246,57 @@ export default function NewOrderPage() {
                   type="button"
                   aria-pressed={selected}
                   onClick={() => setPaperSize(item.size)}
-                  className={`order-option-item grid aspect-square place-content-center border-2 border-foreground ${selected ? "bg-accent shadow-[4px_4px_0_#111111]" : "bg-card"}`}
+                  className={`order-option-item flex flex-col gap-2 border-2 border-foreground p-2 text-left ${selected ? "bg-accent shadow-[4px_4px_0_#111111]" : "bg-card"}`}
                 >
-                  <span className="text-2xl font-black">{item.size}</span>
-                  <span className="text-xs font-black">{item.mm}</span>
+                  <span className="relative block h-28 w-full">
+                    <Image
+                      src={item.src}
+                      alt={item.alt}
+                      fill
+                      unoptimized
+                      sizes="180px"
+                      className="object-contain"
+                    />
+                  </span>
+                  <span className="text-center text-sm font-black">{item.label}</span>
                 </button>
               );
             })}
           </div>
+          {paperSize === "custom" ? (
+            <div className="grid gap-3 pb-8">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
+                  寬（mm）
+                  <Input
+                    id="custom-width-mm"
+                    inputMode="numeric"
+                    min={CUSTOM_MIN_SIDE_MM}
+                    step={1}
+                    type="number"
+                    value={customWidth}
+                    onChange={(event) => setCustomWidth(event.target.value)}
+                  />
+                </label>
+                <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
+                  高（mm）
+                  <Input
+                    id="custom-height-mm"
+                    inputMode="numeric"
+                    min={CUSTOM_MIN_SIDE_MM}
+                    step={1}
+                    type="number"
+                    value={customHeight}
+                    onChange={(event) => setCustomHeight(event.target.value)}
+                  />
+                </label>
+              </div>
+              <p className="text-xs font-black">
+                整數。每邊至少 {CUSTOM_MIN_SIDE_MM} mm，短邊最多 {CUSTOM_MAX_SHORT_SIDE_MM} mm，長邊最多{" "}
+                {CUSTOM_MAX_LONG_SIDE_MM} mm。
+              </p>
+            </div>
+          ) : null}
         </section>
         <section className="order-option flex min-h-dvh flex-col">
           <OptionHeading title="墨色" note="最多 3" />
@@ -258,7 +330,7 @@ export default function NewOrderPage() {
           <div className="grid gap-4 py-8 sm:grid-cols-3">
             {COPY_QUANTITIES.map((quantity) => {
               const selected = copyQuantity === quantity;
-              const priced = inkColorCount ? priceFor(paperSize, inkColorCount, quantity) : null;
+              const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
               return (
                 <button
                   key={quantity}
@@ -275,7 +347,7 @@ export default function NewOrderPage() {
                       <span className="text-lg font-black">{formatTwd(priced.totalCents)}</span>
                     </>
                   ) : (
-                    <span className="text-sm font-black">請先選墨色</span>
+                    <span className="text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
                   )}
                 </button>
               );
@@ -305,7 +377,11 @@ export default function NewOrderPage() {
           <div className="grid gap-1 border-t-2 border-foreground pt-4">
             <dt className="text-xs font-black tracking-[0.16em]">紙張</dt>
             <dd className="text-base font-black">
-              {paper.size} · {paper.mm}
+              {paper.size === "custom"
+                ? quoteInput?.widthMm != null && quoteInput.heightMm != null
+                  ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
+                  : "自訂"
+                : `${paper.label} · ${paper.mm}`}
             </dd>
           </div>
           <div className="grid gap-2 border-t-2 border-foreground pt-4">
@@ -328,10 +404,15 @@ export default function NewOrderPage() {
             <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
             <dd className="text-base font-black">{copyQuantity} 張</dd>
           </div>
-          {quote && inkColorCount ? (
+          {quoteInput ? (
             <div className="grid gap-1 border-t-2 border-foreground pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
-              <dd className="text-base font-black">{formatTwd(unitPriceCents(paperSize, inkColorCount))}</dd>
+              <dd className="text-base font-black">
+                {formatTwd(
+                  paperPricePerCopyCents(quoteInput) +
+                    quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
+                )}
+              </dd>
             </div>
           ) : null}
           <div className="grid gap-1 border-t-2 border-foreground pt-4">
@@ -393,14 +474,11 @@ function OptionHeading({
   );
 }
 
-function unitPriceCents(paperSize: PaperSize, inkColorCount: InkColorCount): number {
-  return PAPER_PRICE_PER_COPY_CENTS[paperSize] + inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS;
-}
-
-function priceFor(paperSize: PaperSize, inkColorCount: InkColorCount, copyQuantity: number) {
+function priceFor(input: QuoteInput, copyQuantity: number) {
+  const sized = { ...input, copyQuantity };
   return {
-    unitCents: unitPriceCents(paperSize, inkColorCount),
-    totalCents: quoteOrder({ paperSize, inkColorCount, copyQuantity }).revenueCents,
+    unitCents: paperPricePerCopyCents(sized) + input.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
+    totalCents: quoteOrder(sized).revenueCents,
   };
 }
 
