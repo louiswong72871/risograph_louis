@@ -1,14 +1,43 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 
 import { PngFrame } from "@/components/png-frame";
 import { Button } from "@/components/ui/button";
 import { STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
 
-const STUDIO_FRAMES = [
-  { alt: "紙張樣本" },
-  { alt: "墨色色票" },
-  { alt: "印刷成品" },
+const INK_FRAMES = [
+  { src: "/studio/ink-bottles.webp", alt: "洋紅、青、黃墨水" },
+  { src: "/studio/drum-separation.webp", alt: "色鼓與分色" },
 ] as const;
+
+const FINISHED_PRINTS = [
+  { src: "/studio/print-cat.webp", alt: "窗台上的貓" },
+  { src: "/studio/print-flowers.webp", alt: "綠橙紫花卉" },
+  { src: "/studio/print-surf.webp", alt: "粉紅太陽下的衝浪" },
+  { src: "/studio/print-tram.webp", alt: "雨中的香港電車" },
+] as const;
+
+function StudioSection({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="border-t-2 border-foreground">
+      <div className="mx-auto grid max-w-6xl gap-8 px-6 py-12 md:py-16">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+          <h2 className="text-4xl font-black leading-none md:text-6xl">{title}</h2>
+          <p className="max-w-sm text-sm leading-relaxed">{note}</p>
+        </div>
+        {children}
+      </div>
+    </section>
+  );
+}
 
 export default function HomePage() {
   return (
@@ -33,17 +62,36 @@ export default function HomePage() {
             </Link>
           </div>
         </div>
-        <PngFrame alt="孔版印刷成品" />
+        <PngFrame alt="孔版印刷工作室" src="/studio/studio-workshop.webp" className="aspect-square" />
       </section>
-      <section className="border-t-2 border-foreground">
-        <ul className="mx-auto grid max-w-6xl gap-6 px-6 py-12 sm:grid-cols-3">
-          {STUDIO_FRAMES.map((frame) => (
-            <li key={frame.alt}>
-              <PngFrame alt={frame.alt} className="aspect-[4/3]" />
+      <StudioSection title="工作室" note="孔版機把印件一張張送出來。">
+        <PngFrame alt="孔版印刷機" src="/studio/riso-machine.webp" className="aspect-[30/17]" />
+      </StudioSection>
+      <StudioSection title="墨色" note="瓶子是墨，圖是色鼓和分色。">
+        <ul className="grid gap-6 md:grid-cols-2">
+          {INK_FRAMES.map((frame) => (
+            <li key={frame.src}>
+              <PngFrame alt={frame.alt} src={frame.src} className="aspect-square" />
             </li>
           ))}
         </ul>
-      </section>
+      </StudioSection>
+      <StudioSection title="印刷成品" note="印好的紙，和一本攤開的小誌。">
+        <ul className="grid items-start gap-6 md:grid-cols-2">
+          <li>
+            <PngFrame alt="成品與小誌" src="/studio/prints-table.webp" className="aspect-square" />
+          </li>
+          <li>
+            <ul className="grid grid-cols-2 gap-6">
+              {FINISHED_PRINTS.map((frame) => (
+                <li key={frame.src}>
+                  <PngFrame alt={frame.alt} src={frame.src} className="aspect-square" />
+                </li>
+              ))}
+            </ul>
+          </li>
+        </ul>
+      </StudioSection>
     </main>
   );
 }
