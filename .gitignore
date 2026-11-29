@@ -24,3 +24,6 @@ apps/web/.data/
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+
+# Public demo origin only; this file has no secrets.
+!apps/web/env-demo/.env

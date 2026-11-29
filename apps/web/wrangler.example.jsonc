@@ -1,8 +1,8 @@
 {
-  // Example only. This app is developed and built with Next.js on Node.
-  // Do not deploy from this file. See CLOUDFLARE.md.
+  // Example only. The deployed demo Worker is configured in cloudflare.config.ts.
+  // See CLOUDFLARE.md. Do not put secrets in this file.
   "name": "risograph-studio",
-  "compatibility_date": "2026-11-27",
+  "compatibility_date": "2026-11-29",
   "observability": {
     "enabled": true,
     "traces": {
