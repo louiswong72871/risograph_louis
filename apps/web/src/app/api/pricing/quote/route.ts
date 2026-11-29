@@ -14,6 +14,8 @@ export async function POST(request: NextRequest) {
     paperSize: record.paperSize,
     inkColorCount: record.inkColorCount,
     copyQuantity: record.copyQuantity,
+    widthMm: record.widthMm,
+    heightMm: record.heightMm,
   });
   if (!parsed.ok) return json({ error: parsed.error }, 400, request);
   const quote = quoteOrder(parsed.value);

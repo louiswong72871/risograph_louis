@@ -95,7 +95,7 @@ export default function MemberPage() {
             <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-square w-24" />
               <p>
-                {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · {formatTwd(order.revenueCents)}
+                {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · {formatTwd(order.revenueCents)}
               </p>
               <Button asChild variant="outline" size="sm">
                 <Link href={`/orders/${order.id}`}>查看</Link>

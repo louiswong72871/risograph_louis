@@ -5,6 +5,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatTwd } from "@/lib/money";
 import {
+  A4_HEIGHT_MM,
+  A4_WIDTH_MM,
+  CUSTOM_MAX_LONG_SIDE_MM,
+  CUSTOM_MAX_SHORT_SIDE_MM,
+  CUSTOM_MIN_SIDE_MM,
   INK_PRICE_PER_COLOR_PER_COPY_CENTS,
   MAX_COPIES,
   MIN_COPIES,
@@ -12,9 +17,8 @@ import {
   SETUP_FEE_CENTS,
 } from "@/lib/pricing";
 import { MAX_UPLOAD_BYTES } from "@/lib/upload-validation";
-import type { PaperSize } from "@/lib/types";
 
-const PAPER_ORDER: PaperSize[] = ["A4", "A3", "B5", "B4"];
+const PAPER_ORDER = ["A3", "A4", "A5", "A6"] as const;
 const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / (1024 * 1024);
 
 export default function GuidePage() {
@@ -46,6 +50,13 @@ export default function GuidePage() {
                     <span>每張 {formatTwd(PAPER_PRICE_PER_COPY_CENTS[size])}</span>
                   </span>
                 ))}
+                <span>
+                  自訂尺寸依面積相對 A4（{A4_WIDTH_MM} × {A4_HEIGHT_MM} mm）計價。每張為{" "}
+                  {formatTwd(PAPER_PRICE_PER_COPY_CENTS.A4)} ×（寬 × 高）／（{A4_WIDTH_MM} × {A4_HEIGHT_MM}
+                  ），四捨五入成整數分，且不低於 {formatTwd(PAPER_PRICE_PER_COPY_CENTS.A6)}。每邊至少{" "}
+                  {CUSTOM_MIN_SIDE_MM} mm，短邊最多 {CUSTOM_MAX_SHORT_SIDE_MM} mm，長邊最多 {CUSTOM_MAX_LONG_SIDE_MM}{" "}
+                  mm。
+                </span>
               </dd>
             </div>
             <div className="grid gap-1 border-t-2 border-foreground pt-3">

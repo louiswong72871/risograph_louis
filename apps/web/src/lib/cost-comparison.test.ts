@@ -17,6 +17,8 @@ describe("compareOrderCost", () => {
 
     const comparison = compareOrderCost({
       paperSize: "A3",
+      widthMm: null,
+      heightMm: null,
       inkColorCount: colors,
       copyQuantity: copies,
       inkCostCents: 30_000,

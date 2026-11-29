@@ -1,9 +1,11 @@
-export const PAPER_SIZES = ["A3", "A4", "B4", "B5"] as const;
+export const PAPER_SIZES = ["A3", "A4", "A5", "A6", "B4", "B5", "custom"] as const;
+export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const;
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
 export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme"] as const;
 export const ROLES = ["customer", "admin"] as const;
 
 export type PaperSize = (typeof PAPER_SIZES)[number];
+export type OrderablePaperSize = (typeof ORDERABLE_PAPER_SIZES)[number];
 export type PrintStatus = (typeof PRINT_STATUSES)[number];
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export type Role = (typeof ROLES)[number];
@@ -23,6 +25,8 @@ export type Order = {
   customerEmail: string;
   customerName: string;
   paperSize: PaperSize;
+  widthMm: number | null;
+  heightMm: number | null;
   inkColorCount: InkColorCount;
   copyQuantity: number;
   r2ObjectKey: string | null;

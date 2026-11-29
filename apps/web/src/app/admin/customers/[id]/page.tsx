@@ -131,7 +131,7 @@ function CustomerDetail() {
                 </CardHeader>
                 <CardContent className="grid gap-3 text-sm leading-6">
                   <p>
-                    {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · 營收{" "}
+                    {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · 營收{" "}
                     {formatTwd(order.revenueCents)}
                   </p>
                   <Button asChild variant="outline" size="sm">

@@ -14,6 +14,8 @@ type OrderRow = {
   id: string;
   user_id: string;
   paper_size: PaperSize;
+  width_mm: number | null;
+  height_mm: number | null;
   ink_color_count: number;
   copy_quantity: number;
   r2_object_key: string | null;
@@ -31,7 +33,7 @@ type OrderRow = {
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, rs_profiles(email, display_name, role)";
+  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, rs_profiles(email, display_name, role)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role";
 
@@ -74,6 +76,8 @@ export class SupabaseOrderRepository {
       id: order.id,
       user_id: order.userId,
       paper_size: order.paperSize,
+      width_mm: order.widthMm,
+      height_mm: order.heightMm,
       ink_color_count: order.inkColorCount,
       copy_quantity: order.copyQuantity,
       r2_object_key: order.r2ObjectKey,
@@ -180,6 +184,10 @@ function mapProfile(row: { id: unknown; email: unknown; display_name: unknown; r
   };
 }
 
+function mapMillimeters(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) ? value : null;
+}
+
 function mapOrder(row: OrderRow): Order {
   const profile = Array.isArray(row.rs_profiles) ? row.rs_profiles[0] : row.rs_profiles;
   const ink = row.ink_color_count;
@@ -190,6 +198,8 @@ function mapOrder(row: OrderRow): Order {
     customerEmail: profile?.email ?? "",
     customerName: profile?.display_name ?? "顧客",
     paperSize: row.paper_size,
+    widthMm: mapMillimeters(row.width_mm),
+    heightMm: mapMillimeters(row.height_mm),
     inkColorCount,
     copyQuantity: row.copy_quantity,
     r2ObjectKey: row.r2_object_key,

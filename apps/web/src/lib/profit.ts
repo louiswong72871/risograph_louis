@@ -43,10 +43,12 @@ export type CostComparison = {
 };
 
 export function compareOrderCost(
-  order: Pick<Order, "paperSize" | "inkColorCount" | "copyQuantity"> & CostLines,
+  order: Pick<Order, "paperSize" | "widthMm" | "heightMm" | "inkColorCount" | "copyQuantity"> & CostLines,
 ): CostComparison {
   const quote = quoteOrder({
     paperSize: order.paperSize,
+    widthMm: order.widthMm,
+    heightMm: order.heightMm,
     inkColorCount: order.inkColorCount,
     copyQuantity: order.copyQuantity,
   });

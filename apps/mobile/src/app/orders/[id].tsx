@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, statusLabel, type Order, type PaymentStatus } from "@/lib/types";
+import { formatTwd, paperSizeLabel, statusLabel, type Order, type PaymentStatus } from "@/lib/types";
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -42,7 +42,7 @@ export default function OrderScreen() {
             {statusLabel(order.status)} / {order.status}
           </Text>
           <Text>
-            {order.paperSize} · {order.inkColorCount} 色 · {order.copyQuantity} 張
+            {paperSizeLabel(order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
           </Text>
           <Text>營收 {formatTwd(order.revenueCents)}</Text>
           <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>

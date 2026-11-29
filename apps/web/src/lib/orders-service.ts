@@ -75,6 +75,8 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     paperSize: record?.paperSize,
     inkColorCount: record?.inkColorCount,
     copyQuantity: record?.copyQuantity,
+    widthMm: record?.widthMm,
+    heightMm: record?.heightMm,
   });
   if (!quoteInput.ok) return fail(400, quoteInput.error);
 
@@ -110,6 +112,8 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     customerEmail: actor.email,
     customerName: actor.displayName,
     paperSize: quoteInput.value.paperSize,
+    widthMm: quoteInput.value.widthMm,
+    heightMm: quoteInput.value.heightMm,
     inkColorCount: quoteInput.value.inkColorCount,
     copyQuantity: quoteInput.value.copyQuantity,
     r2ObjectKey: record.objectKey,

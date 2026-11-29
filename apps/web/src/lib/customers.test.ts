@@ -13,6 +13,8 @@ function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "rev
     customerEmail: "a@example.com",
     customerName: "A",
     paperSize: "A4",
+    widthMm: null,
+    heightMm: null,
     inkColorCount: 1,
     copyQuantity: 20,
     r2ObjectKey: null,

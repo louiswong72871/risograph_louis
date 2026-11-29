@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, statusLabel, type Order } from "@/lib/types";
+import { formatTwd, paperSizeLabel, statusLabel, type Order } from "@/lib/types";
 
 export default function OrdersScreen() {
   const router = useRouter();
@@ -61,7 +61,7 @@ export default function OrdersScreen() {
               {statusLabel(order.status)} / {order.status} · {formatTwd(order.revenueCents)}
             </Text>
             <Text>
-              {order.paperSize} · {order.inkColorCount} 色 · {order.copyQuantity} 張
+              {paperSizeLabel(order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
             </Text>
           </Pressable>
         </Link>

@@ -84,7 +84,7 @@ export default function AdminOrdersPage() {
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
               <p className="text-sm leading-6">
-                {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize)} · {order.inkColorCount} 色 ·{" "}
+                {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 ·{" "}
                 {order.copyQuantity} 張
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatTwd(order.grossProfitCents)}
