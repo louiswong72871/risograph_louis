@@ -1,4 +1,5 @@
-import type { PublicConfig } from "@/lib/types";
+import { STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
+import type { PublicConfig, SiteContent } from "@/lib/types";
 
 export function apiBaseUrl(): string {
   return (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/$/, "");
@@ -43,7 +44,14 @@ export async function api<T>(
   }
 
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as { error?: string }) : {};
+  let payload: { error?: string } = {};
+  if (text) {
+    try {
+      payload = JSON.parse(text) as { error?: string };
+    } catch {
+      throw new ApiError(`請求失敗（${response.status}）`);
+    }
+  }
   if (!response.ok) {
     throw new ApiError(payload.error ?? `請求失敗（${response.status}）`);
   }
@@ -52,4 +60,42 @@ export async function api<T>(
 
 export async function loadConfig(): Promise<PublicConfig> {
   return api<PublicConfig>("/api/config");
+}
+
+export async function loadSiteContent(): Promise<SiteContent> {
+  const body = await api<{ content?: Partial<Record<string, unknown>> }>("/api/content");
+  return resolveSiteContent(body.content);
+}
+
+export function resolveSiteContent(content: Partial<Record<string, unknown>> | null | undefined): SiteContent {
+  return {
+    studio_name: readCopy(content?.studio_name, STUDIO_NAME),
+    studio_tagline: readCopy(content?.studio_tagline, STUDIO_TAGLINE),
+    home_intro: readCopy(content?.home_intro, ""),
+  };
+}
+
+function readCopy(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+/**
+ * Only absolute http(s) URLs are safe to open in the system browser.
+ * Relative /api/checkout/payme paths need website cookies, so they are ignored.
+ */
+export function resolveCheckoutBrowserUrl(payload: {
+  openUrl?: string | null;
+  url?: string | null;
+}): string | null {
+  for (const candidate of [payload.openUrl, payload.url]) {
+    const value = candidate?.trim();
+    if (value && /^https?:\/\//i.test(value)) {
+      try {
+        return new URL(value).toString();
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
 }

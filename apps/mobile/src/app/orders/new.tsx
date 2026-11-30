@@ -5,20 +5,11 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { api } from "@/lib/api";
+import { api, resolveCheckoutBrowserUrl } from "@/lib/api";
+import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatHkd, type OrderablePaperSize } from "@/lib/types";
+import { formatHkd, type CheckoutMethod, type CheckoutResponse, type OrderablePaperSize } from "@/lib/types";
 
-const INK_COLORS = [
-  { id: "black", name: "黑" },
-  { id: "pink", name: "螢光粉" },
-  { id: "blue", name: "藍" },
-  { id: "yellow", name: "黃" },
-  { id: "green", name: "綠" },
-  { id: "red", name: "亮紅" },
-  { id: "orange", name: "橙" },
-  { id: "purple", name: "紫" },
-] as const;
 const MAX_INK_COLORS = 3;
 
 const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: string }[] = [
@@ -37,6 +28,7 @@ const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: st
 export default function NewOrderScreen() {
   const router = useRouter();
   const session = useSession();
+  const [method, setMethod] = useState<CheckoutMethod>("stripe");
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState("");
   const [customHeight, setCustomHeight] = useState("");
@@ -49,6 +41,7 @@ export default function NewOrderScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const signedIn = Boolean(session.accessToken || session.demoRole);
+  const paymeReady = Boolean(session.config?.integrations.payme);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -103,6 +96,10 @@ export default function NewOrderScreen() {
       router.push("/login");
       return;
     }
+    if (method === "payme" && !paymeReady) {
+      setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
+      return;
+    }
     if (inkColorCount < 1 || inkColorCount > MAX_INK_COLORS) {
       setError("請選 1 到 3 色。");
       return;
@@ -147,13 +144,14 @@ export default function NewOrderScreen() {
         },
         ...authHeaders(session),
       });
-      const checkout = await api<{ url: string | null; demo: boolean }>("/api/checkout", {
+      const checkout = await api<CheckoutResponse>("/api/checkout", {
         method: "POST",
-        body: { orderId: created.order.id },
+        body: { orderId: created.order.id, method },
         ...authHeaders(session),
       });
-      if (checkout.url) {
-        await WebBrowser.openBrowserAsync(checkout.url);
+      const browserUrl = resolveCheckoutBrowserUrl(checkout);
+      if (browserUrl) {
+        await WebBrowser.openBrowserAsync(browserUrl);
       }
       router.replace(`/orders/${created.order.id}`);
     } catch (caught) {
@@ -166,8 +164,8 @@ export default function NewOrderScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>建立印單</Text>
-      <Text>售價由後端計算。實體商品的 Stripe 結帳會開在瀏覽器。</Text>
-      {!signedIn ? <Text style={styles.error}>請先登入再送出。</Text> : null}
+      <Text>售價由後端計算。Stripe 或 PayMe 付款會在系統瀏覽器打開，與網頁相同。</Text>
+      {!signedIn ? <Text style={styles.error}>請先登入再送出。示範模式可先以顧客身分繼續。</Text> : null}
       <Text style={styles.label}>紙張</Text>
       <View style={styles.row}>
         {PAPERS.map((item) => {
@@ -229,10 +227,34 @@ export default function NewOrderScreen() {
       <Pressable style={styles.secondary} onPress={() => void pickFile()}>
         <Text style={styles.secondaryText}>{file ? file.name : "選擇稿件"}</Text>
       </Pressable>
-      <Text style={styles.price}>{price ? `應付 ${price}` : "正在詢價…"}</Text>
+      <Text style={styles.label}>付款方式</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.chip, method === "stripe" && styles.chipOn]}
+          onPress={() => setMethod("stripe")}
+        >
+          <Text style={method === "stripe" ? styles.chipOnText : undefined}>Stripe</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.chip, method === "payme" && styles.chipOn]}
+          disabled={!paymeReady}
+          onPress={() => paymeReady && setMethod("payme")}
+        >
+          <Text style={method === "payme" ? styles.chipOnText : undefined}>
+            {paymeReady ? "PayMe" : "PayMe 待設定"}
+          </Text>
+        </Pressable>
+      </View>
+      <Text style={styles.price}>
+        {!signedIn ? "請先登入才會計價。" : price ? `應付 ${price}` : "正在詢價…"}
+      </Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Pressable style={styles.primary} disabled={submitting} onPress={() => void submit()}>
-        <Text style={styles.primaryText}>{submitting ? "送出中…" : "建立訂單並付款"}</Text>
+      <Pressable
+        style={styles.primary}
+        disabled={submitting || (method === "payme" && !paymeReady)}
+        onPress={() => void submit()}
+      >
+        <Text style={styles.primaryText}>{submitLabel(submitting, method, paymeReady)}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -245,6 +267,20 @@ function customFields(
 ): { widthMm?: string; heightMm?: string } {
   if (paperSize !== "custom") return {};
   return { widthMm, heightMm };
+}
+
+function submitLabel(submitting: boolean, method: CheckoutMethod, paymeReady: boolean): string {
+  if (submitting) return "送出中…";
+  switch (method) {
+    case "payme":
+      return paymeReady ? "建立訂單並前往 PayMe" : "待設定";
+    case "stripe":
+      return "建立訂單並付款";
+    default: {
+      const exhaustive: never = method;
+      return exhaustive;
+    }
+  }
 }
 
 function mimeFromName(name: string): string {

@@ -4,8 +4,9 @@ import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { apiBaseUrl, loadConfig } from "@/lib/api";
-import type { PublicConfig } from "@/lib/types";
+import { apiBaseUrl, loadConfig, loadSiteContent } from "@/lib/api";
+import { STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
+import type { PublicConfig, SiteContent } from "@/lib/types";
 
 const DEMO_KEY = "riso.demoRole";
 
@@ -15,6 +16,9 @@ type SessionValue = {
   ready: boolean;
   config: PublicConfig | null;
   configError: string | null;
+  studioName: string;
+  studioTagline: string;
+  homeIntro: string;
   demoRole: "customer" | null;
   accessToken: string | null;
   email: string | null;
@@ -48,6 +52,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [content, setContent] = useState<SiteContent>({
+    studio_name: STUDIO_NAME,
+    studio_tagline: STUDIO_TAGLINE,
+    home_intro: "",
+  });
   const [demoRole, setDemoRole] = useState<"customer" | null>(null);
   const [session, setSession] = useState<Session | null>(null);
 
@@ -55,16 +64,27 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!apiBaseUrl()) {
       setConfig(null);
       setConfigError("尚未設定 EXPO_PUBLIC_API_URL。實體手機請用電腦的區網 IP，例如 http://192.168.1.20:43123。");
+      setContent({ studio_name: STUDIO_NAME, studio_tagline: STUDIO_TAGLINE, home_intro: "" });
       setReady(true);
       return;
     }
+    let nextConfig: PublicConfig | null = null;
     try {
-      const next = await loadConfig();
-      setConfig(next);
+      nextConfig = await loadConfig();
+      setConfig(nextConfig);
       setConfigError(null);
     } catch (error) {
       setConfig(null);
       setConfigError(error instanceof Error ? error.message : "讀取後端設定失敗。");
+    }
+    try {
+      setContent(await loadSiteContent());
+    } catch {
+      setContent({
+        studio_name: nextConfig?.studioName?.trim() || STUDIO_NAME,
+        studio_tagline: STUDIO_TAGLINE,
+        home_intro: "",
+      });
     }
     const client = getSupabase();
     if (client) {
@@ -125,6 +145,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       ready,
       config,
       configError,
+      studioName: content.studio_name || config?.studioName || STUDIO_NAME,
+      studioTagline: content.studio_tagline || STUDIO_TAGLINE,
+      homeIntro: content.home_intro,
       demoRole: config?.demoMode ? demoRole : null,
       accessToken: session?.access_token ?? null,
       email: session?.user.email ?? null,
@@ -133,7 +156,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       signInWithGoogle,
       signOut,
     }),
-    [ready, config, configError, demoRole, session, refresh, continueAsDemoCustomer, signInWithGoogle, signOut],
+    [ready, config, configError, content, demoRole, session, refresh, continueAsDemoCustomer, signInWithGoogle, signOut],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

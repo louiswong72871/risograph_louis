@@ -65,7 +65,9 @@ npm run start
 - **模擬器**：在 Expo 終端機按 `i`（iOS，需要 Mac）或 `a`（Android 模擬器）。模擬器有時可以用 `http://10.0.2.2:43123`（Android）或電腦 IP。
 - 改完 `.env` 要停掉 Expo 再啟動。公開的 `EXPO_PUBLIC_` 變數是在啟動時讀的。
 
-手機這一版只有顧客流程。店務看板在網頁。
+手機這一版只有顧客流程，與網站的手機版畫面不是同一件事。店務看板、油墨與紙張庫存在網頁。若網頁已在 `43123` 埠運行，不要再開第二個。
+
+App 會讀公開的 `/api/content` 與 `/api/config`。後端連得上時，店務在網頁改的工作室名稱與標語會出現在 App，不必為改文案而重建。付款會在系統瀏覽器打開後端回傳的結帳網址；App 不會存放 PayMe 連結或 Stripe 密鑰。
 
 ## 環境變數放哪裡
 
@@ -121,7 +123,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 1. 用示範店務登入，打開 `/admin/content`。
 2. 改「工作室名稱」，按儲存，再重新整理首頁。
 3. 按「還原預設」，該欄會回到程式裡的預設文字。
-4. 手機 App 不會自動讀這套內容。若要改手機標題，仍需編輯 `apps/mobile/src/lib/brand.ts` 並重新載入 Expo。
+4. 手機 App 在 API 連得上時，會讀同一套公開內容。若要確認，改完名稱後重新打開或回到 App 首頁。連不到後端時，仍使用 `apps/mobile/src/lib/brand.ts` 的預設文案。
 
 改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用的 `rs_enforce_order_insert()`。最新函式在 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql`。不要改、也不要重跑 `20261128140000_init_rs_risograph.sql`。不要去改共用專案上未加前綴的表。
 
