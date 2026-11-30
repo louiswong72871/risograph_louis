@@ -10,6 +10,7 @@ import { PaymentBadge, StatusBadge } from "@/components/status-badge";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { OrderInkColors } from "@/components/order-ink-colors";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { paymeCheckoutPath } from "@/lib/payme";
@@ -139,7 +140,8 @@ function OrderDetail() {
           <CardContent className="grid gap-3 text-sm leading-7">
             <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
             <p>
-              {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
+              {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+              <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
             </p>
             <p>營收 {formatHkd(order.revenueCents)}</p>
             {order.paymentStatus === "awaiting_payme" ? (

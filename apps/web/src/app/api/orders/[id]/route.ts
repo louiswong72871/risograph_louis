@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { requireActor, requireAdmin } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { getOrderRepository } from "@/lib/orders-repo";
+import { inkDeductionMessage } from "@/lib/ink-inventory-store";
 import { updateOrder } from "@/lib/orders-service";
 import { grossProfitCents } from "@/lib/profit";
 
@@ -29,7 +30,12 @@ export async function PATCH(request: NextRequest, context: Context) {
     const result = await updateOrder(id, body);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(
-      { order: result.data.order, grossProfitCents: grossProfitCents(result.data.order) },
+      {
+        order: result.data.order,
+        grossProfitCents: grossProfitCents(result.data.order),
+        inkDeduction: result.data.inkDeduction,
+        inkDeductionMessage: result.data.inkDeduction ? inkDeductionMessage(result.data.inkDeduction) : null,
+      },
       200,
       request,
     );

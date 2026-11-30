@@ -1,5 +1,7 @@
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
+import { parseInkColorIds } from "@/lib/ink-colors";
+import { deductInkForOrder, type InkDeductionResult } from "@/lib/ink-inventory-store";
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
@@ -79,6 +81,8 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     heightMm: record?.heightMm,
   });
   if (!quoteInput.ok) return fail(400, quoteInput.error);
+  const inkColors = parseInkColorIds(record?.inkColorIds, quoteInput.value.inkColorCount);
+  if (!inkColors.ok) return fail(400, inkColors.error);
 
   const upload = validateUploadRequest({
     fileName: record?.fileName,
@@ -115,6 +119,7 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,
     inkColorCount: quoteInput.value.inkColorCount,
+    inkColorIds: inkColors.value,
     copyQuantity: quoteInput.value.copyQuantity,
     r2ObjectKey: record.objectKey,
     fileName: upload.safeFileName,
@@ -247,7 +252,7 @@ async function startStripeCheckout(
 export async function updateOrder(
   orderId: string,
   body: unknown,
-): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+): Promise<ServiceOk<{ order: Order; inkDeduction: InkDeductionResult | null }> | ServiceError> {
   const record = asRecord(body);
   if (!record) return fail(400, "請提供要更新的欄位。");
   if ("paymentStatus" in record) {
@@ -287,10 +292,14 @@ export async function updateOrder(
 
   const updated = await repo.update(orderId, patch);
   if (!updated) return fail(404, "找不到這張訂單。");
+  let inkDeduction: InkDeductionResult | null = null;
+  if (updated.status === "printing" || updated.status === "completed") {
+    inkDeduction = await deductInkForOrder(updated);
+  }
   if (patch.status && patch.status !== current.status) {
     await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
   }
-  return { ok: true, data: { order: updated } };
+  return { ok: true, data: { order: updated, inkDeduction } };
 }
 
 export async function reviewPaymePayment(

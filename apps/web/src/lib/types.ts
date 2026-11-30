@@ -1,3 +1,5 @@
+import type { InkColorId } from "@/lib/ink-colors";
+
 export const PAPER_SIZES = ["A3", "A4", "A5", "A6", "B4", "B5", "custom"] as const;
 export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const;
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
@@ -28,6 +30,7 @@ export type Order = {
   widthMm: number | null;
   heightMm: number | null;
   inkColorCount: InkColorCount;
+  inkColorIds: InkColorId[];
   copyQuantity: number;
   r2ObjectKey: string | null;
   fileName: string | null;

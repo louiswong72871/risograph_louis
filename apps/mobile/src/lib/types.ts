@@ -21,6 +21,7 @@ export type Order = {
   widthMm: number | null;
   heightMm: number | null;
   inkColorCount: number;
+  inkColorIds?: string[];
   copyQuantity: number;
   status: PrintStatus;
   paymentStatus: PaymentStatus;

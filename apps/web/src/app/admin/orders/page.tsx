@@ -20,6 +20,7 @@ import {
   parseAdminPaymentFilter,
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
+import { OrderInkColors } from "@/components/order-ink-colors";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import type { Order } from "@/lib/types";
@@ -146,7 +147,12 @@ function AdminOrders() {
       <Button asChild variant="ghost" size="sm">
         <Link href="/admin">回店務看板</Link>
       </Button>
-      <h1 className="mt-3 text-3xl font-black">全部訂單</h1>
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-3xl font-black">全部訂單</h1>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/admin/ink">油墨庫存</Link>
+        </Button>
+      </div>
       <div className="mt-6 flex flex-wrap items-end gap-4">
         <label className="grid gap-1">
           <Label>付款狀態</Label>
@@ -190,7 +196,8 @@ function AdminOrders() {
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
               <p className="text-sm leading-6">
-                {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 ·{" "}
+                {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+                <OrderInkColors colorIds={order.inkColorIds} />） ·{" "}
                 {order.copyQuantity} 張
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatHkd(order.grossProfitCents)}

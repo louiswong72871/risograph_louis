@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { PrintStatusCounts } from "@/lib/admin-summary";
 import { formatHkd } from "@/lib/money";
+import { inkStockFlagLabel, type InkStockView } from "@/lib/ink-inventory";
 import type { FinanceTotals } from "@/lib/types";
 
 type Summary = {
@@ -28,6 +29,7 @@ export default function AdminHomePage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [excludeDemo, setExcludeDemo] = useState(false);
+  const [inkAlerts, setInkAlerts] = useState<InkStockView[] | null>(null);
 
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
@@ -53,6 +55,23 @@ export default function AdminHomePage() {
     };
   }, [loading, user, from, to, excludeDemo]);
 
+  useEffect(() => {
+    if (loading || user?.role !== "admin") return;
+    let cancelled = false;
+    fetch("/api/admin/ink")
+      .then(async (response) => {
+        const body = (await response.json()) as { stock?: InkStockView[]; error?: string };
+        if (!response.ok) throw new Error(body.error ?? "讀取油墨庫存失敗。");
+        if (!cancelled) setInkAlerts((body.stock ?? []).filter((item) => item.flag !== "ok"));
+      })
+      .catch(() => {
+        if (!cancelled) setInkAlerts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, user]);
+
   if (!loading && user?.role !== "admin") {
     return (
       <main className="mx-auto max-w-lg px-6 py-12">
@@ -77,6 +96,9 @@ export default function AdminHomePage() {
         </div>
         <div className="flex gap-2">
           <Button asChild variant="outline">
+            <Link href="/admin/ink">油墨庫存</Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link href="/admin/orders">全部訂單</Link>
           </Button>
           <Button asChild variant="outline">
@@ -88,6 +110,18 @@ export default function AdminHomePage() {
         </div>
       </div>
       <PngFrame alt="店務看板" className="mt-6 aspect-[4/3] max-w-xs" />
+      {inkAlerts && inkAlerts.length > 0 ? (
+        <div className="mt-6 border-2 border-foreground bg-accent p-4">
+          <p className="font-black">油墨缺色或將盡</p>
+          <p className="mt-2 text-sm">
+            {inkAlerts.map((item) => `${item.name}（${inkStockFlagLabel(item.flag)}，剩餘 ${item.remainingMl} 毫升）`).join("、")}
+            。
+            <Link href="/admin/ink" className="font-bold underline underline-offset-2">
+              前往油墨庫存
+            </Link>
+          </p>
+        </div>
+      ) : null}
       <div className="mt-6 flex flex-wrap items-end gap-4">
         <label className="grid gap-1">
           <Label>起日（香港時間）</Label>
