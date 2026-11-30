@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useStudio } from "@/components/studio-provider";
 import { STUDIO_EN, STUDIO_NAME } from "@/lib/brand";
 
-export function SiteHeader() {
+export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }) {
   const { user, logout } = useStudio();
   const pathname = usePathname();
   const headerRef = useRef<HTMLElement>(null);
@@ -32,7 +32,7 @@ export function SiteHeader() {
       <div className="page-pad flex items-center justify-between gap-4 py-4">
         <Link href="/" className="min-w-0 text-primary">
           <span className="font-display block text-[11px] tracking-[0.18em] uppercase">{STUDIO_EN}</span>
-          <span className="block truncate text-lg font-black sm:text-xl">{STUDIO_NAME}</span>
+          <span className="block truncate text-lg font-black sm:text-xl">{studioName}</span>
         </Link>
         <nav className="flex flex-wrap items-center justify-end gap-x-1 gap-y-2 text-xs font-black tracking-wide">
           <NavLink href="/" active={pathname === "/"}>

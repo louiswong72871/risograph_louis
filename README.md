@@ -36,7 +36,7 @@ npm run dev
 
 1. 首頁會看到工作室介紹，上方有黃色的示範模式提示。
 2. 到「登入」，選「以顧客身分繼續」，建立一張印單。示範模式不會打開 Stripe，訂單會標成「示範入帳」。
-3. 登出後改選「以店務管理員身分繼續」，打開「店務」。你會看到營收、墨水成本與毛利。改成本後再儲存，毛利會重算。
+3. 登出後改選「以店務管理員身分繼續」，打開「店務」。你會看到營收、墨水成本與毛利。改成本後再儲存，毛利會重算。店務裡的「網站內容」可以改首頁與印刷說明的公開文案；儲存後重新整理公開頁就會看到。還沒設定或讀取失敗時，會回到程式裡的預設文案。
 
 網頁聽在 `0.0.0.0:43123`，所以區網裡的手機連得到這台電腦。
 
@@ -108,6 +108,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
 - PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
 - 紙張：在共用專案執行 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql` 一次，才接受 A5、A6、自訂，並寫入 `width_mm` / `height_mm`。這次的網頁會讀這兩個欄位，套用前不要部署。已經用 B4 或 B5 下的單仍可讀。新表單不再提供 B4、B5。
+- 網站內容：在共用專案執行 `supabase/migrations/20261130190000_rs_site_content.sql` 一次，正式環境的公開文案才會存進 `rs_site_content`。尚未套用前，示範模式仍可把文案寫在本機 `apps/web/.data/site-content.json`；讀取失敗時公開頁會使用程式預設。這次還沒有在共用專案套用此 migration。
 - n8n：匯入 `automation/order-status-notification.json`，保持停用，直到你在 n8n 裡建好 Header Auth。
 - 手機：用實體裝置與區網 IP 走一次下單。這台開發環境沒有你的手機。
 
@@ -115,10 +116,12 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 
 ## 第一個練習
 
-1. 打開 `apps/web/src/lib/brand.ts`。
-2. 把 `STUDIO_NAME` 從 `孔版印務社` 改成你自己的工作室名字。
-3. 存檔。`npm run dev` 會重新載入，看頁首標題。
-4. 手機的標題在 `apps/mobile/src/lib/brand.ts`，改完要重新載入 Expo。
+公開頁的工作室名稱、標語與介紹，現在可以在網頁店務的「網站內容」改，不必改程式發版。`apps/web/src/lib/brand.ts` 與 `apps/web/src/lib/site-copy.ts` 仍是尚未設定或讀取失敗時的預設文案。
+
+1. 用示範店務登入，打開 `/admin/content`。
+2. 改「工作室名稱」，按儲存，再重新整理首頁。
+3. 按「還原預設」，該欄會回到程式裡的預設文字。
+4. 手機 App 不會自動讀這套內容。若要改手機標題，仍需編輯 `apps/mobile/src/lib/brand.ts` 並重新載入 Expo。
 
 改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用的 `rs_enforce_order_insert()`。最新函式在 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql`。不要改、也不要重跑 `20261128140000_init_rs_risograph.sql`。不要去改共用專案上未加前綴的表。
 
