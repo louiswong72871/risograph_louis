@@ -16,6 +16,8 @@ export default function LoginScreen() {
     try {
       await session.continueAsDemoCustomer();
       router.replace("/orders");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "無法進入示範。");
     } finally {
       setPending(false);
     }
@@ -37,22 +39,22 @@ export default function LoginScreen() {
   return (
     <View style={styles.page}>
       <Text style={styles.title}>登入</Text>
+      {!session.ready && !session.configError ? <Text>正在讀取後端…</Text> : null}
       {session.config?.demoMode ? (
         <>
-          <Text style={styles.body}>Supabase 還沒設定。這顆按鈕只會在這支手機上記下「示範顧客」，並請後端用示範身分。</Text>
+          <Text style={styles.body}>Supabase 還沒設定。這顆按鈕只會在這支手機上記下「示範顧客」，並請後端用示範身分。不必提供服務金鑰。</Text>
           <Pressable style={styles.primary} disabled={pending} onPress={() => void demo()}>
-            <Text style={styles.primaryText}>以顧客身分繼續</Text>
+            <Text style={styles.primaryText}>{pending ? "進入中…" : "以顧客身分繼續"}</Text>
           </Pressable>
         </>
-      ) : (
+      ) : session.config ? (
         <>
           <Text style={styles.body}>使用與網頁相同的 Supabase Google 登入。請把這個 App 的重新導向網址加到 Supabase。</Text>
-          <Pressable style={styles.primary} disabled={pending || !session.config} onPress={() => void google()}>
-            <Text style={styles.primaryText}>使用 Google 登入</Text>
+          <Pressable style={styles.primary} disabled={pending} onPress={() => void google()}>
+            <Text style={styles.primaryText}>{pending ? "登入中…" : "使用 Google 登入"}</Text>
           </Pressable>
         </>
-      )}
-      {!session.config && !session.configError ? <Text>正在讀取後端…</Text> : null}
+      ) : null}
       {session.configError ? <Text style={styles.error}>{session.configError}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>

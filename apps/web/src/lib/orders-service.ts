@@ -13,7 +13,7 @@ import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
-import { paymeCheckoutPath, planPaymeCheckout, type CheckoutMethod } from "@/lib/payme";
+import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { assertUploadedObject, presignDownload, presignUpload } from "@/lib/r2";
@@ -154,16 +154,38 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
   return { ok: true, data: { order } };
 }
 
+type CheckoutStartData = {
+  demo: boolean;
+  url: string | null;
+  openUrl: string | null;
+  order: Order;
+};
+
+function checkoutStartData(
+  order: Order,
+  fields: { demo: boolean; url: string | null; openUrl?: string | null },
+): ServiceOk<CheckoutStartData> {
+  return {
+    ok: true,
+    data: {
+      demo: fields.demo,
+      url: fields.url,
+      openUrl: fields.openUrl ?? customerOpenableCheckoutUrl(fields.url),
+      order,
+    },
+  };
+}
+
 export async function startCheckout(
   actor: Actor,
   orderId: string,
   method: CheckoutMethod = "stripe",
-): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
+): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const repo = getOrderRepository();
   const order = await repo.get(orderId);
   if (!order || order.userId !== actor.id) return fail(404, "找不到這張訂單。");
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
-    return { ok: true, data: { demo: order.paymentStatus === "demo", url: null, order } };
+    return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
   }
 
   switch (method) {
@@ -181,7 +203,7 @@ export async function startCheckout(
 async function startPaymeCheckout(
   repo: OrderRepository,
   order: Order,
-): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
+): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const plan = planPaymeCheckout({
     configured: integrationStatus().payme,
     paymentStatus: order.paymentStatus,
@@ -190,13 +212,17 @@ async function startPaymeCheckout(
     case "unavailable":
       return fail(503, "PayMe 尚未設定。不會把這張訂單標成已付款。");
     case "settled":
-      return { ok: true, data: { demo: order.paymentStatus === "demo", url: null, order } };
+      return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
     case "redirect": {
       const current = plan.markAwaiting
         ? await repo.update(order.id, { paymentStatus: "awaiting_payme" })
         : order;
       if (!current) return fail(500, "無法更新訂單。");
-      return { ok: true, data: { demo: false, url: paymeCheckoutPath(current.id), order: current } };
+      return checkoutStartData(current, {
+        demo: false,
+        url: paymeCheckoutPath(current.id),
+        openUrl: readPaymePaymentUrl(process.env.PAYME_PAYMENT_URL),
+      });
     }
     default: {
       const exhaustive: never = plan;
@@ -208,13 +234,13 @@ async function startPaymeCheckout(
 async function startStripeCheckout(
   repo: OrderRepository,
   order: Order,
-): Promise<ServiceOk<{ demo: boolean; url: string | null; order: Order }> | ServiceError> {
+): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) {
     const updated = await repo.update(order.id, { paymentStatus: "demo" });
     if (!updated) return fail(500, "無法更新示範訂單。");
     await notifyPaid(updated);
-    return { ok: true, data: { demo: true, url: null, order: updated } };
+    return checkoutStartData(updated, { demo: true, url: null, openUrl: null });
   }
   if (!status.stripe) {
     return fail(503, "Stripe 尚未設定。不會把這張訂單標成已付款。");
@@ -226,9 +252,9 @@ async function startStripeCheckout(
     const decision = decideCheckoutReuse({ status: existing.status, url: existing.url });
     switch (decision.action) {
       case "reuse":
-        return { ok: true, data: { demo: false, url: decision.url, order } };
+        return checkoutStartData(order, { demo: false, url: decision.url });
       case "wait":
-        return { ok: true, data: { demo: false, url: null, order } };
+        return checkoutStartData(order, { demo: false, url: null, openUrl: null });
       case "create":
         break;
       default: {
@@ -263,7 +289,7 @@ async function startStripeCheckout(
       ? { stripeSessionId: session.id, paymentStatus: "unpaid" as const }
       : { stripeSessionId: session.id };
   await repo.update(order.id, patch);
-  return { ok: true, data: { demo: false, url: session.url, order } };
+  return checkoutStartData(order, { demo: false, url: session.url });
 }
 
 export async function updateOrder(
