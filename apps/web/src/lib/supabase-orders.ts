@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
+import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
@@ -68,7 +69,9 @@ export class SupabaseOrderRepository {
       .eq("id", id)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return data ? mapOrder(data as unknown as OrderRow) : null;
+    if (!data) return null;
+    const [order] = await attachInkColors([mapOrder(data as unknown as OrderRow)]);
+    return order ?? null;
   }
 
   async insert(order: Order): Promise<Order> {
@@ -91,6 +94,7 @@ export class SupabaseOrderRepository {
       other_cost_cents: order.otherCostCents,
     });
     if (error) throw new Error(error.message);
+    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
     const stored = await this.get(order.id);
     if (!stored) throw new Error("寫入訂單後讀不到資料。");
     return stored;
@@ -171,7 +175,7 @@ export class SupabaseOrderRepository {
     if (userId) request = request.eq("user_id", userId);
     const { data, error } = await request;
     if (error) throw new Error(error.message);
-    return (data ?? []).map((row) => mapOrder(row as unknown as OrderRow));
+    return attachInkColors((data ?? []).map((row) => mapOrder(row as unknown as OrderRow)));
   }
 }
 
@@ -201,6 +205,7 @@ function mapOrder(row: OrderRow): Order {
     widthMm: mapMillimeters(row.width_mm),
     heightMm: mapMillimeters(row.height_mm),
     inkColorCount,
+    inkColorIds: [],
     copyQuantity: row.copy_quantity,
     r2ObjectKey: row.r2_object_key,
     fileName: row.file_name,
@@ -214,4 +219,39 @@ function mapOrder(row: OrderRow): Order {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+async function replaceOrderInkColors(client: SupabaseClient, orderId: string, colorIds: InkColorId[]): Promise<void> {
+  const { error: deleted } = await client.from("rs_order_ink_colors").delete().eq("order_id", orderId);
+  if (deleted) throw new Error(deleted.message);
+  if (colorIds.length === 0) return;
+  const { error } = await client.from("rs_order_ink_colors").insert(
+    colorIds.map((colorId, index) => ({
+      order_id: orderId,
+      color_id: colorId,
+      position: index + 1,
+    })),
+  );
+  if (error) throw new Error(error.message);
+}
+
+async function attachInkColors(orders: Order[]): Promise<Order[]> {
+  if (orders.length === 0) return orders;
+  const { data, error } = await serviceClient()
+    .from("rs_order_ink_colors")
+    .select("order_id, color_id, position")
+    .in(
+      "order_id",
+      orders.map((order) => order.id),
+    )
+    .order("position", { ascending: true });
+  if (error) throw new Error(error.message);
+  const colors = new Map<string, InkColorId[]>();
+  for (const row of data ?? []) {
+    const orderId = String(row.order_id);
+    const ids = colors.get(orderId) ?? [];
+    ids.push(...readInkColorIds([row.color_id]));
+    colors.set(orderId, readInkColorIds(ids));
+  }
+  return orders.map((order) => ({ ...order, inkColorIds: colors.get(order.id) ?? [] }));
 }

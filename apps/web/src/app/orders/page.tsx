@@ -10,6 +10,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatHkd } from "@/lib/money";
+import { OrderInkColors } from "@/components/order-ink-colors";
 import { paperSizeLabel } from "@/lib/labels";
 import type { Order } from "@/lib/types";
 
@@ -77,7 +78,8 @@ export default function OrdersPage() {
             <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-square w-24" />
               <p>
-                {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張 · {formatHkd(order.revenueCents)}
+                {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+                <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張 · {formatHkd(order.revenueCents)}
               </p>
               <Button asChild variant="outline" size="sm">
                 <Link href={`/orders/${order.id}`}>查看</Link>

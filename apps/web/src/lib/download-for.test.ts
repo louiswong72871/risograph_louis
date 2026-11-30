@@ -21,6 +21,7 @@ const order: Order = {
   widthMm: null,
   heightMm: null,
   inkColorCount: 1,
+  inkColorIds: ["black"],
   copyQuantity: 20,
   r2ObjectKey: "orders/33333333-3333-4333-8333-333333333333/file.pdf",
   fileName: "file.pdf",

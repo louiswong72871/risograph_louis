@@ -12,6 +12,7 @@ function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "cre
     widthMm: null,
     heightMm: null,
     inkColorCount: 1,
+    inkColorIds: ["black"],
     copyQuantity: 20,
     r2ObjectKey: null,
     fileName: "file.pdf",

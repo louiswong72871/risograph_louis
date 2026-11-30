@@ -201,6 +201,7 @@ export default function NewOrderPage() {
             widthMm: parsedQuote.value.widthMm,
             heightMm: parsedQuote.value.heightMm,
             inkColorCount: parsedQuote.value.inkColorCount,
+            inkColorIds: selectedColors,
             copyQuantity: parsedQuote.value.copyQuantity,
             fileName: file.name,
             contentType: file.type,

@@ -9,6 +9,18 @@ import { api } from "@/lib/api";
 import { authHeaders, useSession } from "@/lib/session";
 import { formatHkd, type OrderablePaperSize } from "@/lib/types";
 
+const INK_COLORS = [
+  { id: "black", name: "黑" },
+  { id: "pink", name: "螢光粉" },
+  { id: "blue", name: "藍" },
+  { id: "yellow", name: "黃" },
+  { id: "green", name: "綠" },
+  { id: "red", name: "亮紅" },
+  { id: "orange", name: "橙" },
+  { id: "purple", name: "紫" },
+] as const;
+const MAX_INK_COLORS = 3;
+
 const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: string }[] = [
   { size: "A3", label: "A3", source: require("../../../assets/paper-sizes/paper-a3.webp"), alt: "母版上的一張 A3" },
   { size: "A4", label: "A4", source: require("../../../assets/paper-sizes/paper-a4.webp"), alt: "並排的兩張 A4" },
@@ -28,7 +40,9 @@ export default function NewOrderScreen() {
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState("");
   const [customHeight, setCustomHeight] = useState("");
-  const [inkColorCount, setInkColorCount] = useState(1);
+  const [selectedColors, setSelectedColors] = useState<string[]>(["black"]);
+  const [colorMessage, setColorMessage] = useState<string | null>(null);
+  const inkColorCount = selectedColors.length;
   const [copyQuantity, setCopyQuantity] = useState("50");
   const [file, setFile] = useState<{ name: string; mime: string; size: number; uri: string } | null>(null);
   const [price, setPrice] = useState<string | null>(null);
@@ -55,6 +69,20 @@ export default function NewOrderScreen() {
     return () => clearTimeout(handle);
   }, [signedIn, session, paperSize, customWidth, customHeight, inkColorCount, copyQuantity]);
 
+  function toggleColor(id: string) {
+    if (selectedColors.includes(id)) {
+      setColorMessage(null);
+      setSelectedColors(selectedColors.filter((color) => color !== id));
+      return;
+    }
+    if (selectedColors.length >= MAX_INK_COLORS) {
+      setColorMessage("最多三色。");
+      return;
+    }
+    setColorMessage(null);
+    setSelectedColors([...selectedColors, id]);
+  }
+
   async function pickFile() {
     const result = await DocumentPicker.getDocumentAsync({
       type: ["application/pdf", "image/png", "image/jpeg"],
@@ -73,6 +101,10 @@ export default function NewOrderScreen() {
   async function submit() {
     if (!signedIn) {
       router.push("/login");
+      return;
+    }
+    if (inkColorCount < 1 || inkColorCount > MAX_INK_COLORS) {
+      setError("請選 1 到 3 色。");
       return;
     }
     if (!file) {
@@ -106,6 +138,7 @@ export default function NewOrderScreen() {
           paperSize,
           ...customFields(paperSize, customWidth, customHeight),
           inkColorCount,
+          inkColorIds: selectedColors,
           copyQuantity: Number(copyQuantity),
           fileName: file.name,
           contentType: file.mime,
@@ -175,18 +208,22 @@ export default function NewOrderScreen() {
           </View>
         </View>
       ) : null}
-      <Text style={styles.label}>墨色數</Text>
+      <Text style={styles.label}>墨色（最多三色）</Text>
       <View style={styles.row}>
-        {[1, 2, 3].map((count) => (
-          <Pressable
-            key={count}
-            style={[styles.chip, inkColorCount === count && styles.chipOn]}
-            onPress={() => setInkColorCount(count)}
-          >
-            <Text style={inkColorCount === count ? styles.chipOnText : undefined}>{count} 色</Text>
-          </Pressable>
-        ))}
+        {INK_COLORS.map((color) => {
+          const selected = selectedColors.includes(color.id);
+          return (
+            <Pressable
+              key={color.id}
+              style={[styles.chip, selected && styles.chipOn]}
+              onPress={() => toggleColor(color.id)}
+            >
+              <Text style={selected ? styles.chipOnText : undefined}>{color.name}</Text>
+            </Pressable>
+          );
+        })}
       </View>
+      {colorMessage ? <Text style={styles.error}>{colorMessage}</Text> : null}
       <Text style={styles.label}>印量（10–500）</Text>
       <TextInput style={styles.input} keyboardType="number-pad" value={copyQuantity} onChangeText={setCopyQuantity} />
       <Pressable style={styles.secondary} onPress={() => void pickFile()}>

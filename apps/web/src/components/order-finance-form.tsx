@@ -24,12 +24,14 @@ export function OrderFinanceForm({
   const [paper, setPaper] = useState(centsToDollarInput(order.paperCostCents));
   const [other, setOther] = useState(centsToDollarInput(order.otherCostCents));
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const preview = previewProfit({ revenue, ink, paper, other });
 
   async function save() {
     setError(null);
+    setNotice(null);
     const fields = [
       ["revenueCents", revenue, "營收"],
       ["inkCostCents", ink, "墨水成本"],
@@ -52,11 +54,16 @@ export function OrderFinanceForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const payload = (await response.json()) as { error?: string; order?: Order };
+      const payload = (await response.json()) as {
+        error?: string;
+        order?: Order;
+        inkDeductionMessage?: string | null;
+      };
       if (!response.ok || !payload.order) {
         setError(payload.error ?? "儲存失敗。");
         return;
       }
+      if (payload.inkDeductionMessage) setNotice(payload.inkDeductionMessage);
       onUpdated(payload.order);
     } catch {
       setError("儲存失敗。");
@@ -101,6 +108,7 @@ export function OrderFinanceForm({
         <span className="text-muted-foreground">（營收 − 墨水 − 紙張 − 其他，儲存後以伺服器結果為準）</span>
       </p>
       <CostComparisonTable order={order} />
+      {notice ? <p className="text-sm font-bold">{notice}</p> : null}
       {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
       <div>
         <Button type="submit" disabled={saving}>

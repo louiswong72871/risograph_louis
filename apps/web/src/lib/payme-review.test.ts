@@ -25,6 +25,7 @@ function baseOrder(patch: Partial<Order> = {}): Order {
     widthMm: null,
     heightMm: null,
     inkColorCount: 1,
+    inkColorIds: ["black"],
     copyQuantity: 20,
     r2ObjectKey: null,
     fileName: "poster.pdf",
