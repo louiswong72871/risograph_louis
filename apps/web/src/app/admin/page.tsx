@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import type { PrintStatusCounts } from "@/lib/admin-summary";
 import { formatHkd } from "@/lib/money";
 import { inkStockFlagLabel, type InkStockView } from "@/lib/ink-inventory";
+import { paperStockFlagLabel, type PaperStockView } from "@/lib/paper-inventory";
 import type { FinanceTotals } from "@/lib/types";
 
 type Summary = {
@@ -30,6 +31,7 @@ export default function AdminHomePage() {
   const [to, setTo] = useState("");
   const [excludeDemo, setExcludeDemo] = useState(false);
   const [inkAlerts, setInkAlerts] = useState<InkStockView[] | null>(null);
+  const [paperAlerts, setPaperAlerts] = useState<PaperStockView[] | null>(null);
 
   useEffect(() => {
     if (loading || user?.role !== "admin") return;
@@ -67,6 +69,15 @@ export default function AdminHomePage() {
       .catch(() => {
         if (!cancelled) setInkAlerts(null);
       });
+    fetch("/api/admin/paper")
+      .then(async (response) => {
+        const body = (await response.json()) as { stock?: PaperStockView[]; error?: string };
+        if (!response.ok) throw new Error(body.error ?? "讀取紙張庫存失敗。");
+        if (!cancelled) setPaperAlerts((body.stock ?? []).filter((item) => item.flag !== "ok"));
+      })
+      .catch(() => {
+        if (!cancelled) setPaperAlerts(null);
+      });
     return () => {
       cancelled = true;
     };
@@ -99,6 +110,9 @@ export default function AdminHomePage() {
             <Link href="/admin/ink">油墨庫存</Link>
           </Button>
           <Button asChild variant="outline">
+            <Link href="/admin/paper">紙張庫存</Link>
+          </Button>
+          <Button asChild variant="outline">
             <Link href="/admin/orders">全部訂單</Link>
           </Button>
           <Button asChild variant="outline">
@@ -110,16 +124,29 @@ export default function AdminHomePage() {
         </div>
       </div>
       <PngFrame alt="店務看板" className="mt-6 aspect-[4/3] max-w-xs" />
-      {inkAlerts && inkAlerts.length > 0 ? (
+      {(inkAlerts && inkAlerts.length > 0) || (paperAlerts && paperAlerts.length > 0) ? (
         <div className="mt-6 border-2 border-foreground bg-accent p-4">
-          <p className="font-black">油墨缺色或將盡</p>
-          <p className="mt-2 text-sm">
-            {inkAlerts.map((item) => `${item.name}（${inkStockFlagLabel(item.flag)}，剩餘 ${item.remainingMl} 毫升）`).join("、")}
-            。
-            <Link href="/admin/ink" className="font-bold underline underline-offset-2">
-              前往油墨庫存
-            </Link>
-          </p>
+          <p className="font-black">庫存提醒</p>
+          {inkAlerts && inkAlerts.length > 0 ? (
+            <p className="mt-2 text-sm">
+              油墨：
+              {inkAlerts.map((item) => `${item.name}（${inkStockFlagLabel(item.flag)}，剩餘 ${item.remainingMl} 毫升）`).join("、")}
+              。
+              <Link href="/admin/ink" className="font-bold underline underline-offset-2">
+                前往油墨庫存
+              </Link>
+            </p>
+          ) : null}
+          {paperAlerts && paperAlerts.length > 0 ? (
+            <p className="mt-2 text-sm">
+              紙張：
+              {paperAlerts.map((item) => `${item.label}（${paperStockFlagLabel(item.flag)}，剩餘 ${item.remainingSheets} 張）`).join("、")}
+              。
+              <Link href="/admin/paper" className="font-bold underline underline-offset-2">
+                前往紙張庫存
+              </Link>
+            </p>
+          ) : null}
         </div>
       ) : null}
       <div className="mt-6 flex flex-wrap items-end gap-4">

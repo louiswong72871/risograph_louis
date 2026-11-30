@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { centsToDollarInput, formatHkd, parseDollarInput } from "@/lib/money";
+import { matchPaperStock, type PaperAllocationView, type PaperStockView } from "@/lib/paper-inventory";
 import { compareOrderCost, grossProfitCents } from "@/lib/profit";
 import type { Order, PrintStatus } from "@/lib/types";
 
@@ -13,10 +14,12 @@ const STATUSES: PrintStatus[] = ["pending", "printing", "completed"];
 
 export function OrderFinanceForm({
   order,
+  paperAllocation,
   onUpdated,
 }: {
   order: Order;
-  onUpdated: (order: Order) => void;
+  paperAllocation?: PaperAllocationView | null;
+  onUpdated: (order: Order, extras?: { paperAllocation?: PaperAllocationView | null }) => void;
 }) {
   const [status, setStatus] = useState<PrintStatus>(order.status);
   const [revenue, setRevenue] = useState(centsToDollarInput(order.revenueCents));
@@ -26,8 +29,55 @@ export function OrderFinanceForm({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [stock, setStock] = useState<PaperStockView[] | null>(null);
+  const [allocation, setAllocation] = useState<PaperAllocationView | null>(paperAllocation ?? null);
+  const [paperStockId, setPaperStockId] = useState(paperAllocation?.paperStockId ?? "");
+  const [wasteSheets, setWasteSheets] = useState(String(paperAllocation?.wasteSheets ?? 0));
+  const [sourceNote, setSourceNote] = useState(paperAllocation?.sourceNote ?? "");
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/paper")
+      .then(async (response) => {
+        const body = (await response.json()) as {
+          stock?: PaperStockView[];
+          allocations?: PaperAllocationView[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(body.error ?? "讀取紙張庫存失敗。");
+        if (cancelled) return;
+        setStock(body.stock ?? []);
+        const found = (body.allocations ?? []).find((item) => item.orderId === order.id);
+        if (found) {
+          setAllocation(found);
+          setPaperStockId((current) => current || found.paperStockId);
+          setWasteSheets((current) => (current === "0" && found.wasteSheets ? String(found.wasteSheets) : current));
+          setSourceNote((current) => current || found.sourceNote || "");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStock([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [order.id]);
 
   const preview = previewProfit({ revenue, ink, paper, other });
+  const willStockOut = status === "printing" || status === "completed";
+  const match = useMemo(() => (stock ? matchPaperStock(order, stock) : null), [order, stock]);
+  const candidates = useMemo(() => {
+    if (!stock) return [];
+    if (allocation) return stock.filter((item) => item.active || item.id === allocation.paperStockId);
+    if (match?.kind === "choice_required") {
+      const allowed = new Set(match.candidates.map((item) => item.id));
+      return stock.filter((item) => allowed.has(item.id));
+    }
+    if (match?.kind === "unique") return stock.filter((item) => item.id === match.stock.id);
+    return stock.filter((item) => item.active);
+  }, [allocation, match, stock]);
+  const locked = allocation?.deducted === true;
+  const showPaperFields = willStockOut || Boolean(allocation);
 
   async function save() {
     setError(null);
@@ -38,7 +88,7 @@ export function OrderFinanceForm({
       ["paperCostCents", paper, "紙張成本"],
       ["otherCostCents", other, "其他成本"],
     ] as const;
-    const body: Record<string, number | PrintStatus> = { status };
+    const body: Record<string, number | PrintStatus | string | null> = { status };
     for (const [key, value] of fields) {
       const parsed = parseDollarInput(value);
       if (!parsed.ok) {
@@ -46,6 +96,18 @@ export function OrderFinanceForm({
         return;
       }
       body[key] = parsed.cents;
+    }
+    if (showPaperFields && !locked) {
+      if (paperStockId) body.paperStockId = paperStockId;
+      const waste = Number(wasteSheets);
+      if (wasteSheets.trim() !== "") {
+        if (!Number.isInteger(waste) || waste < 0) {
+          setError("過版／對位張數必須是 0 或正整數。");
+          return;
+        }
+        body.wasteSheets = waste;
+      }
+      if (sourceNote.trim()) body.sourceNote = sourceNote.trim();
     }
     setSaving(true);
     try {
@@ -58,13 +120,26 @@ export function OrderFinanceForm({
         error?: string;
         order?: Order;
         inkDeductionMessage?: string | null;
+        paperDeductionMessage?: string | null;
+        paperAllocation?: PaperAllocationView | null;
+        paperCandidates?: PaperStockView[];
       };
       if (!response.ok || !payload.order) {
+        if (payload.paperCandidates) setStock(payload.paperCandidates);
         setError(payload.error ?? "儲存失敗。");
         return;
       }
-      if (payload.inkDeductionMessage) setNotice(payload.inkDeductionMessage);
-      onUpdated(payload.order);
+      const messages = [payload.inkDeductionMessage, payload.paperDeductionMessage].filter(
+        (item): item is string => Boolean(item),
+      );
+      if (messages.length > 0) setNotice(messages.join(" "));
+      if (payload.paperAllocation) {
+        setAllocation(payload.paperAllocation);
+        setPaperStockId(payload.paperAllocation.paperStockId);
+        setWasteSheets(String(payload.paperAllocation.wasteSheets));
+        setSourceNote(payload.paperAllocation.sourceNote ?? "");
+      }
+      onUpdated(payload.order, { paperAllocation: payload.paperAllocation ?? allocation });
     } catch {
       setError("儲存失敗。");
     } finally {
@@ -100,6 +175,60 @@ export function OrderFinanceForm({
         <MoneyField label="紙張成本 paper_cost（元）" value={paper} onChange={setPaper} />
         <MoneyField label="其他成本（元）" value={other} onChange={setOther} />
       </div>
+      {showPaperFields ? (
+        <div className="grid gap-3 rounded-md border-2 border-foreground bg-muted p-3">
+          <p className="font-black">紙張出庫</p>
+          {locked && allocation ? (
+            <p className="text-sm leading-6">
+              已指定 {allocation.label}
+              {allocation.wasteSheets > 0 ? `，過版／對位 ${allocation.wasteSheets} 張` : ""}
+              {allocation.sourceNote ? `。${allocation.sourceNote}` : "。"}
+              此單已出過庫，不會再扣。
+            </p>
+          ) : (
+            <>
+              <p className="text-sm leading-6">
+                {match?.kind === "unique" && !allocation
+                  ? `此尺寸只有一種庫存，將扣「${match.stock.size === "custom" ? "自訂" : match.stock.size} ${match.stock.gsm} gsm ${match.stock.colorType}」。可改選或記入過版張數。`
+                  : order.paperSize === "custom"
+                    ? "自訂尺寸請選擇要扣的庫存，並可註記從哪一種大紙裁切。公開下單不必選紙種。"
+                    : "同一尺寸若有多種紙，請在出庫前選好。可同時記入過版／對位張數。"}
+                {` 印量 ${order.copyQuantity} 張。`}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="grid gap-1 sm:col-span-2">
+                  <Label>要扣的紙張</Label>
+                  <select
+                    className="h-10 rounded-md border-2 border-foreground bg-card px-3 text-sm"
+                    value={paperStockId}
+                    onChange={(event) => setPaperStockId(event.target.value)}
+                  >
+                    <option value="">{match?.kind === "unique" ? "使用唯一相符的庫存" : "請選擇"}</option>
+                    {candidates.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}（剩餘 {item.remainingSheets} 張
+                        {item.flag === "ok" ? "" : item.flag === "low" ? "，將盡" : "，缺紙"}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  <Label>過版／對位額外張數</Label>
+                  <Input inputMode="numeric" value={wasteSheets} onChange={(event) => setWasteSheets(event.target.value)} />
+                </label>
+                <label className="grid gap-1">
+                  <Label>裁切來源註記（選填）</Label>
+                  <Input
+                    value={sourceNote}
+                    placeholder="例如：裁自 A3 80 gsm 白"
+                    onChange={(event) => setSourceNote(event.target.value)}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
       <p className="text-sm">
         毛利 gross profit：{" "}
         <strong className={preview !== null && preview < 0 ? "text-destructive" : ""}>

@@ -12,6 +12,18 @@ import {
   type InkMovement,
   type InkStockRecord,
 } from "@/lib/ink-inventory";
+import {
+  demoSeedPaperStock,
+  paperStockLabel,
+  printSheetsForOrder,
+  totalSheetsForJob,
+  type PaperDeductionRecord,
+  type PaperDeductionResult,
+  type PaperMovement,
+  type PaperOrderLink,
+  type PaperStockRecord,
+} from "@/lib/paper-inventory";
+import type { PaperSize } from "@/lib/types";
 import { isUnsettledPayment } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
 
@@ -22,6 +34,10 @@ type DemoDatabase = {
   inkStock: Record<InkColorId, InkStockRecord>;
   inkDeductions: Record<string, InkDeductionRecord>;
   inkMovements: InkMovement[];
+  paperStock: PaperStockRecord[];
+  paperDeductions: Record<string, PaperDeductionRecord>;
+  paperMovements: PaperMovement[];
+  paperLinks: Record<string, PaperOrderLink>;
 };
 
 export class DemoOrderRepository {
@@ -195,6 +211,162 @@ export class DemoOrderRepository {
     });
   }
 
+  listPaperStock(): Promise<PaperStockRecord[]> {
+    return this.run(() => this.db.paperStock.map((item) => ({ ...item })));
+  }
+
+  createPaperStock(input: {
+    size: PaperSize;
+    gsm: number;
+    colorType: string;
+    remainingSheets: number;
+    lowStockThresholdSheets: number;
+    createdBy: string | null;
+    note?: string | null;
+  }): Promise<PaperStockRecord> {
+    return this.run(() => {
+      const now = new Date().toISOString();
+      const stock: PaperStockRecord = {
+        id: crypto.randomUUID(),
+        size: input.size,
+        gsm: input.gsm,
+        colorType: input.colorType,
+        remainingSheets: input.remainingSheets,
+        lowStockThresholdSheets: input.lowStockThresholdSheets,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.db.paperStock.push(stock);
+      if (input.remainingSheets > 0) {
+        this.db.paperMovements.push({
+          id: crypto.randomUUID(),
+          paperStockId: stock.id,
+          kind: "in",
+          quantitySheets: input.remainingSheets,
+          orderId: null,
+          note: input.note ?? null,
+          createdAt: now,
+          createdBy: input.createdBy,
+        });
+      }
+      this.persist();
+      return { ...stock };
+    });
+  }
+
+  receivePaperInbound(input: {
+    paperStockId: string;
+    quantitySheets: number;
+    note?: string | null;
+    createdBy: string | null;
+  }): Promise<PaperStockRecord> {
+    return this.run(() => {
+      const stock = this.db.paperStock.find((item) => item.id === input.paperStockId);
+      if (!stock) throw new Error("stock_missing");
+      const now = new Date().toISOString();
+      stock.remainingSheets += input.quantitySheets;
+      stock.updatedAt = now;
+      this.db.paperMovements.push({
+        id: crypto.randomUUID(),
+        paperStockId: stock.id,
+        kind: "in",
+        quantitySheets: input.quantitySheets,
+        orderId: null,
+        note: input.note ?? null,
+        createdAt: now,
+        createdBy: input.createdBy,
+      });
+      this.persist();
+      return { ...stock };
+    });
+  }
+
+  updatePaperSettings(input: {
+    paperStockId: string;
+    lowStockThresholdSheets?: number;
+    active?: boolean;
+  }): Promise<PaperStockRecord> {
+    return this.run(() => {
+      const stock = this.db.paperStock.find((item) => item.id === input.paperStockId);
+      if (!stock) throw new Error("stock_missing");
+      if (input.lowStockThresholdSheets !== undefined) {
+        stock.lowStockThresholdSheets = input.lowStockThresholdSheets;
+      }
+      if (input.active !== undefined) stock.active = input.active;
+      stock.updatedAt = new Date().toISOString();
+      this.persist();
+      return { ...stock };
+    });
+  }
+
+  listPaperLinks(): Promise<PaperOrderLink[]> {
+    return this.run(() => Object.values(this.db.paperLinks).map((item) => ({ ...item })));
+  }
+
+  listPaperDeductions(): Promise<PaperDeductionRecord[]> {
+    return this.run(() => Object.values(this.db.paperDeductions).map((item) => ({ ...item })));
+  }
+
+  assignPaperToOrder(input: PaperOrderLink): Promise<PaperOrderLink> {
+    return this.run(() => {
+      this.db.paperLinks[input.orderId] = { ...input };
+      this.persist();
+      return { ...input };
+    });
+  }
+
+  deductPaperForOrder(order: Order): Promise<PaperDeductionResult> {
+    return this.run(() => {
+      if (this.db.paperDeductions[order.id]) {
+        return { deducted: false, reason: "already_deducted" };
+      }
+      if (!shouldStockOut(order.status, false)) {
+        return { deducted: false, reason: "status_not_stocked_out" };
+      }
+      const link = this.db.paperLinks[order.id];
+      if (!link) return { deducted: false, reason: "no_paper_assigned" };
+      const stock = this.db.paperStock.find((item) => item.id === link.paperStockId);
+      if (!stock) return { deducted: false, reason: "stock_missing" };
+      const now = new Date().toISOString();
+      const printSheets = printSheetsForOrder(order.copyQuantity);
+      const totalSheets = totalSheetsForJob(printSheets, link.wasteSheets);
+      stock.remainingSheets -= totalSheets;
+      stock.updatedAt = now;
+      this.db.paperMovements.push({
+        id: crypto.randomUUID(),
+        paperStockId: stock.id,
+        kind: "out",
+        quantitySheets: totalSheets,
+        orderId: order.id,
+        note: link.sourceNote,
+        createdAt: now,
+        createdBy: null,
+      });
+      this.db.paperDeductions[order.id] = {
+        orderId: order.id,
+        paperStockId: stock.id,
+        deductedAt: now,
+        printSheets,
+        wasteSheets: link.wasteSheets,
+        totalSheets,
+        statusAtDeduction: order.status === "completed" ? "completed" : "printing",
+        sourceNote: link.sourceNote,
+      };
+      this.persist();
+      return {
+        deducted: true,
+        paperStockId: stock.id,
+        label: paperStockLabel(stock),
+        printSheets,
+        wasteSheets: link.wasteSheets,
+        totalSheets,
+        remainingSheets: stock.remainingSheets,
+        sourceNote: link.sourceNote,
+      };
+    });
+  }
+
   private profiles(): Profile[] {
     const known = new Map<string, Profile>([
       [DEMO_USERS.customer.id, DEMO_USERS.customer],
@@ -233,8 +405,9 @@ function readDatabase(filePath: string): DemoDatabase {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
     if (!parsed || typeof parsed !== "object") return emptyDatabase(now, true);
-    const record = parsed as Partial<DemoDatabase> & { inkStock?: unknown };
+    const record = parsed as Partial<DemoDatabase> & { inkStock?: unknown; paperStock?: unknown };
     const hasStock = record.inkStock !== undefined;
+    const hasPaper = record.paperStock !== undefined;
     return {
       orders: Array.isArray(record.orders) ? record.orders.map(normalizeOrder) : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
@@ -242,6 +415,10 @@ function readDatabase(filePath: string): DemoDatabase {
       inkStock: hasStock ? readInkStock(record.inkStock, now) : demoSeedInkStock(now),
       inkDeductions: readDeductions(record.inkDeductions),
       inkMovements: readMovements(record.inkMovements),
+      paperStock: hasPaper ? readPaperStock(record.paperStock, now) : demoSeedPaperStock(now),
+      paperDeductions: readPaperDeductions(record.paperDeductions),
+      paperMovements: readPaperMovements(record.paperMovements),
+      paperLinks: readPaperLinks(record.paperLinks),
     };
   } catch {
     return emptyDatabase(now, true);
@@ -337,7 +514,128 @@ function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
     inkStock: seedDemoStock ? demoSeedInkStock(now) : emptyInkStock(now),
     inkDeductions: {},
     inkMovements: [],
+    paperStock: seedDemoStock ? demoSeedPaperStock(now) : [],
+    paperDeductions: {},
+    paperMovements: [],
+    paperLinks: {},
   };
+}
+
+function readPaperStock(value: unknown, now: string): PaperStockRecord[] {
+  if (!Array.isArray(value)) return [];
+  const stocks: PaperStockRecord[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Partial<PaperStockRecord>;
+    const size = item.size;
+    if (size !== "A3" && size !== "A4" && size !== "A5" && size !== "A6" && size !== "B4" && size !== "B5" && size !== "custom") {
+      continue;
+    }
+    if (typeof item.gsm !== "number" || !Number.isInteger(item.gsm) || item.gsm <= 0) continue;
+    if (typeof item.colorType !== "string" || item.colorType.trim().length === 0) continue;
+    const id = typeof item.id === "string" && item.id.length > 0 ? item.id : crypto.randomUUID();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stocks.push({
+      id,
+      size,
+      gsm: item.gsm,
+      colorType: item.colorType.trim(),
+      remainingSheets: Number.isInteger(item.remainingSheets) ? (item.remainingSheets as number) : 0,
+      lowStockThresholdSheets:
+        typeof item.lowStockThresholdSheets === "number" &&
+        Number.isInteger(item.lowStockThresholdSheets) &&
+        item.lowStockThresholdSheets >= 0
+          ? item.lowStockThresholdSheets
+          : 50,
+      active: item.active !== false,
+      createdAt: typeof item.createdAt === "string" ? item.createdAt : now,
+      updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : now,
+    });
+  }
+  return stocks;
+}
+
+function readPaperDeductions(value: unknown): Record<string, PaperDeductionRecord> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const deductions: Record<string, PaperDeductionRecord> = {};
+  for (const [orderId, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Partial<PaperDeductionRecord>;
+    const status =
+      item.statusAtDeduction === "completed" ? "completed" : item.statusAtDeduction === "printing" ? "printing" : null;
+    if (
+      !status ||
+      typeof item.paperStockId !== "string" ||
+      typeof item.printSheets !== "number" ||
+      !Number.isInteger(item.printSheets) ||
+      item.printSheets <= 0 ||
+      typeof item.wasteSheets !== "number" ||
+      !Number.isInteger(item.wasteSheets) ||
+      item.wasteSheets < 0 ||
+      typeof item.totalSheets !== "number" ||
+      !Number.isInteger(item.totalSheets) ||
+      item.totalSheets <= 0
+    ) {
+      continue;
+    }
+    deductions[orderId] = {
+      orderId,
+      paperStockId: item.paperStockId,
+      deductedAt: typeof item.deductedAt === "string" ? item.deductedAt : new Date(0).toISOString(),
+      printSheets: item.printSheets,
+      wasteSheets: item.wasteSheets,
+      totalSheets: item.totalSheets,
+      statusAtDeduction: status,
+      sourceNote: typeof item.sourceNote === "string" ? item.sourceNote : null,
+    };
+  }
+  return deductions;
+}
+
+function readPaperMovements(value: unknown): PaperMovement[] {
+  if (!Array.isArray(value)) return [];
+  const movements: PaperMovement[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Partial<PaperMovement>;
+    if (item.kind !== "in" && item.kind !== "out") continue;
+    if (typeof item.paperStockId !== "string" || item.paperStockId.length === 0) continue;
+    if (typeof item.quantitySheets !== "number" || !Number.isInteger(item.quantitySheets) || item.quantitySheets <= 0) {
+      continue;
+    }
+    movements.push({
+      id: typeof item.id === "string" ? item.id : crypto.randomUUID(),
+      paperStockId: item.paperStockId,
+      kind: item.kind,
+      quantitySheets: item.quantitySheets,
+      orderId: typeof item.orderId === "string" ? item.orderId : null,
+      note: typeof item.note === "string" ? item.note : null,
+      createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date(0).toISOString(),
+      createdBy: typeof item.createdBy === "string" ? item.createdBy : null,
+    });
+  }
+  return movements;
+}
+
+function readPaperLinks(value: unknown): Record<string, PaperOrderLink> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const links: Record<string, PaperOrderLink> = {};
+  for (const [orderId, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Partial<PaperOrderLink>;
+    if (typeof item.paperStockId !== "string" || item.paperStockId.length === 0) continue;
+    if (typeof item.wasteSheets !== "number" || !Number.isInteger(item.wasteSheets) || item.wasteSheets < 0) continue;
+    links[orderId] = {
+      orderId,
+      paperStockId: item.paperStockId,
+      wasteSheets: item.wasteSheets,
+      sourceNote: typeof item.sourceNote === "string" ? item.sourceNote : null,
+      chosenAt: typeof item.chosenAt === "string" ? item.chosenAt : new Date(0).toISOString(),
+    };
+  }
+  return links;
 }
 
 function byNewest(a: Order, b: Order): number {
