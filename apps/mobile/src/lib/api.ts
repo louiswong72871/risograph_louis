@@ -99,3 +99,35 @@ export function resolveCheckoutBrowserUrl(payload: {
   }
   return null;
 }
+
+export function resolveUploadUrl(uploadUrl: string | null | undefined): { url: string; attachAuth: boolean } | null {
+  const value = uploadUrl?.trim();
+  if (!value) return null;
+  if (value.startsWith("/")) {
+    const base = apiBaseUrl();
+    if (!base) return null;
+    return { url: `${base}${value}`, attachAuth: true };
+  }
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      return { url: new URL(value).toString(), attachAuth: false };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function apiUrl(path: string): string | null {
+  const base = apiBaseUrl();
+  if (!base) return null;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export function requestAuthHeaders(options: { token?: string | null; demoRole?: "customer" | null }): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.token) headers.authorization = `Bearer ${options.token}`;
+  if (options.demoRole) headers["x-demo-role"] = options.demoRole;
+  return headers;
+}

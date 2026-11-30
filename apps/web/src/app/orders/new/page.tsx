@@ -191,7 +191,7 @@ export default function NewOrderPage() {
             headers: presign.headers,
             body: file,
           });
-          if (!uploadResponse.ok) throw new Error("檔案上傳到 R2 失敗。");
+          if (!uploadResponse.ok) throw new Error("檔案上傳失敗。");
         }
         const orderResponse = await fetch("/api/orders", {
           method: "POST",

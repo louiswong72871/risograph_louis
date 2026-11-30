@@ -1,13 +1,17 @@
 import { Link, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api, resolveCheckoutBrowserUrl } from "@/lib/api";
+import { downloadArtworkFile, shareArtworkFile, viewArtworkFile } from "@/lib/artwork";
 import { inkColorNames, inkColorsFromIds } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
 import {
   formatHkd,
+  hasArtworkName,
+  isImageArtwork,
   orderFileName,
   paperSizeLabel,
   paymentNote,
@@ -16,6 +20,7 @@ import {
   type CheckoutMethod,
   type CheckoutResponse,
   type Order,
+  type OrderFileAccess,
 } from "@/lib/types";
 
 const POLL_INTERVAL_MS = 2_000;
@@ -28,11 +33,46 @@ export default function OrderScreen() {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [waitingForPayment, setWaitingForPayment] = useState(false);
   const pollStarted = useRef<number | null>(null);
+  const artworkLoadedFor = useRef<string | null>(null);
   const signedIn = Boolean(session.accessToken || session.demoRole);
   const paymeReady = Boolean(session.config?.integrations.payme);
+
+  const loadArtwork = useCallback(
+    async (orderId: string) => {
+      if (artworkLoadedFor.current === orderId) return;
+      artworkLoadedFor.current = orderId;
+      try {
+        const file = await api<OrderFileAccess>(`/api/orders/${orderId}/file`, authHeaders(session));
+        setFileInfo(file);
+        setFileError(file.hasStoredFile ? null : (file.message ?? null));
+        if (file.hasStoredFile && file.contentPath && isImageArtwork(file.contentType)) {
+          const preview = await downloadArtworkFile({
+            orderId,
+            contentPath: file.contentPath,
+            fileName: file.fileName,
+            contentType: file.contentType,
+            ...authHeaders(session),
+          });
+          setPreviewUri(preview.uri);
+        } else {
+          setPreviewUri(null);
+        }
+      } catch (caught: unknown) {
+        artworkLoadedFor.current = null;
+        setFileInfo(null);
+        setPreviewUri(null);
+        setFileError(caught instanceof Error ? caught.message : "無法取得稿件資料。");
+      }
+    },
+    [session],
+  );
 
   const load = useCallback(
     async (options: { poll?: boolean } = {}) => {
@@ -40,12 +80,17 @@ export default function OrderScreen() {
       if (!session.accessToken && !session.demoRole) {
         setError("請先登入。");
         setOrder(null);
+        setFileInfo(null);
+        setPreviewUri(null);
+        setFileError(null);
+        artworkLoadedFor.current = null;
         return;
       }
       try {
         const body = await api<{ order: Order }>(`/api/orders/${id}`, authHeaders(session));
         setOrder(body.order);
         setError(null);
+        void loadArtwork(id);
         if (options.poll && pollStarted.current != null && body.order.paymentStatus === "unpaid") {
           const elapsed = Date.now() - pollStarted.current;
           if (elapsed < POLL_LIMIT_MS) {
@@ -62,7 +107,7 @@ export default function OrderScreen() {
       }
       return false;
     },
-    [session, id],
+    [session, id, loadArtwork],
   );
 
   useFocusEffect(
@@ -114,7 +159,32 @@ export default function OrderScreen() {
     }
   }
 
+  async function openArtwork(action: "view" | "share") {
+    if (!id || !fileInfo?.contentPath || !fileInfo.hasStoredFile) return;
+    setFileBusy(true);
+    setFileError(null);
+    try {
+      const file = await downloadArtworkFile({
+        orderId: id,
+        contentPath: fileInfo.contentPath,
+        fileName: fileInfo.fileName,
+        contentType: fileInfo.contentType,
+        ...authHeaders(session),
+      });
+      if (action === "view") {
+        await viewArtworkFile(file, fileInfo.contentType);
+      } else {
+        await shareArtworkFile(file);
+      }
+    } catch (caught) {
+      setFileError(caught instanceof Error ? caught.message : "無法開啟稿件。");
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
   const canPay = order && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme");
+  const artworkLabel = order ? (hasArtworkName(order.fileName) ? order.fileName : "這張訂單沒有稿件。") : null;
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
@@ -165,6 +235,24 @@ export default function OrderScreen() {
             </View>
           ) : null}
           {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
+          <View style={styles.artwork}>
+            <Text style={styles.artworkLabel}>稿件</Text>
+            <Text>{artworkLabel}</Text>
+            {previewUri ? (
+              <Image source={{ uri: previewUri }} style={styles.preview} contentFit="contain" />
+            ) : null}
+            {fileInfo?.hasStoredFile ? (
+              <View style={styles.actions}>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("view")}>
+                  <Text style={styles.secondaryText}>{fileBusy ? "處理中…" : "查看稿件"}</Text>
+                </Pressable>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("share")}>
+                  <Text style={styles.secondaryText}>下載／分享</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {fileError ? <Text style={styles.note}>{fileError}</Text> : null}
+          </View>
         </View>
       ) : null}
       <Link href="/orders" asChild>
@@ -205,4 +293,7 @@ const styles = StyleSheet.create({
   secondary: { borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fffaf2", padding: 14 },
   secondaryText: { fontWeight: "800", textAlign: "center" },
   error: { color: "#9f1239", fontWeight: "700" },
+  artwork: { marginTop: 8, gap: 8, borderTopWidth: 2, borderTopColor: "#1a1612", paddingTop: 12 },
+  artworkLabel: { fontWeight: "900", letterSpacing: 1 },
+  preview: { width: "100%", height: 220, borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fff" },
 });

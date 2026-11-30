@@ -16,10 +16,11 @@ import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/label
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
-import { assertUploadedObject, presignDownload, presignUpload } from "@/lib/r2";
+import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
+import { assertUploadedObject, getObject, presignDownload, presignUpload } from "@/lib/r2";
 import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
-import type { Actor, CustomerRecord, Order, PrintStatus, Profile } from "@/lib/types";
-import { buildObjectKey, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
+import type { Actor, CustomerRecord, Order, OrderFileAccess, PrintStatus, Profile } from "@/lib/types";
+import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
   ok: false;
@@ -64,8 +65,8 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
       data: {
         demo: true,
         objectKey,
-        uploadUrl: null,
-        headers: {},
+        uploadUrl: "/api/uploads/demo",
+        headers: { "content-type": upload.contentType, "x-object-key": objectKey },
         expiresIn: 0,
         safeFileName: upload.safeFileName,
       },
@@ -397,31 +398,164 @@ export async function reviewPaymePayment(
   return { ok: true, data: { order: updated } };
 }
 
+export const DEMO_NO_ARTWORK_BYTES_MESSAGE =
+  "示範模式下沒有可開啟的檔案。這張訂單只留下檔名，沒有實際檔案內容。";
+export const STORED_DEMO_ARTWORK_MESSAGE = "示範模式已把稿件存在這台電腦，沒有傳到雲端。";
+export const MISSING_STORAGE_ARTWORK_MESSAGE = "尚未設定檔案儲存，沒有可開啟的檔案。";
+
+export type { OrderFileAccess } from "@/lib/types";
+
+export type OrderFileOptions = {
+  demoMode?: boolean;
+  r2?: boolean;
+  hasDemoFile?: (objectKey: string) => Promise<boolean>;
+  readDemoFile?: (objectKey: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>;
+  signDownload?: (objectKey: string) => Promise<{ downloadUrl: string; expiresIn: number }>;
+  readStoredObject?: (
+    objectKey: string,
+  ) => Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false }>;
+};
+
+function fileMode(options: OrderFileOptions): { demoMode: boolean; r2: boolean } {
+  const status = integrationStatus();
+  return {
+    demoMode: options.demoMode ?? status.demoMode,
+    r2: options.r2 ?? status.r2,
+  };
+}
+
+function canAccessOrderFile(actor: Actor, order: Order | null): ServiceError | { order: Order } {
+  if (!order) return fail(404, "找不到這張訂單。");
+  if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能查看別人的稿件。");
+  return { order };
+}
+
+function artworkName(order: Order): string | null {
+  const name = order.fileName?.trim();
+  return name ? name : null;
+}
+
+function usableObjectKey(order: Order): string | null {
+  if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) return null;
+  return order.r2ObjectKey;
+}
+
+export async function storeDemoUploadFor(
+  actor: Actor,
+  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
+): Promise<ServiceOk<{ stored: true }> | ServiceError> {
+  const status = integrationStatus();
+  if (!status.demoMode) return fail(403, "示範上傳只在示範模式可用。");
+  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
+  const saved = await saveDemoUpload({
+    objectKey: input.objectKey,
+    userId: actor.id,
+    contentType: input.contentType,
+    bytes: input.bytes,
+  });
+  if (!saved.ok) return fail(400, saved.error);
+  return { ok: true, data: { stored: true } };
+}
+
 export async function downloadFor(
   actor: Actor,
   orderId: string,
   repo: OrderRepository = getOrderRepository(),
-): Promise<ServiceOk<{ demo: boolean; downloadUrl: string | null; expiresIn: number; message?: string }> | ServiceError> {
-  const order = await repo.get(orderId);
-  if (!order) return fail(404, "找不到這張訂單。");
-  if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能下載別人的檔案。");
-  if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) {
-    return fail(404, "這張訂單沒有檔案。");
-  }
-  const status = integrationStatus();
-  if (status.demoMode || !status.r2) {
+  options: OrderFileOptions = {},
+): Promise<ServiceOk<OrderFileAccess> | ServiceError> {
+  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  if ("error" in access) return access;
+  const order = access.order;
+  const fileName = artworkName(order);
+  const objectKey = usableObjectKey(order);
+  if (!fileName && !objectKey) return fail(404, "這張訂單沒有稿件。");
+
+  const contentType = contentTypeFromFileName(fileName ?? objectKey);
+  const contentPath = `/api/orders/${order.id}/file/content`;
+  const status = fileMode(options);
+
+  if (status.demoMode) {
+    const stored = objectKey ? await (options.hasDemoFile ?? hasDemoUpload)(objectKey) : false;
     return {
       ok: true,
       data: {
         demo: true,
+        fileName,
+        hasStoredFile: stored,
+        contentType: stored ? contentType : fileName ? contentType : null,
         downloadUrl: null,
+        contentPath: stored ? contentPath : null,
         expiresIn: 0,
-        message: "示範／待設定模式沒有真實的 R2 檔案，只保留檔名與物件鍵。",
+        message: stored ? STORED_DEMO_ARTWORK_MESSAGE : DEMO_NO_ARTWORK_BYTES_MESSAGE,
       },
     };
   }
-  const signed = await presignDownload(order.r2ObjectKey);
-  return { ok: true, data: { demo: false, downloadUrl: signed.downloadUrl, expiresIn: signed.expiresIn } };
+
+  if (!status.r2 || !objectKey) {
+    return {
+      ok: true,
+      data: {
+        demo: false,
+        fileName,
+        hasStoredFile: false,
+        contentType,
+        downloadUrl: null,
+        contentPath: null,
+        expiresIn: 0,
+        message: MISSING_STORAGE_ARTWORK_MESSAGE,
+      },
+    };
+  }
+
+  const signed = await (options.signDownload ?? presignDownload)(objectKey);
+  return {
+    ok: true,
+    data: {
+      demo: false,
+      fileName,
+      hasStoredFile: true,
+      contentType,
+      downloadUrl: signed.downloadUrl,
+      contentPath,
+      expiresIn: signed.expiresIn,
+    },
+  };
+}
+
+export async function fileContentFor(
+  actor: Actor,
+  orderId: string,
+  repo: OrderRepository = getOrderRepository(),
+  options: OrderFileOptions = {},
+): Promise<ServiceOk<{ bytes: Uint8Array; contentType: string; fileName: string }> | ServiceError> {
+  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  if ("error" in access) return access;
+  const order = access.order;
+  const objectKey = usableObjectKey(order);
+  const fileName = artworkName(order) ?? "artwork";
+  const status = fileMode(options);
+
+  if (status.demoMode) {
+    if (!objectKey) return fail(404, DEMO_NO_ARTWORK_BYTES_MESSAGE);
+    const stored = await (options.readDemoFile ?? readDemoUpload)(objectKey);
+    if (!stored) return fail(404, DEMO_NO_ARTWORK_BYTES_MESSAGE);
+    return { ok: true, data: { bytes: stored.bytes, contentType: stored.contentType, fileName } };
+  }
+
+  if (!status.r2 || !objectKey) return fail(404, MISSING_STORAGE_ARTWORK_MESSAGE);
+  const stored = await (options.readStoredObject ?? getObject)(objectKey);
+  if (!stored.ok) return fail(404, "找不到這份稿件。");
+  return {
+    ok: true,
+    data: {
+      bytes: stored.bytes,
+      contentType: stored.contentType,
+      fileName,
+    },
+  };
 }
 
 export async function adminSummary(repo: OrderRepository, filter: SummaryFilter = ALL_TIME) {

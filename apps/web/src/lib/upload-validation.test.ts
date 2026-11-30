@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildObjectKey,
   MAX_UPLOAD_BYTES,
+  contentTypeFromFileName,
   objectKeyBelongsToUser,
   validateUploadRequest,
 } from "@/lib/upload-validation";
@@ -54,5 +55,15 @@ describe("R2 upload validation", () => {
     ).toBe(true);
     expect(objectKeyBelongsToUser(`orders/${userId}/../../other/file.png`, userId)).toBe(false);
     expect(objectKeyBelongsToUser(`orders/other-user/file.png`, userId)).toBe(false);
+  });
+});
+
+describe("contentTypeFromFileName", () => {
+  it("maps allowed artwork extensions and rejects others", () => {
+    expect(contentTypeFromFileName("海報.pdf")).toBe("application/pdf");
+    expect(contentTypeFromFileName("abc-art.PNG")).toBe("image/png");
+    expect(contentTypeFromFileName("orders/user/id-photo.jpeg")).toBe("image/jpeg");
+    expect(contentTypeFromFileName("notes.txt")).toBeNull();
+    expect(contentTypeFromFileName(null)).toBeNull();
   });
 });
