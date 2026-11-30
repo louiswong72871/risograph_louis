@@ -2,7 +2,8 @@ import Link from "next/link";
 
 import { PngFrame } from "@/components/png-frame";
 import { Button } from "@/components/ui/button";
-import { STUDIO_EN, STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
+import { STUDIO_EN } from "@/lib/brand";
+import { readPublishedSiteCopy } from "@/lib/site-content";
 
 const MARQUEE = ["專色", "小量", "孔版印刷"] as const;
 const MARQUEE_TONES = [
@@ -16,22 +17,22 @@ const BANDS = [
   {
     href: "/guide",
     index: "01",
-    title: "印刷說明",
-    body: "下單前先看規格、檔案怎麼交，以及孔版會有的不完美。",
+    titleKey: "home_step_1_title",
+    bodyKey: "home_step_1_body",
     className: "bg-primary text-primary-foreground",
   },
   {
     href: "/orders/new",
     index: "02",
-    title: "建立印單",
-    body: STUDIO_TAGLINE,
+    titleKey: "home_step_2_title",
+    bodyKey: "home_step_2_body",
     className: "bg-secondary text-secondary-foreground",
   },
   {
     href: "/about",
     index: "03",
-    title: "關於",
-    body: "這裡做小量專色的孔版印刷。",
+    titleKey: "home_step_3_title",
+    bodyKey: "home_step_3_body",
     className: "bg-accent text-accent-foreground",
   },
 ] as const;
@@ -49,7 +50,8 @@ const FINISHED_PRINTS = [
   { src: "/studio/print-tram.webp", alt: "雨中的香港電車" },
 ] as const;
 
-export default function HomePage() {
+export default async function HomePage() {
+  const copy = await readPublishedSiteCopy();
   const marqueeUnit = Array.from({ length: 4 }, () => MARQUEE).flat();
   const marquee = [...marqueeUnit, ...marqueeUnit];
 
@@ -65,8 +67,8 @@ export default function HomePage() {
         <div className="relative z-10 flex min-h-[70vh] items-end md:min-h-[82vh]">
           <div className="page-pad w-full bg-background/92 py-8 md:py-10">
             <p className="font-display text-xs tracking-[0.28em] uppercase">{STUDIO_EN}</p>
-            <h1 className="misregister-lg mt-2 max-w-5xl text-6xl font-black leading-[0.9] md:text-8xl">{STUDIO_NAME}</h1>
-            <p className="mt-4 max-w-xl text-lg">{STUDIO_TAGLINE}</p>
+            <h1 className="misregister-lg mt-2 max-w-5xl text-6xl font-black leading-[0.9] md:text-8xl">{copy.studio_name}</h1>
+            <p className="mt-4 max-w-xl text-lg">{copy.studio_tagline}</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Button asChild size="lg">
                 <Link href="/orders/new">建立印單</Link>
@@ -94,10 +96,8 @@ export default function HomePage() {
 
       <section className="grid w-full md:grid-cols-2">
         <div className="page-pad flex flex-col justify-center gap-5 py-14 md:py-20">
-          <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">{STUDIO_TAGLINE}</h2>
-          <p className="max-w-xl text-base leading-relaxed">
-            這裡接專色、小量的孔版印刷。套印可能有一點偏差，墨色也可能有濃淡。那是孔版的手感，不是保證印得和螢幕完全一樣。
-          </p>
+          <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">{copy.studio_tagline}</h2>
+          <p className="max-w-xl text-base leading-relaxed whitespace-pre-wrap">{copy.home_intro}</p>
           <Link href="/guide" className="w-fit text-sm font-black">
             印刷說明 →
           </Link>
@@ -109,8 +109,8 @@ export default function HomePage() {
         {BANDS.map((band) => (
           <Link key={band.href} href={band.href} className={`page-pad flex flex-col gap-3 py-10 md:py-14 ${band.className}`}>
             <span className="font-display text-sm tracking-[0.16em]">{band.index}</span>
-            <span className="text-3xl font-black leading-none md:text-4xl">{band.title}</span>
-            <span className="max-w-sm text-sm leading-relaxed">{band.body}</span>
+            <span className="text-3xl font-black leading-none md:text-4xl">{copy[band.titleKey]}</span>
+            <span className="max-w-sm text-sm leading-relaxed whitespace-pre-wrap">{copy[band.bodyKey]}</span>
           </Link>
         ))}
       </section>
@@ -125,7 +125,7 @@ export default function HomePage() {
         <div className="page-pad flex flex-col justify-center gap-5 py-14 md:py-20">
           <p className="text-xs font-black tracking-[0.2em] text-primary">工作室</p>
           <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">孔版機把印件一張張送出來。</h2>
-          <p className="max-w-md leading-relaxed">{STUDIO_TAGLINE}。這裡做小量專色的孔版印刷。</p>
+          <p className="max-w-md leading-relaxed">{copy.studio_tagline}。這裡做小量專色的孔版印刷。</p>
           <div className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href="/orders/new">建立印單</Link>

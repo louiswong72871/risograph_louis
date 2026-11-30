@@ -1,12 +1,13 @@
-import { STUDIO_NAME } from "@/lib/brand";
 import { integrationStatus } from "@/lib/env";
 import { json } from "@/lib/http";
+import { readPublishedSiteCopy } from "@/lib/site-content";
 
 export async function GET(request: Request) {
   const status = integrationStatus();
+  const copy = await readPublishedSiteCopy();
   return json(
     {
-      studioName: STUDIO_NAME,
+      studioName: copy.studio_name,
       demoMode: status.demoMode,
       integrations: {
         supabase: status.supabase,

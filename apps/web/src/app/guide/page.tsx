@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { STUDIO_EN } from "@/lib/brand";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
+import { readPublishedSiteCopy } from "@/lib/site-content";
 import {
   A4_HEIGHT_MM,
   A4_WIDTH_MM,
@@ -24,14 +25,15 @@ const PAPER_ORDER = ["A3", "A4", "A5", "A6"] as const;
 const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / (1024 * 1024);
 const CARD_BARS = ["bg-primary", "bg-secondary", "bg-accent", "bg-spot-teal"] as const;
 
-export default function GuidePage() {
+export default async function GuidePage() {
+  const copy = await readPublishedSiteCopy();
   return (
     <main>
       <div className="page-wrap grid gap-10 py-12 md:py-16">
         <div className="grid gap-4">
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg max-w-5xl text-6xl font-black leading-[0.9] md:text-8xl">印刷說明</h1>
-          <p className="max-w-xl text-lg leading-relaxed">下單前先看規格、檔案怎麼交，以及孔版會有的不完美。</p>
+          <p className="max-w-xl text-lg leading-relaxed whitespace-pre-wrap">{copy.services_body}</p>
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <Card className="overflow-hidden">

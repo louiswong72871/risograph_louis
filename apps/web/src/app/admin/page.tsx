@@ -79,6 +79,9 @@ export default function AdminHomePage() {
           <Button asChild variant="outline">
             <Link href="/admin/orders">全部訂單</Link>
           </Button>
+          <Button asChild variant="outline">
+            <Link href="/admin/content">網站內容</Link>
+          </Button>
           <Button asChild variant="secondary">
             <Link href="/admin/customers">顧客</Link>
           </Button>
