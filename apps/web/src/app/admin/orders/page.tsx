@@ -149,9 +149,14 @@ function AdminOrders() {
       </Button>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-3xl font-black">全部訂單</h1>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/admin/ink">油墨庫存</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/admin/ink">油墨庫存</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/admin/paper">紙張庫存</Link>
+          </Button>
+        </div>
       </div>
       <div className="mt-6 flex flex-wrap items-end gap-4">
         <label className="grid gap-1">

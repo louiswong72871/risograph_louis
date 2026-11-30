@@ -2,6 +2,13 @@ import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter }
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
 import { deductInkForOrder, type InkDeductionResult } from "@/lib/ink-inventory-store";
+import {
+  deductPaperForOrder,
+  getPaperAllocation,
+  resolveAndAssignPaper,
+  type PaperDeductionResult,
+} from "@/lib/paper-inventory-store";
+import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory";
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
@@ -14,11 +21,21 @@ import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
 import type { Actor, CustomerRecord, Order, PrintStatus, Profile } from "@/lib/types";
 import { buildObjectKey, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
-type ServiceError = { ok: false; status: number; error: string };
+type ServiceError = {
+  ok: false;
+  status: number;
+  error: string;
+  code?: "paper_choice_required";
+  paperCandidates?: PaperStockView[];
+};
 type ServiceOk<T> = { ok: true; data: T };
 
-function fail(status: number, error: string): ServiceError {
-  return { ok: false, status, error };
+function fail(
+  status: number,
+  error: string,
+  extra?: { code?: "paper_choice_required"; paperCandidates?: PaperStockView[] },
+): ServiceError {
+  return { ok: false, status, error, ...extra };
 }
 
 export async function createPresign(actor: Actor, body: unknown): Promise<
@@ -252,7 +269,15 @@ async function startStripeCheckout(
 export async function updateOrder(
   orderId: string,
   body: unknown,
-): Promise<ServiceOk<{ order: Order; inkDeduction: InkDeductionResult | null }> | ServiceError> {
+): Promise<
+  | ServiceOk<{
+      order: Order;
+      inkDeduction: InkDeductionResult | null;
+      paperDeduction: PaperDeductionResult | null;
+      paperAllocation: PaperAllocationView | null;
+    }>
+  | ServiceError
+> {
   const record = asRecord(body);
   if (!record) return fail(400, "請提供要更新的欄位。");
   if ("paymentStatus" in record) {
@@ -288,18 +313,40 @@ export async function updateOrder(
       patch[key] = parsed.value;
     }
   }
-  if (Object.keys(patch).length === 0) return fail(400, "沒有可更新的欄位。");
+  const hasPaperInput = "paperStockId" in record || "wasteSheets" in record || "sourceNote" in record;
+  if (Object.keys(patch).length === 0 && !hasPaperInput) return fail(400, "沒有可更新的欄位。");
 
-  const updated = await repo.update(orderId, patch);
+  const nextStatus = patch.status ?? current.status;
+  const needsPaperStockOut = nextStatus === "printing" || nextStatus === "completed";
+  const assigned = await resolveAndAssignPaper(
+    current,
+    {
+      paperStockId: typeof record.paperStockId === "string" ? record.paperStockId : undefined,
+      wasteSheets: "wasteSheets" in record ? (record.wasteSheets as number) : undefined,
+      sourceNote: "sourceNote" in record ? (record.sourceNote as string | null) : undefined,
+    },
+    { requireResolved: needsPaperStockOut },
+  );
+  if (!assigned.ok) {
+    return fail(assigned.status, assigned.error, {
+      code: assigned.code,
+      paperCandidates: assigned.paperCandidates,
+    });
+  }
+
+  const updated = Object.keys(patch).length > 0 ? await repo.update(orderId, patch) : current;
   if (!updated) return fail(404, "找不到這張訂單。");
   let inkDeduction: InkDeductionResult | null = null;
+  let paperDeduction: PaperDeductionResult | null = null;
   if (updated.status === "printing" || updated.status === "completed") {
     inkDeduction = await deductInkForOrder(updated);
+    paperDeduction = await deductPaperForOrder(updated);
   }
   if (patch.status && patch.status !== current.status) {
     await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
   }
-  return { ok: true, data: { order: updated, inkDeduction } };
+  const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(updated.id));
+  return { ok: true, data: { order: updated, inkDeduction, paperDeduction, paperAllocation } };
 }
 
 export async function reviewPaymePayment(
