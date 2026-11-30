@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { api, resolveCheckoutBrowserUrl } from "@/lib/api";
+import { api, requestAuthHeaders, resolveCheckoutBrowserUrl, resolveUploadUrl } from "@/lib/api";
 import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
 import { formatHkd, type CheckoutMethod, type CheckoutResponse, type OrderablePaperSize } from "@/lib/types";
@@ -120,14 +120,19 @@ export default function NewOrderScreen() {
         body: { fileName: file.name, contentType: file.mime, sizeBytes: file.size },
         ...authHeaders(session),
       });
-      if (presign.uploadUrl) {
+      const uploadTarget = resolveUploadUrl(presign.uploadUrl);
+      if (uploadTarget) {
         const blob = await (await fetch(file.uri)).blob();
-        const uploaded = await fetch(presign.uploadUrl, {
+        const headers: Record<string, string> = { ...presign.headers };
+        if (uploadTarget.attachAuth) {
+          Object.assign(headers, requestAuthHeaders(authHeaders(session)));
+        }
+        const uploaded = await fetch(uploadTarget.url, {
           method: "PUT",
-          headers: presign.headers,
+          headers,
           body: blob,
         });
-        if (!uploaded.ok) throw new Error("檔案上傳到 R2 失敗。");
+        if (!uploaded.ok) throw new Error("檔案上傳失敗。");
       }
       const created = await api<{ order: { id: string } }>("/api/orders", {
         method: "POST",

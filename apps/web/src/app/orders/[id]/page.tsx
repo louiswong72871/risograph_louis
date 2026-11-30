@@ -16,7 +16,7 @@ import { formatHkd } from "@/lib/money";
 import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
-import type { Order } from "@/lib/types";
+import type { Order, OrderFileAccess } from "@/lib/types";
 
 export default function OrderDetailPage() {
   return (
@@ -33,16 +33,15 @@ function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileMessage, setFileMessage] = useState<string | null>(null);
-  const [waitingForPayment, setWaitingForPayment] = useState(false);
+  const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
   const checkout = search.get("checkout");
+  const [waitingForPayment, setWaitingForPayment] = useState(checkout === "success");
 
   useEffect(() => {
     if (loading || !user || !params.id) return;
     let cancelled = false;
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    if (checkout === "success") setWaitingForPayment(true);
-
     async function load(force: boolean) {
       const elapsedMs = Date.now() - started;
       if (!force && !shouldPollPayment({ checkout, paymentStatus: "unpaid", elapsedMs })) {
@@ -56,6 +55,22 @@ function OrderDetail() {
         if (cancelled) return;
         setOrder(body.order);
         setError(null);
+        if (force) {
+          const fileResponse = await fetch(`/api/orders/${params.id}/file`);
+          const fileBody = (await fileResponse.json()) as OrderFileAccess & { error?: string };
+          if (!cancelled) {
+            if (fileResponse.ok) {
+              setFileInfo(fileBody);
+              setFileMessage(fileBody.hasStoredFile ? null : (fileBody.message ?? null));
+            } else if (fileResponse.status === 404) {
+              setFileInfo(null);
+              setFileMessage(fileBody.error ?? "這張訂單沒有稿件。");
+            } else {
+              setFileInfo(null);
+              setFileMessage(fileBody.error ?? "無法取得稿件資料。");
+            }
+          }
+        }
         const keepPolling = shouldPollPayment({
           checkout,
           paymentStatus: body.order.paymentStatus,
@@ -82,20 +97,9 @@ function OrderDetail() {
     };
   }, [loading, user, params.id, checkout]);
 
-  async function download() {
-    setFileMessage(null);
-    const response = await fetch(`/api/orders/${params.id}/file`);
-    const body = (await response.json()) as { error?: string; downloadUrl?: string | null; message?: string };
-    if (!response.ok) {
-      setFileMessage(body.error ?? "無法取得檔案。");
-      return;
-    }
-    if (body.downloadUrl) {
-      window.open(body.downloadUrl, "_blank", "noopener,noreferrer");
-      return;
-    }
-    setFileMessage(body.message ?? "沒有可下載的檔案。");
-  }
+  const contentPath = fileInfo?.hasStoredFile ? `/api/orders/${params.id}/file/content` : null;
+  const imagePreview = Boolean(contentPath && fileInfo?.contentType?.startsWith("image/"));
+  const pdfPreview = Boolean(contentPath && fileInfo?.contentType === "application/pdf");
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
@@ -138,7 +142,18 @@ function OrderDetail() {
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
-            <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
+            <p>{order.fileName?.trim() ? `檔名：${order.fileName}` : "這張訂單沒有稿件。"}</p>
+            {imagePreview ? (
+              <PngFrame alt={artworkAlt(order.fileName)} src={contentPath} className="aspect-[4/3] max-w-xs" />
+            ) : pdfPreview ? (
+              <iframe
+                title={artworkAlt(order.fileName)}
+                src={contentPath ?? undefined}
+                className="aspect-[4/3] max-w-xs w-full border-2 border-foreground bg-card"
+              />
+            ) : (
+              <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
+            )}
             <p>
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
@@ -155,10 +170,19 @@ function OrderDetail() {
                 </Button>
               </div>
             ) : null}
-            <p>物件鍵：{order.r2ObjectKey ?? "無"}</p>
-            <Button variant="outline" onClick={() => void download()}>
-              取得檔案連結
-            </Button>
+            {user?.role === "admin" ? <p>物件鍵：{order.r2ObjectKey ?? "無"}</p> : null}
+            {contentPath ? (
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline">
+                  <a href={contentPath} target="_blank" rel="noopener noreferrer">
+                    查看稿件
+                  </a>
+                </Button>
+                <Button asChild variant="outline">
+                  <a href={`${contentPath}?download=1`}>下載稿件</a>
+                </Button>
+              </div>
+            ) : null}
             {fileMessage ? <p>{fileMessage}</p> : null}
             {user?.role === "admin" ? (
               <div className="mt-2 border-t-2 border-foreground pt-4">

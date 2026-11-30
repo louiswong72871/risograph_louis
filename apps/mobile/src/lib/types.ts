@@ -109,9 +109,32 @@ export function formatHkd(cents: number): string {
   return `${sign}HK$${Math.floor(absolute / 100)}.${fraction}`;
 }
 
+export type OrderFileAccess = {
+  demo: boolean;
+  fileName: string | null;
+  hasStoredFile: boolean;
+  contentType: string | null;
+  downloadUrl: string | null;
+  contentPath: string | null;
+  expiresIn: number;
+  message?: string;
+};
+
 export function orderFileName(fileName: string | null | undefined): string {
   const name = fileName?.trim();
   return name ? name : "未命名稿件";
+}
+
+export function hasArtworkName(fileName: string | null | undefined): boolean {
+  return Boolean(fileName?.trim());
+}
+
+export function isImageArtwork(contentType: string | null | undefined): boolean {
+  return contentType === "image/png" || contentType === "image/jpeg";
+}
+
+export function isPdfArtwork(contentType: string | null | undefined): boolean {
+  return contentType === "application/pdf";
 }
 
 export function paymentNote(status: PaymentStatus): string {

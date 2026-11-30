@@ -2,7 +2,7 @@ import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from 
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 import { integrationStatus } from "@/lib/env";
-import { MAX_UPLOAD_BYTES } from "@/lib/upload-validation";
+import { contentTypeFromFileName, MAX_UPLOAD_BYTES } from "@/lib/upload-validation";
 
 const UPLOAD_TTL_SECONDS = 120;
 const DOWNLOAD_TTL_SECONDS = 60;
@@ -76,3 +76,25 @@ export async function assertUploadedObject(input: {
     return { ok: false, error: "在 R2 找不到這個檔案。請先完成上傳再建立訂單。" };
   }
 }
+
+export async function getObject(
+  objectKey: string,
+): Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false }> {
+  if (!integrationStatus().r2) {
+    throw new Error("R2 is not configured.");
+  }
+  try {
+    const response = await client().send(new GetObjectCommand({ Bucket: bucket(), Key: objectKey }));
+    if (!response.Body) return { ok: false };
+    const bytes = await response.Body.transformToByteArray();
+    if (bytes.byteLength <= 0) return { ok: false };
+    const contentType =
+      (response.ContentType ?? "").toLowerCase().split(";")[0]?.trim() ||
+      contentTypeFromFileName(objectKey) ||
+      "application/octet-stream";
+    return { ok: true, bytes, contentType };
+  } catch {
+    return { ok: false };
+  }
+}
+

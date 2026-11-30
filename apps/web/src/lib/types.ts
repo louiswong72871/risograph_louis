@@ -94,3 +94,15 @@ export const DEMO_USERS = {
     role: "admin" as const,
   },
 };
+
+export type OrderFileAccess = {
+  demo: boolean;
+  fileName: string | null;
+  hasStoredFile: boolean;
+  contentType: string | null;
+  downloadUrl: string | null;
+  contentPath: string | null;
+  expiresIn: number;
+  message?: string;
+};
+

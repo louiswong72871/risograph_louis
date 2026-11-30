@@ -73,3 +73,21 @@ export function objectKeyBelongsToUser(objectKey: string, userId: string): boole
   const rest = objectKey.slice(prefix.length);
   return rest.length > 0 && !rest.includes("/");
 }
+
+export function contentTypeFromFileName(fileName: string | null | undefined): string | null {
+  if (!fileName || fileName.trim() === "") return null;
+  const base = fileName.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  const dot = base.lastIndexOf(".");
+  const extension = dot >= 0 ? base.slice(dot + 1) : "";
+  switch (extension) {
+    case "pdf":
+      return "application/pdf";
+    case "png":
+      return "image/png";
+    case "jpg":
+    case "jpeg":
+      return "image/jpeg";
+    default:
+      return null;
+  }
+}
