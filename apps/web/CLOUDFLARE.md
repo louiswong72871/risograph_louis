@@ -6,7 +6,7 @@
 
 Worker 名稱是 `risograph-studio`，帳號是 Louis72871@gmail.com 的帳戶，公開網址是 `https://risograph-studio.louis72871.workers.dev`。這是示範／待設定模式：不要接正式 Supabase，也不要放 Stripe、PayMe、R2、n8n 或 `ADMIN_EMAILS` 等秘密。
 
-示範訂單寫在 Workers KV 綁定 `DEMO_STORE`。本機 Node 沒有這個綁定時，仍寫到已被 git 忽略的 `apps/web/.data/`。
+示範訂單寫在 Workers KV 綁定 `DEMO_STORE`。vinext 資料快取寫在獨立的 `VINEXT_KV_CACHE` 綁定（命名空間 `risograph-studio-vinext-cache`），不與訂單資料共用。本機 Node 沒有這個綁定時，仍寫到已被 git 忽略的 `apps/web/.data/`。
 
 請不要改動已存在的 `risograph-studio-media` Worker。
 

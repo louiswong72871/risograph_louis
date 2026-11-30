@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { kvDataAdapter } from "@vinext/cloudflare/cache/kv-data-adapter";
 import { defineConfig } from "vite";
 import vinext from "vinext";
 
@@ -12,7 +13,11 @@ export default defineConfig({
   // with the public Workers demo.
   envDir: path.join(projectRoot, "env-demo"),
   plugins: [
-    vinext(),
+    vinext({
+      cache: {
+        data: kvDataAdapter(),
+      },
+    }),
     cloudflare({
       viteEnvironment: {
         name: "rsc",

@@ -24,6 +24,7 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       DEMO_STORE: bindings.kv({ id: "db4e6d63190e4ec296182bd0b4e9090f" }),
+      VINEXT_KV_CACHE: bindings.kv({ id: "f603f838d5a448cc87c2cecba82994d8" }),
       NEXT_PUBLIC_APP_URL: bindings.text(DEMO_APP_URL),
     },
   }),
