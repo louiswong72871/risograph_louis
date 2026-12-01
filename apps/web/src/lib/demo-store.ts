@@ -563,6 +563,8 @@ function normalizeOrder(value: Order): Order {
     inkColorIds: readInkColorIds(value.inkColorIds),
     customerPhone: value.customerPhone ?? null,
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
+    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
+    fulfillAddress: value.fulfillAddress ?? null,
   };
 }
 

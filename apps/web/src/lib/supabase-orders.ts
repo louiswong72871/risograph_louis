@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import type { FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -36,11 +36,13 @@ type OrderRow = {
   guest_email: string | null;
   guest_phone: string | null;
   guest_access_token_hash: string | null;
+  fulfillment_method: FulfillmentMethod | null;
+  fulfill_address: string | null;
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, rs_profiles(email, display_name, role, phone, address)";
+  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -103,6 +105,8 @@ export class SupabaseOrderRepository {
       guest_email: guest ? order.customerEmail : null,
       guest_phone: guest ? (order.customerPhone ?? null) : null,
       guest_access_token_hash: guest ? (order.guestAccessTokenHash ?? null) : null,
+      fulfillment_method: order.fulfillmentMethod ?? null,
+      fulfill_address: order.fulfillAddress ?? null,
     });
     if (error) throw new Error(error.message);
     await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
@@ -253,6 +257,8 @@ function mapOrder(row: OrderRow): Order {
     customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),
     customerPhone: isGuest ? (row.guest_phone ?? null) : (profile?.phone ?? null),
     guestAccessTokenHash: row.guest_access_token_hash,
+    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" ? row.fulfillment_method : null,
+    fulfillAddress: typeof row.fulfill_address === "string" ? row.fulfill_address : null,
     paperSize: row.paper_size,
     widthMm: mapMillimeters(row.width_mm),
     heightMm: mapMillimeters(row.height_mm),

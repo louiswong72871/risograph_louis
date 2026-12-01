@@ -11,6 +11,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderInkColors } from "@/components/order-ink-colors";
+import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { paymeCheckoutPath } from "@/lib/payme";
@@ -167,6 +168,12 @@ function OrderDetail() {
                 {order.customerName}
                 {order.customerEmail ? ` · ${order.customerEmail}` : ""}
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
+              </p>
+            ) : null}
+            {order.fulfillmentMethod ? (
+              <p>
+                交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
+                {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>

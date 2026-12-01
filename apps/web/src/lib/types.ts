@@ -5,12 +5,14 @@ export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
 export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme"] as const;
 export const ROLES = ["customer", "admin"] as const;
+export const FULFILLMENT_METHODS = ["pickup", "meetup"] as const;
 
 export type PaperSize = (typeof PAPER_SIZES)[number];
 export type OrderablePaperSize = (typeof ORDERABLE_PAPER_SIZES)[number];
 export type PrintStatus = (typeof PRINT_STATUSES)[number];
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export type Role = (typeof ROLES)[number];
+export type FulfillmentMethod = (typeof FULFILLMENT_METHODS)[number];
 export type InkColorCount = 1 | 2 | 3;
 
 export type Actor = {
@@ -30,6 +32,8 @@ export type Order = {
   customerName: string;
   customerPhone?: string | null;
   guestAccessTokenHash?: string | null;
+  fulfillmentMethod?: FulfillmentMethod | null;
+  fulfillAddress?: string | null;
   paperSize: PaperSize;
   widthMm: number | null;
   heightMm: number | null;

@@ -21,6 +21,7 @@ import {
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
+import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import type { Order } from "@/lib/types";
@@ -213,6 +214,10 @@ function AdminOrders() {
                 {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
                 <OrderInkColors colorIds={order.inkColorIds} />） ·{" "}
                 {order.copyQuantity} 張
+                <br />
+                {order.fulfillmentMethod
+                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}`
+                  : "交收未填"}
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatHkd(order.grossProfitCents)}
                 {order.paymentStatus === "awaiting_payme"

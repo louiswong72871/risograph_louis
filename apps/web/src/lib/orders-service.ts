@@ -15,6 +15,7 @@ import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
+import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
 import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
@@ -154,6 +155,12 @@ export async function createOrder(
     if (!stored.ok) return fail(400, stored.error);
   }
 
+  const fulfillment = parseFulfillmentChoice({
+    method: record?.fulfillmentMethod,
+    address: record?.fulfillAddress,
+  });
+  if (!fulfillment.ok) return fail(400, fulfillment.error);
+
   let guestAccessToken: string | undefined;
   let guestContact: { name: string; email: string; phone: string } | null = null;
   if (!actor) {
@@ -176,6 +183,8 @@ export async function createOrder(
     customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",
     customerPhone: actor ? (actor.phone ?? null) : (guestContact?.phone ?? null),
     guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
+    fulfillmentMethod: fulfillment.method,
+    fulfillAddress: fulfillment.address,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,

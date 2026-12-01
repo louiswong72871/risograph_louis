@@ -9,7 +9,14 @@ import { api, requestAuthHeaders, resolveCheckoutBrowserUrl, resolveUploadUrl } 
 import { rememberGuestOrderToken } from "@/lib/guest-access";
 import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatHkd, type CheckoutMethod, type CheckoutResponse, type OrderablePaperSize } from "@/lib/types";
+import {
+  formatHkd,
+  PICKUP_EXAMPLE_ADDRESS,
+  type CheckoutMethod,
+  type CheckoutResponse,
+  type FulfillmentMethod,
+  type OrderablePaperSize,
+} from "@/lib/types";
 
 const MAX_INK_COLORS = 3;
 
@@ -43,10 +50,27 @@ export default function NewOrderScreen() {
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
+  const [fulfillAddress, setFulfillAddress] = useState("");
+  const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const signedIn = Boolean(session.accessToken || session.demoRole);
   const paymeReady = Boolean(session.config?.integrations.payme);
+
+  useEffect(() => {
+    if (!signedIn || fulfillAddressEdited) return;
+    let cancelled = false;
+    api<{ user?: { address?: string | null } }>("/api/me", { ...authHeaders(session) })
+      .then((body) => {
+        const stored = body.user?.address?.trim();
+        if (!cancelled && stored) setFulfillAddress(stored);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, session, fulfillAddressEdited]);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -114,6 +138,14 @@ export default function NewOrderScreen() {
       setError("請選擇稿件。");
       return;
     }
+    if (!fulfillmentMethod) {
+      setError("請選擇交收方式。");
+      return;
+    }
+    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
+      setError("請填寫面交地址。");
+      return;
+    }
     if (!signedIn && (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim())) {
       setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
       return;
@@ -156,6 +188,8 @@ export default function NewOrderScreen() {
           contentType: file.mime,
           sizeBytes: file.size,
           objectKey: presign.objectKey,
+          fulfillmentMethod,
+          fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
           ...(signedIn
             ? {}
             : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
@@ -269,6 +303,35 @@ export default function NewOrderScreen() {
       <Pressable style={styles.secondary} onPress={() => void pickFile()}>
         <Text style={styles.secondaryText}>{file ? file.name : "選擇稿件"}</Text>
       </Pressable>
+      <Text style={styles.label}>交收</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "pickup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("pickup")}
+        >
+          <Text style={fulfillmentMethod === "pickup" ? styles.chipOnText : undefined}>到店自取</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "meetup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("meetup")}
+        >
+          <Text style={fulfillmentMethod === "meetup" ? styles.chipOnText : undefined}>面交</Text>
+        </Pressable>
+      </View>
+      {fulfillmentMethod === "pickup" ? <Text>{PICKUP_EXAMPLE_ADDRESS}</Text> : null}
+      {fulfillmentMethod === "meetup" ? (
+        <View>
+          <Text style={styles.label}>面交地址</Text>
+          <TextInput
+            style={styles.input}
+            value={fulfillAddress}
+            onChangeText={(value) => {
+              setFulfillAddressEdited(true);
+              setFulfillAddress(value);
+            }}
+          />
+        </View>
+      ) : null}
       <Text style={styles.label}>付款方式</Text>
       <View style={styles.row}>
         <Pressable

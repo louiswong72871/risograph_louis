@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { STUDIO_EN, STUDIO_TAGLINE } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatHkd } from "@/lib/money";
+import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod } from "@/lib/fulfill-choice";
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
@@ -71,6 +72,9 @@ export default function NewOrderPage() {
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
+  const [fulfillAddress, setFulfillAddress] = useState("");
+  const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
@@ -100,6 +104,12 @@ export default function NewOrderPage() {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  useEffect(() => {
+    if (fulfillAddressEdited) return;
+    const stored = user?.address?.trim();
+    if (stored) setFulfillAddress(stored);
+  }, [user, fulfillAddressEdited]);
 
   useGSAP(
     () => {
@@ -162,6 +172,14 @@ export default function NewOrderPage() {
       setError(uploadCheck.error);
       return;
     }
+    if (!fulfillmentMethod) {
+      setError("請選擇交收方式。");
+      return;
+    }
+    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
+      setError("請填寫面交地址。");
+      return;
+    }
     if (!user) {
       if (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim()) {
         setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
@@ -219,6 +237,8 @@ export default function NewOrderPage() {
             contentType: file.type,
             sizeBytes: file.size,
             objectKey: presign.objectKey,
+            fulfillmentMethod,
+            fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
             ...(user
               ? {}
               : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
@@ -449,12 +469,54 @@ export default function NewOrderPage() {
               <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
               <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
             </div>
+            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">交收</dt>
+              <dd className="text-base font-black">
+                {fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : "未選"}
+              </dd>
+            </div>
           </dl>
           {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
           {quote ? (
             <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
           ) : null}
           {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
+          <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
+            <p className="text-xs font-black tracking-[0.16em]">交收</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
+                className={fulfillmentMethod === "pickup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setFulfillmentMethod("pickup")}
+              >
+                到店自取
+              </Button>
+              <Button
+                type="button"
+                variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
+                className={fulfillmentMethod === "meetup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setFulfillmentMethod("meetup")}
+              >
+                面交
+              </Button>
+            </div>
+            {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+            {fulfillmentMethod === "meetup" ? (
+              <label className="grid gap-1 text-sm font-black" htmlFor="fulfill-address">
+                面交地址
+                <Input
+                  id="fulfill-address"
+                  className="bg-card text-foreground"
+                  value={fulfillAddress}
+                  onChange={(event) => {
+                    setFulfillAddressEdited(true);
+                    setFulfillAddress(event.target.value);
+                  }}
+                />
+              </label>
+            ) : null}
+          </div>
           {!user ? (
             <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
               <p className="text-xs font-black tracking-[0.16em]">通知資料</p>

@@ -11,6 +11,7 @@ import { guestOrderToken } from "@/lib/guest-access";
 import { authHeaders, useSession } from "@/lib/session";
 import {
   formatHkd,
+  fulfillmentMethodLabel,
   hasArtworkName,
   isImageArtwork,
   orderFileName,
@@ -218,6 +219,12 @@ export default function OrderScreen() {
           <Text>
             {paperSizeLabel(order)} · {inkColorNames(order.inkColorIds, order.inkColorCount)} · {order.copyQuantity} 張
           </Text>
+          {order.fulfillmentMethod ? (
+            <Text>
+              交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
+              {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+            </Text>
+          ) : null}
           <InkSwatches colorIds={order.inkColorIds} />
           <Text>應付 {formatHkd(order.revenueCents)}</Text>
           <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>
