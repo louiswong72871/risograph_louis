@@ -94,6 +94,12 @@ function repo(found: Order | null): OrderRepository {
     async listProfiles() {
       return [];
     },
+    async getProfile() {
+      return null;
+    },
+    async updateProfile() {
+      return null;
+    },
     async updateRole() {
       return null;
     },
@@ -234,5 +240,27 @@ describe("order file download", () => {
     expect(denied.ok).toBe(false);
     if (denied.ok) return;
     expect(denied.status).toBe(403);
+  });
+  it("lets a guest with the token see their file and blocks another token", async () => {
+    const guestKey = "orders/guest-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/abc-file.pdf";
+    const { hashGuestAccessToken } = await import("@/lib/guest-order");
+    const token = "guest-token-value-for-test-000000000000";
+    const realHash = await hashGuestAccessToken(token);
+    const guestOrder = orderFixture({
+      userId: null,
+      customerName: "訪客",
+      customerEmail: "guest@example.com",
+      customerPhone: "91234567",
+      guestAccessTokenHash: realHash,
+      r2ObjectKey: guestKey,
+    });
+    const ok = await downloadFor(null, orderId, repo(guestOrder), demo, token);
+    expect(ok.ok).toBe(true);
+    const denied = await downloadFor(null, orderId, repo(guestOrder), demo, "other-token-value-for-test-111111111");
+    expect(denied.ok).toBe(false);
+    const strangerDenied = await downloadFor(stranger, orderId, repo(guestOrder), demo, null);
+    expect(strangerDenied.ok).toBe(false);
+    const adminAllowed = await downloadFor(admin, orderId, repo(guestOrder), demo, null);
+    expect(adminAllowed.ok).toBe(true);
   });
 });

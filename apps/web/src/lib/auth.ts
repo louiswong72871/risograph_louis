@@ -4,6 +4,8 @@ import type { NextRequest } from "next/server";
 
 import { adminEmails, integrationStatus } from "@/lib/env";
 import { json } from "@/lib/http";
+import { getOrderRepository } from "@/lib/orders-repo";
+import { GUEST_ORDER_COOKIE, GUEST_ORDER_HEADER, readGuestOrderToken } from "@/lib/guest-order";
 import { DEMO_USERS, type Actor, type Role } from "@/lib/types";
 
 export const DEMO_COOKIE = "riso_demo_role";
@@ -26,9 +28,36 @@ export async function getActor(request: NextRequest): Promise<Actor | null> {
   const status = integrationStatus();
   if (status.demoMode) {
     const role = readDemoRole(request);
-    return role ? demoActor(role) : null;
+    if (!role) return null;
+    const actor = demoActor(role);
+    const profile = await getOrderRepository().getProfile(actor.id);
+    if (!profile) return actor;
+    return {
+      ...actor,
+      displayName: profile.displayName,
+      phone: profile.phone ?? null,
+      address: profile.address ?? null,
+    };
   }
   return actorFromSupabase(request);
+}
+
+export function guestTokenFromRequest(request: NextRequest, orderId?: string): string | null {
+  const raw = request.cookies.get(GUEST_ORDER_COOKIE)?.value ?? null;
+  let cookie = raw;
+  if (raw) {
+    try {
+      cookie = decodeURIComponent(raw);
+    } catch {
+      cookie = raw;
+    }
+  }
+  return readGuestOrderToken({
+    header: request.headers.get(GUEST_ORDER_HEADER),
+    cookie,
+    query: request.nextUrl.searchParams.get("access"),
+    orderId,
+  });
 }
 
 export async function requireActor(
@@ -86,7 +115,7 @@ async function actorFromSupabase(request: NextRequest): Promise<Actor | null> {
 
   const { data: profile, error } = await admin
     .from("rs_profiles")
-    .select("id, email, display_name, role")
+    .select("id, email, display_name, role, phone, address")
     .eq("id", user.id)
     .maybeSingle();
   if (error || !profile) {
@@ -161,6 +190,8 @@ function toActor(profile: {
   email: string | null;
   display_name: string | null;
   role: string;
+  phone?: string | null;
+  address?: string | null;
 }): Actor {
   return {
     id: profile.id,
@@ -168,5 +199,7 @@ function toActor(profile: {
     displayName: profile.display_name ?? "顧客",
     role: profile.role === "admin" ? "admin" : "customer",
     source: "supabase",
+    phone: profile.phone ?? null,
+    address: profile.address ?? null,
   };
 }

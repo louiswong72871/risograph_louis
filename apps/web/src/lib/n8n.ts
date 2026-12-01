@@ -6,7 +6,7 @@ export type OrderEventPayload = {
   occurredAt: string;
   order: {
     id: string;
-    userId: string;
+    userId: string | null;
     status: string;
     paymentStatus: string;
     revenueCents: number;

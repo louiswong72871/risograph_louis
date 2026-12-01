@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { Input } from "@/components/ui/input";
+
 import { FlowPath } from "@/components/flow-path";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
@@ -15,9 +17,14 @@ import { formatHkd } from "@/lib/money";
 import type { Order } from "@/lib/types";
 
 export default function MemberPage() {
-  const { user, loading } = useStudio();
+  const { user, loading, refresh } = useStudio();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
     if (loading || !user) return;
@@ -35,6 +42,33 @@ export default function MemberPage() {
       cancelled = true;
     };
   }, [loading, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    setDisplayName(user.displayName);
+    setPhone(user.phone ?? "");
+    setAddress(user.address ?? "");
+  }, [user]);
+
+  async function saveProfile() {
+    setSavingProfile(true);
+    setProfileMessage(null);
+    try {
+      const response = await fetch("/api/me", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ displayName, phone, address }),
+      });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error ?? "無法更新資料。");
+      await refresh();
+      setProfileMessage("已儲存稱呼、電話和地址。");
+    } catch (caught: unknown) {
+      setProfileMessage(caught instanceof Error ? caught.message : "無法更新資料。");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
   if (!loading && !user) {
     return (
@@ -61,9 +95,25 @@ export default function MemberPage() {
           </CardHeader>
           <CardContent className="grid gap-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
             <PngFrame alt={`${user.displayName}的會員`} className="aspect-square" />
-            <div>
+            <div className="grid gap-3">
             <p>{user.email}</p>
             <p className="font-black">{user.role === "admin" ? "店務" : "顧客"}</p>
+            <label className="grid gap-1 text-sm font-black" htmlFor="member-name">
+              稱呼
+              <Input id="member-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+            </label>
+            <label className="grid gap-1 text-sm font-black" htmlFor="member-phone">
+              電話
+              <Input id="member-phone" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
+            </label>
+            <label className="grid gap-1 text-sm font-black" htmlFor="member-address">
+              地址
+              <Input id="member-address" value={address} onChange={(event) => setAddress(event.target.value)} />
+            </label>
+            <Button type="button" disabled={savingProfile} onClick={() => void saveProfile()}>
+              {savingProfile ? "儲存中…" : "儲存資料"}
+            </Button>
+            {profileMessage ? <p className="text-sm">{profileMessage}</p> : null}
             </div>
           </CardContent>
         </Card>

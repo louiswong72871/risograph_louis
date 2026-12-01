@@ -26,12 +26,12 @@ export function matchesPaymentFilter(status: PaymentStatus, filter: AdminPayment
 }
 
 export function matchesOrderKeyword(
-  order: Pick<Order, "id" | "customerName" | "customerEmail" | "fileName">,
+  order: Pick<Order, "id" | "customerName" | "customerEmail" | "customerPhone" | "fileName">,
   keyword: string,
 ): boolean {
   const needle = keyword.trim().toLowerCase();
   if (!needle) return true;
   if (order.id.toLowerCase().startsWith(needle)) return true;
-  const fields = [order.customerName, order.customerEmail, order.fileName ?? ""];
+  const fields = [order.customerName, order.customerEmail, order.customerPhone ?? "", order.fileName ?? ""];
   return fields.some((value) => value.toLowerCase().includes(needle));
 }

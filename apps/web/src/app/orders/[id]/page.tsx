@@ -16,6 +16,7 @@ import { formatHkd } from "@/lib/money";
 import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
+import { guestOrderHeaders, rememberGuestOrderToken } from "@/lib/guest-access-client";
 import type { Order, OrderFileAccess } from "@/lib/types";
 
 export default function OrderDetailPage() {
@@ -35,10 +36,13 @@ function OrderDetail() {
   const [fileMessage, setFileMessage] = useState<string | null>(null);
   const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
   const checkout = search.get("checkout");
+  const access = search.get("access");
   const [waitingForPayment, setWaitingForPayment] = useState(checkout === "success");
 
   useEffect(() => {
-    if (loading || !user || !params.id) return;
+    if (loading || !params.id) return;
+    if (access) rememberGuestOrderToken(params.id, access);
+    const headers = guestOrderHeaders(params.id, access);
     let cancelled = false;
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,14 +53,14 @@ function OrderDetail() {
         return;
       }
       try {
-        const response = await fetch(`/api/orders/${params.id}`);
+        const response = await fetch(`/api/orders/${params.id}`, { headers });
         const body = (await response.json()) as { order?: Order; error?: string };
         if (!response.ok || !body.order) throw new Error(body.error ?? "讀取訂單失敗。");
         if (cancelled) return;
         setOrder(body.order);
         setError(null);
         if (force) {
-          const fileResponse = await fetch(`/api/orders/${params.id}/file`);
+          const fileResponse = await fetch(`/api/orders/${params.id}/file`, { headers });
           const fileBody = (await fileResponse.json()) as OrderFileAccess & { error?: string };
           if (!cancelled) {
             if (fileResponse.ok) {
@@ -95,7 +99,7 @@ function OrderDetail() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [loading, user, params.id, checkout]);
+  }, [loading, params.id, checkout, access]);
 
   const contentPath = fileInfo?.hasStoredFile ? `/api/orders/${params.id}/file/content` : null;
   const imagePreview = Boolean(contentPath && fileInfo?.contentType?.startsWith("image/"));
@@ -126,12 +130,12 @@ function OrderDetail() {
         </p>
       ) : null}
       {error ? <p className="mt-4 font-bold text-destructive">{error}</p> : null}
-      {!loading && !user ? (
+      {!loading && !user && !order ? (
         <Button asChild className="mt-4">
           <Link href="/login">登入</Link>
         </Button>
       ) : null}
-      {!error && !order && user ? <p className="mt-4">訂單</p> : null}
+      {!error && !order && (user || access) ? <p className="mt-4">訂單</p> : null}
       {order ? (
         <Card className="mt-4">
           <CardHeader>
@@ -158,6 +162,13 @@ function OrderDetail() {
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
             </p>
+            {order.customerName || order.customerEmail || order.customerPhone ? (
+              <p>
+                {order.customerName}
+                {order.customerEmail ? ` · ${order.customerEmail}` : ""}
+                {order.customerPhone ? ` · ${order.customerPhone}` : ""}
+              </p>
+            ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>
             {order.paymentStatus === "awaiting_payme" ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">

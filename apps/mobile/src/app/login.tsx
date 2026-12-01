@@ -28,7 +28,7 @@ export default function LoginScreen() {
     setError(null);
     try {
       await session.signInWithGoogle();
-      router.replace("/orders");
+      router.replace("/profile");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "登入失敗。");
     } finally {
@@ -49,9 +49,11 @@ export default function LoginScreen() {
         </>
       ) : session.config ? (
         <>
-          <Text style={styles.body}>使用與網頁相同的 Supabase Google 登入。請把這個 App 的重新導向網址加到 Supabase。</Text>
+          <Text style={styles.body}>
+            使用與網頁相同的 Google 建立會員或登入。建立後請到會員資料頁填寫稱呼、電話和地址。也可以先下單，不註冊也能下單。
+          </Text>
           <Pressable style={styles.primary} disabled={pending} onPress={() => void google()}>
-            <Text style={styles.primaryText}>{pending ? "登入中…" : "使用 Google 登入"}</Text>
+            <Text style={styles.primaryText}>{pending ? "登入中…" : "使用 Google 建立或登入"}</Text>
           </Pressable>
         </>
       ) : null}

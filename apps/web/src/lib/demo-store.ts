@@ -31,6 +31,7 @@ type DemoDatabase = {
   orders: Order[];
   stripeEventIds: string[];
   roles: Record<string, Role>;
+  contacts: Record<string, { phone: string | null; address: string | null; displayName?: string }>;
   inkStock: Record<InkColorId, InkStockRecord>;
   inkDeductions: Record<string, InkDeductionRecord>;
   inkMovements: InkMovement[];
@@ -109,6 +110,33 @@ export class DemoOrderRepository {
 
   listProfiles(): Promise<Profile[]> {
     return this.run(() => this.profiles());
+  }
+
+  getProfile(id: string): Promise<Profile | null> {
+    return this.run(() => this.profiles().find((item) => item.id === id) ?? null);
+  }
+
+  updateProfile(
+    id: string,
+    patch: { displayName?: string; phone?: string | null; address?: string | null },
+  ): Promise<Profile | null> {
+    return this.run(() => {
+      const profile = this.profiles().find((item) => item.id === id);
+      if (!profile) return null;
+      const current = this.db.contacts[id] ?? { phone: null, address: null };
+      this.db.contacts[id] = {
+        phone: patch.phone !== undefined ? patch.phone : current.phone,
+        address: patch.address !== undefined ? patch.address : current.address,
+        displayName: patch.displayName !== undefined ? patch.displayName : current.displayName,
+      };
+      this.persist();
+      return {
+        ...profile,
+        displayName: patch.displayName ?? profile.displayName,
+        phone: this.db.contacts[id].phone,
+        address: this.db.contacts[id].address,
+      };
+    });
   }
 
   updateRole(id: string, role: Role): Promise<Profile | null> {
@@ -369,20 +397,32 @@ export class DemoOrderRepository {
 
   private profiles(): Profile[] {
     const known = new Map<string, Profile>([
-      [DEMO_USERS.customer.id, DEMO_USERS.customer],
-      [DEMO_USERS.admin.id, DEMO_USERS.admin],
+      [DEMO_USERS.customer.id, { ...DEMO_USERS.customer, phone: null, address: null }],
+      [DEMO_USERS.admin.id, { ...DEMO_USERS.admin, phone: null, address: null }],
     ]);
     for (const order of this.db.orders) {
+      if (!order.userId) continue;
       if (!known.has(order.userId)) {
         known.set(order.userId, {
           id: order.userId,
           email: order.customerEmail,
           displayName: order.customerName,
           role: "customer",
+          phone: order.customerPhone ?? null,
+          address: null,
         });
       }
     }
-    return [...known.values()].map((profile) => ({ ...profile, role: this.db.roles[profile.id] ?? profile.role }));
+    return [...known.values()].map((profile) => {
+      const contact = this.db.contacts[profile.id];
+      return {
+        ...profile,
+        role: this.db.roles[profile.id] ?? profile.role,
+        displayName: contact?.displayName ?? profile.displayName,
+        phone: contact?.phone ?? profile.phone ?? null,
+        address: contact?.address ?? profile.address ?? null,
+      };
+    });
   }
 
   private run<T>(fn: () => T): Promise<T> {
@@ -412,6 +452,7 @@ function readDatabase(filePath: string): DemoDatabase {
       orders: Array.isArray(record.orders) ? record.orders.map(normalizeOrder) : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
       roles: readRoles(record.roles),
+      contacts: readContacts(record.contacts),
       inkStock: hasStock ? readInkStock(record.inkStock, now) : demoSeedInkStock(now),
       inkDeductions: readDeductions(record.inkDeductions),
       inkMovements: readMovements(record.inkMovements),
@@ -499,10 +540,29 @@ function readMovements(value: unknown): InkMovement[] {
   return movements;
 }
 
+function readContacts(
+  value: unknown,
+): Record<string, { phone: string | null; address: string | null; displayName?: string }> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const contacts: Record<string, { phone: string | null; address: string | null; displayName?: string }> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as { phone?: unknown; address?: unknown; displayName?: unknown };
+    contacts[id] = {
+      phone: typeof item.phone === "string" ? item.phone : null,
+      address: typeof item.address === "string" ? item.address : null,
+      displayName: typeof item.displayName === "string" ? item.displayName : undefined,
+    };
+  }
+  return contacts;
+}
+
 function normalizeOrder(value: Order): Order {
   return {
     ...value,
     inkColorIds: readInkColorIds(value.inkColorIds),
+    customerPhone: value.customerPhone ?? null,
+    guestAccessTokenHash: value.guestAccessTokenHash ?? null,
   };
 }
 
@@ -511,6 +571,7 @@ function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
     orders: [],
     stripeEventIds: [],
     roles: {},
+    contacts: {},
     inkStock: seedDemoStock ? demoSeedInkStock(now) : emptyInkStock(now),
     inkDeductions: {},
     inkMovements: [],

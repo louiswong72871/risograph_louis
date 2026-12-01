@@ -7,6 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api, resolveCheckoutBrowserUrl } from "@/lib/api";
 import { downloadArtworkFile, shareArtworkFile, viewArtworkFile } from "@/lib/artwork";
 import { inkColorNames, inkColorsFromIds } from "@/lib/ink-colors";
+import { guestOrderToken } from "@/lib/guest-access";
 import { authHeaders, useSession } from "@/lib/session";
 import {
   formatHkd,
@@ -22,6 +23,10 @@ import {
   type Order,
   type OrderFileAccess,
 } from "@/lib/types";
+
+function orderAccess(session: Parameters<typeof authHeaders>[0], orderId?: string) {
+  return { ...authHeaders(session), guestOrderToken: orderId ? guestOrderToken(orderId) : null };
+}
 
 const POLL_INTERVAL_MS = 2_000;
 const POLL_LIMIT_MS = 30_000;
@@ -49,7 +54,7 @@ export default function OrderScreen() {
       if (artworkLoadedFor.current === orderId) return;
       artworkLoadedFor.current = orderId;
       try {
-        const file = await api<OrderFileAccess>(`/api/orders/${orderId}/file`, authHeaders(session));
+        const file = await api<OrderFileAccess>(`/api/orders/${orderId}/file`, orderAccess(session, orderId));
         setFileInfo(file);
         setFileError(file.hasStoredFile ? null : (file.message ?? null));
         if (file.hasStoredFile && file.contentPath && isImageArtwork(file.contentType)) {
@@ -58,7 +63,7 @@ export default function OrderScreen() {
             contentPath: file.contentPath,
             fileName: file.fileName,
             contentType: file.contentType,
-            ...authHeaders(session),
+            ...orderAccess(session, orderId),
           });
           setPreviewUri(preview.uri);
         } else {
@@ -77,8 +82,8 @@ export default function OrderScreen() {
   const load = useCallback(
     async (options: { poll?: boolean } = {}) => {
       if (!session.ready || !id) return;
-      if (!session.accessToken && !session.demoRole) {
-        setError("請先登入。");
+      if (!session.accessToken && !session.demoRole && !guestOrderToken(id)) {
+        setError("請先登入，或使用剛才這張未註冊訂單的連結。");
         setOrder(null);
         setFileInfo(null);
         setPreviewUri(null);
@@ -87,7 +92,7 @@ export default function OrderScreen() {
         return;
       }
       try {
-        const body = await api<{ order: Order }>(`/api/orders/${id}`, authHeaders(session));
+        const body = await api<{ order: Order }>(`/api/orders/${id}`, orderAccess(session, id));
         setOrder(body.order);
         setError(null);
         void loadArtwork(id);
@@ -141,7 +146,7 @@ export default function OrderScreen() {
       const checkout = await api<CheckoutResponse>("/api/checkout", {
         method: "POST",
         body: { orderId: id, method },
-        ...authHeaders(session),
+        ...orderAccess(session, id),
       });
       const browserUrl = resolveCheckoutBrowserUrl(checkout);
       if (browserUrl) {
@@ -169,7 +174,7 @@ export default function OrderScreen() {
         contentPath: fileInfo.contentPath,
         fileName: fileInfo.fileName,
         contentType: fileInfo.contentType,
-        ...authHeaders(session),
+        ...orderAccess(session, id),
       });
       if (action === "view") {
         await viewArtworkFile(file, fileInfo.contentType);

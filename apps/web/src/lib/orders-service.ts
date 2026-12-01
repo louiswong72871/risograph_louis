@@ -15,10 +15,24 @@ import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
+import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
 import { assertUploadedObject, getObject, putObject } from "@/lib/r2";
 import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
+import {
+  artworkOwnerId,
+  canAccessOrder,
+  guestTokenMatchesHash,
+  isGuestObjectKey,
+  isGuestOwnerId,
+  newGuestAccessToken,
+  newGuestOwnerId,
+  ownerIdFromObjectKey,
+  parseGuestContact,
+  hashGuestAccessToken,
+  toClientOrder,
+} from "@/lib/guest-order";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, PrintStatus, Profile } from "@/lib/types";
 import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
@@ -39,7 +53,7 @@ function fail(
   return { ok: false, status, error, ...extra };
 }
 
-export async function createPresign(actor: Actor, body: unknown): Promise<
+export async function createPresign(actor: Actor | null, body: unknown): Promise<
   ServiceOk<{
     demo: boolean;
     objectKey: string;
@@ -57,7 +71,8 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
   });
   if (!upload.ok) return fail(400, upload.error);
 
-  const objectKey = buildObjectKey(actor.id, upload.safeFileName, crypto.randomUUID());
+  const ownerId = actor?.id ?? newGuestOwnerId();
+  const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
   const status = integrationStatus();
   if (status.demoMode) {
     return {
@@ -88,7 +103,10 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
   };
 }
 
-export async function createOrder(actor: Actor, body: unknown): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+export async function createOrder(
+  actor: Actor | null,
+  body: unknown,
+): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,
@@ -107,7 +125,18 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     sizeBytes: record?.sizeBytes,
   });
   if (!upload.ok) return fail(400, upload.error);
-  if (typeof record?.objectKey !== "string" || !objectKeyBelongsToUser(record.objectKey, actor.id)) {
+  if (typeof record?.objectKey !== "string") {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  const objectOwner = ownerIdFromObjectKey(record.objectKey);
+  if (!objectOwner || !objectKeyBelongsToUser(record.objectKey, objectOwner)) {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  if (actor) {
+    if (objectOwner !== actor.id || isGuestOwnerId(objectOwner)) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
+  } else if (!isGuestObjectKey(record.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (!record.objectKey.endsWith(upload.safeFileName)) {
@@ -125,13 +154,28 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     if (!stored.ok) return fail(400, stored.error);
   }
 
+  let guestAccessToken: string | undefined;
+  let guestContact: { name: string; email: string; phone: string } | null = null;
+  if (!actor) {
+    const parsed = parseGuestContact({
+      name: record?.guestName ?? record?.name,
+      email: record?.guestEmail ?? record?.email,
+      phone: record?.guestPhone ?? record?.phone,
+    });
+    if (!parsed.ok) return fail(400, parsed.error);
+    guestContact = parsed.value;
+    guestAccessToken = newGuestAccessToken();
+  }
+
   const quote = quoteOrder(quoteInput.value);
   const now = new Date().toISOString();
   const draft: Order = {
     id: crypto.randomUUID(),
-    userId: actor.id,
-    customerEmail: actor.email,
-    customerName: actor.displayName,
+    userId: actor ? actor.id : null,
+    customerEmail: actor ? actor.email : guestContact?.email ?? "",
+    customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",
+    customerPhone: actor ? (actor.phone ?? null) : (guestContact?.phone ?? null),
+    guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,
@@ -151,7 +195,13 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     updatedAt: now,
   };
   const order = await getOrderRepository().insert(draft);
-  return { ok: true, data: { order } };
+  return {
+    ok: true,
+    data: {
+      order: toClientOrder(order),
+      guestAccessToken,
+    },
+  };
 }
 
 type CheckoutStartData = {
@@ -177,13 +227,16 @@ function checkoutStartData(
 }
 
 export async function startCheckout(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   method: CheckoutMethod = "stripe",
+  guestToken?: string | null,
 ): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const repo = getOrderRepository();
   const order = await repo.get(orderId);
-  if (!order || order.userId !== actor.id) return fail(404, "找不到這張訂單。");
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
   }
@@ -192,7 +245,7 @@ export async function startCheckout(
     case "payme":
       return startPaymeCheckout(repo, order);
     case "stripe":
-      return startStripeCheckout(repo, order);
+      return startStripeCheckout(repo, order, guestToken);
     default: {
       const exhaustive: never = method;
       return exhaustive;
@@ -234,6 +287,7 @@ async function startPaymeCheckout(
 async function startStripeCheckout(
   repo: OrderRepository,
   order: Order,
+  guestToken?: string | null,
 ): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) {
@@ -267,8 +321,9 @@ async function startStripeCheckout(
     mode: "payment",
     client_reference_id: order.id,
     metadata: { order_id: order.id },
-    success_url: `${status.appUrl}/orders/${order.id}?checkout=success`,
-    cancel_url: `${status.appUrl}/orders/${order.id}?checkout=cancel`,
+    ...(order.customerEmail ? { customer_email: order.customerEmail } : {}),
+    success_url: orderReturnUrl(status.appUrl, order.id, "success", guestToken),
+    cancel_url: orderReturnUrl(status.appUrl, order.id, "cancel", guestToken),
     integration_identifier: integrationIdentifier(),
     line_items: [
       {
@@ -422,11 +477,33 @@ function fileMode(options: OrderFileOptions): { demoMode: boolean; r2: boolean }
   };
 }
 
-function canAccessOrderFile(actor: Actor, order: Order | null): ServiceError | { order: Order } {
+async function hasOrderAccess(actor: Actor | null, order: Order, guestToken?: string | null): Promise<boolean> {
+  const guestOk = await guestTokenMatchesHash(guestToken, order.guestAccessTokenHash ?? null);
+  return canAccessOrder(order, {
+    actorRole: actor?.role ?? null,
+    actorId: actor?.id ?? null,
+    guestOk,
+  });
+}
+
+async function canAccessOrderFile(
+  actor: Actor | null,
+  order: Order | null,
+  guestToken?: string | null,
+): Promise<ServiceError | { order: Order }> {
   if (!order) return fail(404, "找不到這張訂單。");
-  if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能查看別人的稿件。");
+  if (!(await hasOrderAccess(actor, order, guestToken))) return fail(403, "不能查看別人的稿件。");
   return { order };
 }
+
+function orderReturnUrl(appUrl: string, orderId: string, checkout: string, guestToken?: string | null): string {
+  const url = new URL(`/orders/${orderId}`, appUrl.endsWith("/") ? appUrl : `${appUrl}/`);
+  url.searchParams.set("checkout", checkout);
+  if (guestToken) url.searchParams.set("access", guestToken);
+  return url.toString();
+}
+
+export { hasOrderAccess, toClientOrder };
 
 function artworkName(order: Order): string | null {
   const name = order.fileName?.trim();
@@ -434,18 +511,19 @@ function artworkName(order: Order): string | null {
 }
 
 function usableObjectKey(order: Order): string | null {
-  if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) return null;
+  const ownerId = artworkOwnerId(order);
+  if (!order.r2ObjectKey || !ownerId || !objectKeyBelongsToUser(order.r2ObjectKey, ownerId)) return null;
   return order.r2ObjectKey;
 }
 
 export async function storeR2UploadFor(
-  actor: Actor,
+  actor: Actor | null,
   input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) return fail(403, "示範模式請走示範上傳路徑。");
   if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法儲存稿件。");
-  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
@@ -461,19 +539,28 @@ export async function storeR2UploadFor(
   return { ok: true, data: { stored: true } };
 }
 
+function uploadKeyAllowed(actor: Actor | null, objectKey: string): boolean {
+  const ownerId = ownerIdFromObjectKey(objectKey);
+  if (!ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return false;
+  if (actor) return ownerId === actor.id && !isGuestOwnerId(ownerId);
+  return isGuestObjectKey(objectKey);
+}
+
 export async function storeDemoUploadFor(
-  actor: Actor,
+  actor: Actor | null,
   input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (!status.demoMode) return fail(403, "示範上傳只在示範模式可用。");
-  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
+  const ownerId = ownerIdFromObjectKey(input.objectKey);
+  if (!ownerId) return fail(400, "檔案路徑不屬於這位使用者。");
   const saved = await saveDemoUpload({
     objectKey: input.objectKey,
-    userId: actor.id,
+    userId: ownerId,
     contentType: input.contentType,
     bytes: input.bytes,
   });
@@ -482,12 +569,13 @@ export async function storeDemoUploadFor(
 }
 
 export async function downloadFor(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
+  guestToken?: string | null,
 ): Promise<ServiceOk<OrderFileAccess> | ServiceError> {
-  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
   const fileName = artworkName(order);
@@ -546,12 +634,13 @@ export async function downloadFor(
 }
 
 export async function fileContentFor(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
+  guestToken?: string | null,
 ): Promise<ServiceOk<{ bytes: Uint8Array; contentType: string; fileName: string }> | ServiceError> {
-  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
   const objectKey = usableObjectKey(order);
@@ -638,9 +727,31 @@ export function customerRecord(profile: Profile, orders: Order[]): CustomerRecor
     email: profile.email,
     displayName: profile.displayName,
     role: profile.role,
+    phone: profile.phone ?? null,
+    address: profile.address ?? null,
     orderCount: own.length,
     realizedRevenueCents: summarizeOrders(realized).revenueCents,
   };
+}
+
+export async function updateOwnProfile(
+  actor: Actor,
+  body: unknown,
+): Promise<ServiceOk<{ profile: Profile }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供要更新的欄位。");
+  if ("role" in record || "id" in record || "email" in record) {
+    return fail(400, "不能從這裡改角色或帳號資料。");
+  }
+  const parsed = parseProfileContact({
+    displayName: "displayName" in record ? record.displayName : actor.displayName,
+    phone: "phone" in record ? record.phone : actor.phone,
+    address: "address" in record ? record.address : actor.address,
+  });
+  if (!parsed.ok) return fail(400, parsed.error);
+  const updated = await getOrderRepository().updateProfile(actor.id, parsed.value);
+  if (!updated) return fail(404, "找不到這位會員。");
+  return { ok: true, data: { profile: updated } };
 }
 
 export async function listCustomers(repo: OrderRepository = getOrderRepository()): Promise<CustomerRecord[]> {

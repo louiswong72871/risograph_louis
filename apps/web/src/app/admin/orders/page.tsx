@@ -206,7 +206,11 @@ function AdminOrders() {
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
               <p className="text-sm leading-6">
-                {order.customerEmail} · {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+                {order.customerEmail}
+                {order.customerPhone ? ` · ${order.customerPhone}` : ""}
+                {order.userId ? "" : " · 未註冊訪客"}
+                {" · "}
+                {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
                 <OrderInkColors colorIds={order.inkColorIds} />） ·{" "}
                 {order.copyQuantity} 張
                 <br />

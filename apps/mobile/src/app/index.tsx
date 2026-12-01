@@ -31,6 +31,13 @@ export default function HomeScreen() {
           </Pressable>
         </View>
       ) : null}
+      {signedIn ? (
+        <Link href="/profile" asChild>
+          <Pressable>
+            <Text style={styles.link}>會員資料（稱呼、電話、地址）</Text>
+          </Pressable>
+        </Link>
+      ) : null}
       <Link href={signedIn ? "/orders" : "/login"} asChild>
         <Pressable style={styles.primary}>
           <Text style={styles.primaryText}>{signedIn ? "查看我的訂單" : "登入或進入示範"}</Text>

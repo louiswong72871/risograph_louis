@@ -19,13 +19,17 @@ export type Actor = {
   displayName: string;
   role: Role;
   source: "demo" | "supabase";
+  phone?: string | null;
+  address?: string | null;
 };
 
 export type Order = {
   id: string;
-  userId: string;
+  userId: string | null;
   customerEmail: string;
   customerName: string;
+  customerPhone?: string | null;
+  guestAccessTokenHash?: string | null;
   paperSize: PaperSize;
   widthMm: number | null;
   heightMm: number | null;
@@ -60,6 +64,8 @@ export type Profile = {
   email: string;
   displayName: string;
   role: Role;
+  phone?: string | null;
+  address?: string | null;
 };
 
 export type CustomerRecord = {
@@ -67,6 +73,8 @@ export type CustomerRecord = {
   email: string;
   displayName: string;
   role: Role;
+  phone?: string | null;
+  address?: string | null;
   orderCount: number;
   realizedRevenueCents: number;
 };
