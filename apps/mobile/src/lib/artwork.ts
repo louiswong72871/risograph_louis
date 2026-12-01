@@ -28,7 +28,7 @@ export async function downloadArtworkFile(input: {
 }): Promise<File> {
   const url = apiUrl(input.contentPath);
   if (!url) {
-    throw new Error("尚未設定 EXPO_PUBLIC_API_URL。請填電腦的區網 IP，不要用 localhost。");
+    throw new Error("尚未設定 EXPO_PUBLIC_API_URL。請填已部署的 Worker 網址，或本機開發時填電腦的區網 IP，不要用 localhost。");
   }
   const destination = new File(Paths.cache, localArtworkName(input.orderId, input.fileName, input.contentType));
   return File.downloadFileAsync(url, destination, {
