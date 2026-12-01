@@ -25,6 +25,9 @@ export type Actor = {
   address?: string | null;
 };
 
+export const COST_SOURCES = ["pending", "usage", "manual"] as const;
+export type CostSource = (typeof COST_SOURCES)[number];
+
 export type Order = {
   id: string;
   userId: string | null;
@@ -49,6 +52,8 @@ export type Order = {
   inkCostCents: number;
   paperCostCents: number;
   otherCostCents: number;
+  inkCostSource?: CostSource;
+  paperCostSource?: CostSource;
   createdAt: string;
   updatedAt: string;
 };
@@ -61,6 +66,8 @@ export type OrderPatch = {
   inkCostCents?: number;
   paperCostCents?: number;
   otherCostCents?: number;
+  inkCostSource?: CostSource;
+  paperCostSource?: CostSource;
 };
 
 export type Profile = {

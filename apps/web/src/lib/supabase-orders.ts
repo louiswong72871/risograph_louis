@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -30,6 +30,8 @@ type OrderRow = {
   ink_cost_cents: number;
   paper_cost_cents: number;
   other_cost_cents: number;
+  ink_cost_source?: CostSource | null;
+  paper_cost_source?: CostSource | null;
   created_at: string;
   updated_at: string;
   guest_name: string | null;
@@ -42,7 +44,7 @@ type OrderRow = {
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
+  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -101,6 +103,8 @@ export class SupabaseOrderRepository {
       ink_cost_cents: order.inkCostCents,
       paper_cost_cents: order.paperCostCents,
       other_cost_cents: order.otherCostCents,
+      ink_cost_source: order.inkCostSource ?? "pending",
+      paper_cost_source: order.paperCostSource ?? "pending",
       guest_name: guest ? order.customerName : null,
       guest_email: guest ? order.customerEmail : null,
       guest_phone: guest ? (order.customerPhone ?? null) : null,
@@ -126,6 +130,8 @@ export class SupabaseOrderRepository {
     if (patch.inkCostCents !== undefined) row.ink_cost_cents = patch.inkCostCents;
     if (patch.paperCostCents !== undefined) row.paper_cost_cents = patch.paperCostCents;
     if (patch.otherCostCents !== undefined) row.other_cost_cents = patch.otherCostCents;
+    if (patch.inkCostSource !== undefined) row.ink_cost_source = patch.inkCostSource;
+    if (patch.paperCostSource !== undefined) row.paper_cost_source = patch.paperCostSource;
     const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
     if (error) throw new Error(error.message);
     return this.get(id);
@@ -274,6 +280,8 @@ function mapOrder(row: OrderRow): Order {
     inkCostCents: row.ink_cost_cents,
     paperCostCents: row.paper_cost_cents,
     otherCostCents: row.other_cost_cents,
+    inkCostSource: row.ink_cost_source === "usage" || row.ink_cost_source === "manual" ? row.ink_cost_source : "pending",
+    paperCostSource: row.paper_cost_source === "usage" || row.paper_cost_source === "manual" ? row.paper_cost_source : "pending",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

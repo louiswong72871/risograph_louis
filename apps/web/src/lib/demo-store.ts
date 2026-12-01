@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { exampleInkUnitPriceCents, examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { INK_COLOR_IDS, readInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import {
   demoSeedInkStock,
@@ -157,6 +158,7 @@ export class DemoOrderRepository {
     colorId: InkColorId;
     quantityMl: number;
     hasDrum?: boolean;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<InkStockRecord> {
@@ -165,6 +167,7 @@ export class DemoOrderRepository {
       const stock = this.db.inkStock[input.colorId];
       stock.remainingMl += input.quantityMl;
       if (input.hasDrum !== undefined) stock.hasDrum = input.hasDrum;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = now;
       this.db.inkMovements.push({
         id: crypto.randomUUID(),
@@ -185,11 +188,13 @@ export class DemoOrderRepository {
     colorId: InkColorId;
     hasDrum?: boolean;
     lowStockThresholdMl?: number;
+    unitPriceCents?: number | null;
   }): Promise<InkStockRecord> {
     return this.run(() => {
       const stock = this.db.inkStock[input.colorId];
       if (input.hasDrum !== undefined) stock.hasDrum = input.hasDrum;
       if (input.lowStockThresholdMl !== undefined) stock.lowStockThresholdMl = input.lowStockThresholdMl;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = new Date().toISOString();
       this.persist();
       return { ...stock };
@@ -249,6 +254,7 @@ export class DemoOrderRepository {
     colorType: string;
     remainingSheets: number;
     lowStockThresholdSheets: number;
+    unitPriceCents?: number | null;
     createdBy: string | null;
     note?: string | null;
   }): Promise<PaperStockRecord> {
@@ -262,6 +268,9 @@ export class DemoOrderRepository {
         remainingSheets: input.remainingSheets,
         lowStockThresholdSheets: input.lowStockThresholdSheets,
         active: true,
+        unitPriceCents: input.unitPriceCents !== undefined
+          ? input.unitPriceCents
+          : examplePaperUnitPriceCents({ size: input.size, gsm: input.gsm, colorType: input.colorType }),
         createdAt: now,
         updatedAt: now,
       };
@@ -286,6 +295,7 @@ export class DemoOrderRepository {
   receivePaperInbound(input: {
     paperStockId: string;
     quantitySheets: number;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<PaperStockRecord> {
@@ -294,6 +304,7 @@ export class DemoOrderRepository {
       if (!stock) throw new Error("stock_missing");
       const now = new Date().toISOString();
       stock.remainingSheets += input.quantitySheets;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = now;
       this.db.paperMovements.push({
         id: crypto.randomUUID(),
@@ -314,6 +325,7 @@ export class DemoOrderRepository {
     paperStockId: string;
     lowStockThresholdSheets?: number;
     active?: boolean;
+    unitPriceCents?: number | null;
   }): Promise<PaperStockRecord> {
     return this.run(() => {
       const stock = this.db.paperStock.find((item) => item.id === input.paperStockId);
@@ -322,6 +334,7 @@ export class DemoOrderRepository {
         stock.lowStockThresholdSheets = input.lowStockThresholdSheets;
       }
       if (input.active !== undefined) stock.active = input.active;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = new Date().toISOString();
       this.persist();
       return { ...stock };
@@ -490,6 +503,7 @@ function readInkStock(value: unknown, now: string): Record<InkColorId, InkStockR
         typeof item.lowStockThresholdMl === "number" && Number.isInteger(item.lowStockThresholdMl) && item.lowStockThresholdMl >= 0
           ? item.lowStockThresholdMl
           : stock[colorId].lowStockThresholdMl,
+      unitPriceCents: readStoredUnitPrice(item.unitPriceCents, exampleInkUnitPriceCents(colorId)),
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : now,
     };
   }
@@ -565,7 +579,20 @@ function normalizeOrder(value: Order): Order {
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
     fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
     fulfillAddress: value.fulfillAddress ?? null,
+    inkCostSource: readCostSource(value.inkCostSource),
+    paperCostSource: readCostSource(value.paperCostSource),
   };
+}
+
+function readCostSource(value: unknown): "pending" | "usage" | "manual" {
+  return value === "usage" || value === "manual" ? value : "pending";
+}
+
+function readStoredUnitPrice(value: unknown, fallback: number | null): number | null {
+  if (value === undefined) return fallback;
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+  return fallback;
 }
 
 function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
@@ -613,6 +640,10 @@ function readPaperStock(value: unknown, now: string): PaperStockRecord[] {
           ? item.lowStockThresholdSheets
           : 50,
       active: item.active !== false,
+      unitPriceCents: readStoredUnitPrice(
+        item.unitPriceCents,
+        examplePaperUnitPriceCents({ size, gsm: item.gsm, colorType: item.colorType.trim() }),
+      ),
       createdAt: typeof item.createdAt === "string" ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : now,
     });

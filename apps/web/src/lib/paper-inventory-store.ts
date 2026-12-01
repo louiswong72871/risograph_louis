@@ -2,6 +2,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { DemoOrderRepository } from "@/lib/demo-store";
 import { integrationStatus, type IntegrationStatus } from "@/lib/env";
+import { examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
+import { parseUnitPriceCents } from "@/lib/usage-cost";
 import { getOrderRepository } from "@/lib/orders-repo";
 import {
   DEFAULT_LOW_STOCK_THRESHOLD_SHEETS,
@@ -40,12 +42,14 @@ export type PaperInventoryRepository = {
     colorType: string;
     remainingSheets: number;
     lowStockThresholdSheets: number;
+    unitPriceCents?: number | null;
     createdBy: string | null;
     note?: string | null;
   }): Promise<PaperStockRecord>;
   receivePaperInbound(input: {
     paperStockId: string;
     quantitySheets: number;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<PaperStockRecord>;
@@ -53,6 +57,7 @@ export type PaperInventoryRepository = {
     paperStockId: string;
     lowStockThresholdSheets?: number;
     active?: boolean;
+    unitPriceCents?: number | null;
   }): Promise<PaperStockRecord>;
   listPaperLinks(): Promise<PaperOrderLink[]>;
   listPaperDeductions(): Promise<PaperDeductionRecord[]>;
@@ -151,6 +156,8 @@ export async function createPaperStockItem(
   }
   const note = parseOptionalNote(record.note);
   if (!note.ok) return fail(400, note.error);
+  const unitPrice = parseOptionalUnitPrice(record);
+  if (!unitPrice.ok) return fail(400, unitPrice.error);
   const existing = await repo.listPaperStock();
   if (
     existing.some(
@@ -165,6 +172,11 @@ export async function createPaperStockItem(
     colorType: colorType.value,
     remainingSheets: remaining,
     lowStockThresholdSheets: threshold.value,
+    unitPriceCents: "unitPriceCents" in record ? (unitPrice.value ?? null) : examplePaperUnitPriceCents({
+      size: size.value,
+      gsm: gsm.value,
+      colorType: colorType.value,
+    }),
     createdBy,
     note: note.value,
   });
@@ -185,10 +197,13 @@ export async function receivePaperInbound(
   if (!quantity.ok) return fail(400, quantity.error);
   const note = parseOptionalNote(record.note);
   if (!note.ok) return fail(400, note.error);
+  const unitPrice = parseOptionalUnitPrice(record);
+  if (!unitPrice.ok) return fail(400, unitPrice.error);
   try {
     await repo.receivePaperInbound({
       paperStockId: record.paperStockId,
       quantitySheets: quantity.value,
+      unitPriceCents: unitPrice.value,
       note: note.value,
       createdBy,
     });
@@ -209,7 +224,7 @@ export async function updatePaperSettings(
   if (typeof record.paperStockId !== "string" || record.paperStockId.length === 0) {
     return fail(400, "請選擇要更新的紙張。");
   }
-  const patch: { paperStockId: string; lowStockThresholdSheets?: number; active?: boolean } = {
+  const patch: { paperStockId: string; lowStockThresholdSheets?: number; active?: boolean; unitPriceCents?: number | null } = {
     paperStockId: record.paperStockId,
   };
   if ("lowStockThresholdSheets" in record) {
@@ -222,7 +237,10 @@ export async function updatePaperSettings(
     if (active === "invalid" || active === undefined) return fail(400, "是否仍使用必須是是或否。");
     patch.active = active;
   }
-  if (patch.lowStockThresholdSheets === undefined && patch.active === undefined) {
+  const unitPrice = parseOptionalUnitPrice(record);
+  if (!unitPrice.ok) return fail(400, unitPrice.error);
+  if ("unitPriceCents" in record) patch.unitPriceCents = unitPrice.value ?? null;
+  if (patch.lowStockThresholdSheets === undefined && patch.active === undefined && patch.unitPriceCents === undefined) {
     return fail(400, "沒有可更新的欄位。");
   }
   try {
@@ -405,7 +423,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
     const { data, error } = await this.clientFactory()
       .from("rs_paper_stock")
       .select(
-        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, created_at, updated_at",
+        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, unit_price_cents, created_at, updated_at",
       );
     if (error) throw new Error(error.message);
     return (data ?? []).flatMap((row) => {
@@ -420,11 +438,15 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
     colorType: string;
     remainingSheets: number;
     lowStockThresholdSheets: number;
+    unitPriceCents?: number | null;
     createdBy: string | null;
     note?: string | null;
   }): Promise<PaperStockRecord> {
     const client = this.clientFactory();
     const now = new Date().toISOString();
+    const unitPriceCents = input.unitPriceCents !== undefined
+      ? input.unitPriceCents
+      : examplePaperUnitPriceCents({ size: input.size, gsm: input.gsm, colorType: input.colorType });
     const { data, error } = await client
       .from("rs_paper_stock")
       .insert({
@@ -433,12 +455,13 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
         color_type: input.colorType,
         remaining_sheets: input.remainingSheets,
         low_stock_threshold_sheets: input.lowStockThresholdSheets,
+        unit_price_cents: unitPriceCents,
         active: true,
         created_at: now,
         updated_at: now,
       })
       .select(
-        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, created_at, updated_at",
+        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, unit_price_cents, created_at, updated_at",
       )
       .single();
     if (error) throw new Error(error.message);
@@ -461,6 +484,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
   async receivePaperInbound(input: {
     paperStockId: string;
     quantitySheets: number;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<PaperStockRecord> {
@@ -470,6 +494,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
     const next: PaperStockRecord = {
       ...current,
       remainingSheets: current.remainingSheets + input.quantitySheets,
+      unitPriceCents: input.unitPriceCents !== undefined ? input.unitPriceCents : current.unitPriceCents,
       updatedAt: new Date().toISOString(),
     };
     await this.writeStock(next);
@@ -489,6 +514,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
     paperStockId: string;
     lowStockThresholdSheets?: number;
     active?: boolean;
+    unitPriceCents?: number | null;
   }): Promise<PaperStockRecord> {
     const current = await this.getStock(input.paperStockId);
     if (!current) throw new Error("stock_missing");
@@ -496,6 +522,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
       ...current,
       lowStockThresholdSheets: input.lowStockThresholdSheets ?? current.lowStockThresholdSheets,
       active: input.active ?? current.active,
+      unitPriceCents: input.unitPriceCents !== undefined ? input.unitPriceCents : current.unitPriceCents,
       updatedAt: new Date().toISOString(),
     };
     await this.writeStock(next);
@@ -602,7 +629,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
     const { data, error } = await this.clientFactory()
       .from("rs_paper_stock")
       .select(
-        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, created_at, updated_at",
+        "id, paper_size, gsm, color_type, remaining_sheets, low_stock_threshold_sheets, active, unit_price_cents, created_at, updated_at",
       )
       .eq("id", id)
       .maybeSingle();
@@ -617,6 +644,7 @@ export class SupabasePaperInventoryRepository implements PaperInventoryRepositor
         remaining_sheets: stock.remainingSheets,
         low_stock_threshold_sheets: stock.lowStockThresholdSheets,
         active: stock.active,
+        unit_price_cents: stock.unitPriceCents,
         updated_at: stock.updatedAt,
       })
       .eq("id", stock.id);
@@ -649,6 +677,7 @@ function mapStock(row: unknown): PaperStockRecord | null {
     remaining_sheets?: unknown;
     low_stock_threshold_sheets?: unknown;
     active?: unknown;
+    unit_price_cents?: unknown;
     created_at?: unknown;
     updated_at?: unknown;
   };
@@ -671,6 +700,7 @@ function mapStock(row: unknown): PaperStockRecord | null {
     remainingSheets: record.remaining_sheets,
     lowStockThresholdSheets: record.low_stock_threshold_sheets,
     active: record.active !== false,
+    unitPriceCents: parseStoredUnitPrice(record.unit_price_cents),
     createdAt: typeof record.created_at === "string" ? record.created_at : new Date(0).toISOString(),
     updatedAt: typeof record.updated_at === "string" ? record.updated_at : new Date(0).toISOString(),
   };
@@ -741,4 +771,16 @@ function mapDeduction(row: unknown): PaperDeductionRecord | null {
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
+}
+
+
+function parseOptionalUnitPrice(
+  record: Record<string, unknown>,
+): { ok: true; value?: number | null } | { ok: false; error: string } {
+  if (!("unitPriceCents" in record)) return { ok: true };
+  return parseUnitPriceCents(record.unitPriceCents, "例子單價");
+}
+
+function parseStoredUnitPrice(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }

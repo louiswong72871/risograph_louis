@@ -284,6 +284,11 @@ describe("demo paper inventory", () => {
     expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a4Kraft80)?.flag).toBe("low");
     expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a6White80)?.flag).toBe("low");
     expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a4White80)?.flag).toBe("ok");
+    expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a4White80)?.unitPriceCents).toBe(40);
+    expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a4Kraft80)?.unitPriceCents).toBe(55);
+    expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a4White120)?.unitPriceCents).toBe(60);
+    expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.a3White80)?.unitPriceCents).toBe(70);
+    expect(views.find((item) => item.id === DEMO_PAPER_STOCK_IDS.b4White80)?.unitPriceCents).toBeNull();
   });
 });
 

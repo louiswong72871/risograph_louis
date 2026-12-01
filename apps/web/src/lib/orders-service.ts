@@ -1,10 +1,11 @@
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
-import { deductInkForOrder, type InkDeductionResult } from "@/lib/ink-inventory-store";
+import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/lib/ink-inventory-store";
 import {
   deductPaperForOrder,
   getPaperAllocation,
+  listPaperInventory,
   resolveAndAssignPaper,
   type PaperDeductionResult,
 } from "@/lib/paper-inventory-store";
@@ -34,7 +35,8 @@ import {
   hashGuestAccessToken,
   toClientOrder,
 } from "@/lib/guest-order";
-import type { Actor, CustomerRecord, Order, OrderFileAccess, PrintStatus, Profile } from "@/lib/types";
+import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
+import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
 import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
@@ -197,13 +199,27 @@ export async function createOrder(
     paymentStatus: "unpaid",
     stripeSessionId: null,
     revenueCents: quote.revenueCents,
-    inkCostCents: quote.suggestedInkCostCents,
-    paperCostCents: quote.suggestedPaperCostCents,
-    otherCostCents: quote.suggestedOtherCostCents,
+    inkCostCents: 0,
+    paperCostCents: 0,
+    otherCostCents: 0,
+    inkCostSource: "pending",
+    paperCostSource: "pending",
     createdAt: now,
     updatedAt: now,
   };
-  const order = await getOrderRepository().insert(draft);
+  const repo = getOrderRepository();
+  const inserted = await repo.insert(draft);
+  // rs_enforce_order_insert may still write legacy 45%/40% placeholders.
+  // Do not keep those as recorded costs; overwrite as 未按用量計算 until deduction.
+  const order = needsPendingCostReset(inserted)
+    ? ((await repo.update(inserted.id, {
+        inkCostCents: 0,
+        paperCostCents: 0,
+        otherCostCents: 0,
+        inkCostSource: "pending",
+        paperCostSource: "pending",
+      })) ?? { ...inserted, inkCostCents: 0, paperCostCents: 0, otherCostCents: 0, inkCostSource: "pending", paperCostSource: "pending" })
+    : inserted;
   return {
     ok: true,
     data: {
@@ -377,30 +393,41 @@ export async function updateOrder(
   const current = await repo.get(orderId);
   if (!current) return fail(404, "找不到這張訂單。");
 
-  const patch: {
-    status?: PrintStatus;
-    revenueCents?: number;
-    inkCostCents?: number;
-    paperCostCents?: number;
-    otherCostCents?: number;
-  } = {};
+  const patch: OrderPatch = {};
+  let inkManual = (current.inkCostSource ?? "pending") === "manual";
+  let paperManual = (current.paperCostSource ?? "pending") === "manual";
 
   if ("status" in record) {
     const status = parsePrintStatus(record.status);
     if (!status) return fail(400, "印製狀態必須是 pending、printing 或 completed。");
     patch.status = status;
   }
-  const costs = [
-    ["revenueCents", "營收"],
-    ["inkCostCents", "墨水成本"],
-    ["paperCostCents", "紙張成本"],
-    ["otherCostCents", "其他成本"],
-  ] as const;
-  for (const [key, label] of costs) {
-    if (key in record) {
-      const parsed = parseCostCents(record[key], label);
-      if (!parsed.ok) return fail(400, parsed.error);
-      patch[key] = parsed.value;
+  if ("revenueCents" in record) {
+    const parsed = parseCostCents(record.revenueCents, "營收");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.revenueCents = parsed.value;
+  }
+  if ("otherCostCents" in record) {
+    const parsed = parseCostCents(record.otherCostCents, "其他成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.otherCostCents = parsed.value;
+  }
+  if ("inkCostCents" in record) {
+    const parsed = parseCostCents(record.inkCostCents, "墨水成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.inkCostCents = parsed.value;
+    if (parsed.value !== current.inkCostCents || inkManual) {
+      patch.inkCostSource = "manual";
+      inkManual = true;
+    }
+  }
+  if ("paperCostCents" in record) {
+    const parsed = parseCostCents(record.paperCostCents, "紙張成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.paperCostCents = parsed.value;
+    if (parsed.value !== current.paperCostCents || paperManual) {
+      patch.paperCostSource = "manual";
+      paperManual = true;
     }
   }
   const hasPaperInput = "paperStockId" in record || "wasteSheets" in record || "sourceNote" in record;
@@ -432,11 +459,17 @@ export async function updateOrder(
     inkDeduction = await deductInkForOrder(updated);
     paperDeduction = await deductPaperForOrder(updated);
   }
+  const withCosts = await applyUsageCostsAfterDeduction(repo, updated, {
+    inkDeduction,
+    paperDeduction,
+    inkManual,
+    paperManual,
+  });
   if (patch.status && patch.status !== current.status) {
-    await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
+    await notifyOrderEvent(eventPayload("order.status_changed", withCosts, `status:${withCosts.id}:${withCosts.status}:${withCosts.updatedAt}`));
   }
-  const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(updated.id));
-  return { ok: true, data: { order: updated, inkDeduction, paperDeduction, paperAllocation } };
+  const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(withCosts.id));
+  return { ok: true, data: { order: withCosts, inkDeduction, paperDeduction, paperAllocation } };
 }
 
 export async function reviewPaymePayment(
@@ -801,6 +834,59 @@ function eventPayload(type: OrderEventPayload["type"], order: Order, eventId: st
       otherCostCents: order.otherCostCents,
     },
   };
+}
+
+
+function needsPendingCostReset(order: Order): boolean {
+  return (
+    order.inkCostCents !== 0 ||
+    order.paperCostCents !== 0 ||
+    order.otherCostCents !== 0 ||
+    (order.inkCostSource ?? "pending") !== "pending" ||
+    (order.paperCostSource ?? "pending") !== "pending"
+  );
+}
+
+async function applyUsageCostsAfterDeduction(
+  repo: OrderRepository,
+  order: Order,
+  input: {
+    inkDeduction: InkDeductionResult | null;
+    paperDeduction: PaperDeductionResult | null;
+    inkManual: boolean;
+    paperManual: boolean;
+  },
+): Promise<Order> {
+  const patch: OrderPatch = {};
+  if (!input.inkManual && input.inkDeduction?.deducted) {
+    const stock = await listInkInventory();
+    const unitPriceCentsByColor = Object.fromEntries(stock.map((item) => [item.colorId, item.unitPriceCents]));
+    const result = inkUsageCost({
+      colorIds: order.inkColorIds,
+      copyQuantity: order.copyQuantity,
+      unitPriceCentsByColor,
+    });
+    if (result.ok) {
+      patch.inkCostCents = result.totalCents;
+      patch.inkCostSource = "usage";
+    }
+  }
+  const paperDeduction = input.paperDeduction;
+  if (!input.paperManual && paperDeduction?.deducted) {
+    const stocks = await listPaperInventory();
+    const stock = stocks.find((item) => item.id === paperDeduction.paperStockId);
+    const result = paperUsageCost({
+      copyQuantity: order.copyQuantity,
+      wasteSheets: paperDeduction.wasteSheets,
+      unitPriceCents: stock ? stock.unitPriceCents : undefined,
+    });
+    if (result.ok) {
+      patch.paperCostCents = result.totalCents;
+      patch.paperCostSource = "usage";
+    }
+  }
+  if (Object.keys(patch).length === 0) return order;
+  return (await repo.update(order.id, patch)) ?? { ...order, ...patch };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

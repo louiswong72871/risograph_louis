@@ -15,18 +15,16 @@ describe("pricing and gross profit", () => {
       paperChargeCents: 2_380,
       inkChargeCents: 1_660,
       revenueCents: 6_890,
-      suggestedPaperCostCents: 1_071,
-      suggestedInkCostCents: 664,
-      suggestedOtherCostCents: 0,
     });
+    // Recorded costs are usage-based 例子價, written at stock-out, not a ratio of the price list.
     expect(
       grossProfitCents({
         revenueCents: quote.revenueCents,
-        inkCostCents: quote.suggestedInkCostCents,
-        paperCostCents: quote.suggestedPaperCostCents,
+        inkCostCents: 0,
+        paperCostCents: 0,
         otherCostCents: 0,
       }),
-    ).toBe(5_155);
+    ).toBe(6_890);
   });
 
   it("rejects quantities and colors outside the risograph range", () => {

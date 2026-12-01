@@ -183,6 +183,9 @@ describe("demo ink inventory", () => {
     expect(views.find((item) => item.colorId === "yellow")?.flag).toBe("out");
     expect(views.find((item) => item.colorId === "pink")?.flag).toBe("low");
     expect(views.find((item) => item.colorId === "black")?.flag).toBe("ok");
+    expect(views.find((item) => item.colorId === "black")?.unitPriceCents).toBe(8);
+    expect(views.find((item) => item.colorId === "pink")?.unitPriceCents).toBe(12);
+    expect(views.find((item) => item.colorId === "orange")?.unitPriceCents).toBe(11);
   });
 });
 

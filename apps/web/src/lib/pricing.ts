@@ -20,7 +20,9 @@ export const SETUP_FEE_CENTS = 2_850;
 export const MIN_COPIES = 10;
 export const MAX_COPIES = 500;
 export const INK_PRICE_PER_COLOR_PER_COPY_CENTS = 83;
+/** @deprecated Legacy charge ratios; not used as recorded or displayed cost. */
 export const SUGGESTED_PAPER_COST_RATIO = 0.45;
+/** @deprecated Legacy charge ratios; not used as recorded or displayed cost. */
 export const SUGGESTED_INK_COST_RATIO = 0.4;
 export const A4_WIDTH_MM = 210;
 export const A4_HEIGHT_MM = 297;
@@ -52,9 +54,6 @@ export type Quote = {
   paperChargeCents: number;
   inkChargeCents: number;
   revenueCents: number;
-  suggestedPaperCostCents: number;
-  suggestedInkCostCents: number;
-  suggestedOtherCostCents: number;
 };
 
 const PAPER_SIZE_SET: ReadonlySet<string> = new Set(PAPER_SIZES);
@@ -153,9 +152,6 @@ export function quoteOrder(input: QuoteInput): Quote {
     paperChargeCents,
     inkChargeCents,
     revenueCents,
-    suggestedPaperCostCents: Math.round(paperChargeCents * SUGGESTED_PAPER_COST_RATIO),
-    suggestedInkCostCents: Math.round(inkChargeCents * SUGGESTED_INK_COST_RATIO),
-    suggestedOtherCostCents: 0,
   };
 }
 
