@@ -45,3 +45,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/dist/
+.vinext/
+.cloudflare/
+
+# Public app URL only; this file has no secrets.
+!/env-demo/.env
