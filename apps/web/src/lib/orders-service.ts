@@ -17,7 +17,7 @@ import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, read
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
-import { assertUploadedObject, getObject, presignDownload, presignUpload } from "@/lib/r2";
+import { assertUploadedObject, getObject, putObject } from "@/lib/r2";
 import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, PrintStatus, Profile } from "@/lib/types";
 import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
@@ -75,15 +75,14 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
   if (!status.r2) {
     return fail(503, "Cloudflare R2 尚未設定。示範模式只在 Supabase 也未設定時啟用，目前不會假裝檔案已上傳。");
   }
-  const signed = await presignUpload({ objectKey, contentType: upload.contentType });
   return {
     ok: true,
     data: {
       demo: false,
       objectKey,
-      uploadUrl: signed.uploadUrl,
-      headers: { "content-type": upload.contentType },
-      expiresIn: signed.expiresIn,
+      uploadUrl: "/api/uploads",
+      headers: { "content-type": upload.contentType, "x-object-key": objectKey },
+      expiresIn: 0,
       safeFileName: upload.safeFileName,
     },
   };
@@ -410,7 +409,6 @@ export type OrderFileOptions = {
   r2?: boolean;
   hasDemoFile?: (objectKey: string) => Promise<boolean>;
   readDemoFile?: (objectKey: string) => Promise<{ bytes: Uint8Array; contentType: string } | null>;
-  signDownload?: (objectKey: string) => Promise<{ downloadUrl: string; expiresIn: number }>;
   readStoredObject?: (
     objectKey: string,
   ) => Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false }>;
@@ -438,6 +436,29 @@ function artworkName(order: Order): string | null {
 function usableObjectKey(order: Order): string | null {
   if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) return null;
   return order.r2ObjectKey;
+}
+
+export async function storeR2UploadFor(
+  actor: Actor,
+  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
+): Promise<ServiceOk<{ stored: true }> | ServiceError> {
+  const status = integrationStatus();
+  if (status.demoMode) return fail(403, "示範模式請走示範上傳路徑。");
+  if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法儲存稿件。");
+  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
+  const type = input.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
+  const inferred = contentTypeFromFileName(input.objectKey);
+  if (!inferred || inferred !== type) return fail(400, "只接受 PDF、PNG 或 JPG。");
+  const saved = await putObject({
+    objectKey: input.objectKey,
+    contentType: type,
+    bytes: input.bytes,
+  });
+  if (!saved.ok) return fail(400, saved.error);
+  return { ok: true, data: { stored: true } };
 }
 
 export async function storeDemoUploadFor(
@@ -510,7 +531,6 @@ export async function downloadFor(
     };
   }
 
-  const signed = await (options.signDownload ?? presignDownload)(objectKey);
   return {
     ok: true,
     data: {
@@ -518,9 +538,9 @@ export async function downloadFor(
       fileName,
       hasStoredFile: true,
       contentType,
-      downloadUrl: signed.downloadUrl,
+      downloadUrl: null,
       contentPath,
-      expiresIn: signed.expiresIn,
+      expiresIn: 0,
     },
   };
 }

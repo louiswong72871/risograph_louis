@@ -14,7 +14,9 @@ Worker 名稱是 `risograph-studio`，帳號是 Louis72871@gmail.com 的帳戶�
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`（可公開的 anon key）
 
-前端登入需要後兩個變數在建置時可用。把它們放在已被 git 忽略的 `env-demo/.env.local`，再跑 `npm run build:vinext` 或 `npm run deploy:vinext`。不要把 service role、PayMe、Stripe、R2、n8n 或 `ADMIN_EMAILS` 寫進那個檔案，也不要把那些值放到這個 Worker。
+前端登入需要後兩個變數在建置時可用。把它們放在已被 git 忽略的 `env-demo/.env.local`，再跑 `npm run build:vinext` 或 `npm run deploy:vinext`。不要把 service role、PayMe、Stripe、R2 的 S3 API 金鑰、n8n 或 `ADMIN_EMAILS` 寫進那個檔案，也不要把那些值放到這個 Worker。
+
+稿件本體存在私人 R2 桶 `risograph-prints`，透過 Worker 綁定 `R2_DOCUMENTS` 讀寫。訂單紀錄和物件路徑（`orders/{userId}/...`）留在 Supabase。上傳與下載都由已登入的 Worker 代傳（`PUT /api/uploads`、`GET /api/orders/:id/file/content`），不使用預簽 S3 網址，也不要把桶設成公開。本機 `npm run dev` 沒有這個綁定，檔案上傳要在已部署的 Worker 或 `npm run dev:vinext` 測試。請不要改動 `risograph-studio-media`。
 
 ## 設定
 

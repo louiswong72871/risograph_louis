@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(rootDir, "./src"),
+      "cloudflare:workers": path.resolve(rootDir, "./src/lib/cloudflare-workers-node.ts"),
     },
   },
 });
