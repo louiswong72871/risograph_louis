@@ -19,6 +19,7 @@ export async function api<T>(
     body?: unknown;
     token?: string | null;
     demoRole?: "customer" | null;
+    guestOrderToken?: string | null;
   } = {},
 ): Promise<T> {
   const base = apiBaseUrl();
@@ -31,6 +32,7 @@ export async function api<T>(
   };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.demoRole) headers["x-demo-role"] = options.demoRole;
+  if (options.guestOrderToken) headers["x-guest-order-token"] = options.guestOrderToken;
 
   let response: Response;
   try {
@@ -125,9 +127,14 @@ export function apiUrl(path: string): string | null {
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-export function requestAuthHeaders(options: { token?: string | null; demoRole?: "customer" | null }): Record<string, string> {
+export function requestAuthHeaders(options: {
+  token?: string | null;
+  demoRole?: "customer" | null;
+  guestOrderToken?: string | null;
+}): Record<string, string> {
   const headers: Record<string, string> = {};
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.demoRole) headers["x-demo-role"] = options.demoRole;
+  if (options.guestOrderToken) headers["x-guest-order-token"] = options.guestOrderToken;
   return headers;
 }

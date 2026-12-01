@@ -62,6 +62,17 @@ function repo(foundProfiles: Profile[], foundOrders: Order[]): OrderRepository {
     async listProfiles() {
       return foundProfiles.map((profile) => ({ ...profile }));
     },
+    async getProfile(id) {
+      return foundProfiles.find((item) => item.id === id) ?? null;
+    },
+    async updateProfile(id, patch) {
+      const profile = foundProfiles.find((item) => item.id === id);
+      if (!profile) return null;
+      if (patch.displayName !== undefined) profile.displayName = patch.displayName;
+      if (patch.phone !== undefined) profile.phone = patch.phone;
+      if (patch.address !== undefined) profile.address = patch.address;
+      return { ...profile };
+    },
     async updateRole(id, role) {
       const profile = foundProfiles.find((item) => item.id === id);
       if (!profile) return null;

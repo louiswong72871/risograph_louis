@@ -3,17 +3,19 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
   display_name: string | null;
   role: Role;
+  phone: string | null;
+  address: string | null;
 };
 
 type OrderRow = {
   id: string;
-  user_id: string;
+  user_id: string | null;
   paper_size: PaperSize;
   width_mm: number | null;
   height_mm: number | null;
@@ -28,15 +30,23 @@ type OrderRow = {
   ink_cost_cents: number;
   paper_cost_cents: number;
   other_cost_cents: number;
+  ink_cost_source?: CostSource | null;
+  paper_cost_source?: CostSource | null;
   created_at: string;
   updated_at: string;
+  guest_name: string | null;
+  guest_email: string | null;
+  guest_phone: string | null;
+  guest_access_token_hash: string | null;
+  fulfillment_method: FulfillmentMethod | null;
+  fulfill_address: string | null;
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, created_at, updated_at, rs_profiles(email, display_name, role)";
+  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
 
-const PROFILE_COLUMNS = "id, email, display_name, role";
+const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
 let client: SupabaseClient | null = null;
 
@@ -75,6 +85,7 @@ export class SupabaseOrderRepository {
   }
 
   async insert(order: Order): Promise<Order> {
+    const guest = order.userId == null;
     const { error } = await serviceClient().from("rs_orders").insert({
       id: order.id,
       user_id: order.userId,
@@ -92,6 +103,14 @@ export class SupabaseOrderRepository {
       ink_cost_cents: order.inkCostCents,
       paper_cost_cents: order.paperCostCents,
       other_cost_cents: order.otherCostCents,
+      ink_cost_source: order.inkCostSource ?? "pending",
+      paper_cost_source: order.paperCostSource ?? "pending",
+      guest_name: guest ? order.customerName : null,
+      guest_email: guest ? order.customerEmail : null,
+      guest_phone: guest ? (order.customerPhone ?? null) : null,
+      guest_access_token_hash: guest ? (order.guestAccessTokenHash ?? null) : null,
+      fulfillment_method: order.fulfillmentMethod ?? null,
+      fulfill_address: order.fulfillAddress ?? null,
     });
     if (error) throw new Error(error.message);
     await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
@@ -111,6 +130,8 @@ export class SupabaseOrderRepository {
     if (patch.inkCostCents !== undefined) row.ink_cost_cents = patch.inkCostCents;
     if (patch.paperCostCents !== undefined) row.paper_cost_cents = patch.paperCostCents;
     if (patch.otherCostCents !== undefined) row.other_cost_cents = patch.otherCostCents;
+    if (patch.inkCostSource !== undefined) row.ink_cost_source = patch.inkCostSource;
+    if (patch.paperCostSource !== undefined) row.paper_cost_source = patch.paperCostSource;
     const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
     if (error) throw new Error(error.message);
     return this.get(id);
@@ -159,6 +180,35 @@ export class SupabaseOrderRepository {
     return (data ?? []).map(mapProfile);
   }
 
+  async getProfile(id: string): Promise<Profile | null> {
+    const { data, error } = await serviceClient()
+      .from("rs_profiles")
+      .select(PROFILE_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? mapProfile(data) : null;
+  }
+
+  async updateProfile(
+    id: string,
+    patch: { displayName?: string; phone?: string | null; address?: string | null },
+  ): Promise<Profile | null> {
+    const row: Record<string, string | null> = {};
+    if (patch.displayName !== undefined) row.display_name = patch.displayName;
+    if (patch.phone !== undefined) row.phone = patch.phone;
+    if (patch.address !== undefined) row.address = patch.address;
+    if (Object.keys(row).length === 0) return this.getProfile(id);
+    const { data, error } = await serviceClient()
+      .from("rs_profiles")
+      .update(row)
+      .eq("id", id)
+      .select(PROFILE_COLUMNS)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? mapProfile(data) : null;
+  }
+
   async updateRole(id: string, role: Role): Promise<Profile | null> {
     const { data, error } = await serviceClient()
       .from("rs_profiles")
@@ -179,12 +229,21 @@ export class SupabaseOrderRepository {
   }
 }
 
-function mapProfile(row: { id: unknown; email: unknown; display_name: unknown; role: unknown }): Profile {
+function mapProfile(row: {
+  id: unknown;
+  email: unknown;
+  display_name: unknown;
+  role: unknown;
+  phone?: unknown;
+  address?: unknown;
+}): Profile {
   return {
     id: String(row.id),
     email: typeof row.email === "string" ? row.email : "",
     displayName: typeof row.display_name === "string" ? row.display_name : "顧客",
     role: row.role === "admin" ? "admin" : "customer",
+    phone: typeof row.phone === "string" ? row.phone : null,
+    address: typeof row.address === "string" ? row.address : null,
   };
 }
 
@@ -196,11 +255,16 @@ function mapOrder(row: OrderRow): Order {
   const profile = Array.isArray(row.rs_profiles) ? row.rs_profiles[0] : row.rs_profiles;
   const ink = row.ink_color_count;
   const inkColorCount: InkColorCount = ink === 2 || ink === 3 ? ink : 1;
+  const isGuest = row.user_id == null;
   return {
     id: row.id,
     userId: row.user_id,
-    customerEmail: profile?.email ?? "",
-    customerName: profile?.display_name ?? "顧客",
+    customerEmail: isGuest ? (row.guest_email ?? "") : (profile?.email ?? ""),
+    customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),
+    customerPhone: isGuest ? (row.guest_phone ?? null) : (profile?.phone ?? null),
+    guestAccessTokenHash: row.guest_access_token_hash,
+    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" ? row.fulfillment_method : null,
+    fulfillAddress: typeof row.fulfill_address === "string" ? row.fulfill_address : null,
     paperSize: row.paper_size,
     widthMm: mapMillimeters(row.width_mm),
     heightMm: mapMillimeters(row.height_mm),
@@ -216,6 +280,8 @@ function mapOrder(row: OrderRow): Order {
     inkCostCents: row.ink_cost_cents,
     paperCostCents: row.paper_cost_cents,
     otherCostCents: row.other_cost_cents,
+    inkCostSource: row.ink_cost_source === "usage" || row.ink_cost_source === "manual" ? row.ink_cost_source : "pending",
+    paperCostSource: row.paper_cost_source === "usage" || row.paper_cost_source === "manual" ? row.paper_cost_source : "pending",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

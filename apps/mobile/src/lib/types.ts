@@ -3,6 +3,9 @@ export type PaymentStatus = "unpaid" | "paid" | "demo" | "awaiting_payme";
 export type PaperSize = "A3" | "A4" | "A5" | "A6" | "B4" | "B5" | "custom";
 export type OrderablePaperSize = "A3" | "A4" | "A5" | "A6" | "custom";
 export type CheckoutMethod = "stripe" | "payme";
+export type FulfillmentMethod = "pickup" | "meetup";
+
+export const PICKUP_EXAMPLE_ADDRESS = "例子地址：Nathenroad 9";
 
 export type PublicConfig = {
   studioName: string;
@@ -35,6 +38,8 @@ export type Order = {
   paymentStatus: PaymentStatus;
   revenueCents: number;
   r2ObjectKey: string | null;
+  fulfillmentMethod?: FulfillmentMethod | null;
+  fulfillAddress?: string | null;
 };
 
 export type CheckoutResponse = {
@@ -97,6 +102,19 @@ export function paperSizeLabel(order: Pick<Order, "paperSize" | "widthMm" | "hei
       return "自訂";
     default: {
       const exhaustive: never = order.paperSize;
+      return exhaustive;
+    }
+  }
+}
+
+export function fulfillmentMethodLabel(method: FulfillmentMethod): string {
+  switch (method) {
+    case "pickup":
+      return "到店自取";
+    case "meetup":
+      return "面交";
+    default: {
+      const exhaustive: never = method;
       return exhaustive;
     }
   }

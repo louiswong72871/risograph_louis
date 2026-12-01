@@ -1,10 +1,11 @@
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
-import { deductInkForOrder, type InkDeductionResult } from "@/lib/ink-inventory-store";
+import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/lib/ink-inventory-store";
 import {
   deductPaperForOrder,
   getPaperAllocation,
+  listPaperInventory,
   resolveAndAssignPaper,
   type PaperDeductionResult,
 } from "@/lib/paper-inventory-store";
@@ -15,11 +16,27 @@ import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
+import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
+import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
 import { assertUploadedObject, getObject, putObject } from "@/lib/r2";
 import { getStripe, integrationIdentifier } from "@/lib/stripe-server";
-import type { Actor, CustomerRecord, Order, OrderFileAccess, PrintStatus, Profile } from "@/lib/types";
+import {
+  artworkOwnerId,
+  canAccessOrder,
+  guestTokenMatchesHash,
+  isGuestObjectKey,
+  isGuestOwnerId,
+  newGuestAccessToken,
+  newGuestOwnerId,
+  ownerIdFromObjectKey,
+  parseGuestContact,
+  hashGuestAccessToken,
+  toClientOrder,
+} from "@/lib/guest-order";
+import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
+import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
 import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
@@ -39,7 +56,7 @@ function fail(
   return { ok: false, status, error, ...extra };
 }
 
-export async function createPresign(actor: Actor, body: unknown): Promise<
+export async function createPresign(actor: Actor | null, body: unknown): Promise<
   ServiceOk<{
     demo: boolean;
     objectKey: string;
@@ -57,7 +74,8 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
   });
   if (!upload.ok) return fail(400, upload.error);
 
-  const objectKey = buildObjectKey(actor.id, upload.safeFileName, crypto.randomUUID());
+  const ownerId = actor?.id ?? newGuestOwnerId();
+  const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
   const status = integrationStatus();
   if (status.demoMode) {
     return {
@@ -88,7 +106,10 @@ export async function createPresign(actor: Actor, body: unknown): Promise<
   };
 }
 
-export async function createOrder(actor: Actor, body: unknown): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+export async function createOrder(
+  actor: Actor | null,
+  body: unknown,
+): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,
@@ -107,7 +128,18 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     sizeBytes: record?.sizeBytes,
   });
   if (!upload.ok) return fail(400, upload.error);
-  if (typeof record?.objectKey !== "string" || !objectKeyBelongsToUser(record.objectKey, actor.id)) {
+  if (typeof record?.objectKey !== "string") {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  const objectOwner = ownerIdFromObjectKey(record.objectKey);
+  if (!objectOwner || !objectKeyBelongsToUser(record.objectKey, objectOwner)) {
+    return fail(400, "檔案路徑不屬於這位使用者。");
+  }
+  if (actor) {
+    if (objectOwner !== actor.id || isGuestOwnerId(objectOwner)) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
+  } else if (!isGuestObjectKey(record.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (!record.objectKey.endsWith(upload.safeFileName)) {
@@ -125,13 +157,36 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     if (!stored.ok) return fail(400, stored.error);
   }
 
+  const fulfillment = parseFulfillmentChoice({
+    method: record?.fulfillmentMethod,
+    address: record?.fulfillAddress,
+  });
+  if (!fulfillment.ok) return fail(400, fulfillment.error);
+
+  let guestAccessToken: string | undefined;
+  let guestContact: { name: string; email: string; phone: string } | null = null;
+  if (!actor) {
+    const parsed = parseGuestContact({
+      name: record?.guestName ?? record?.name,
+      email: record?.guestEmail ?? record?.email,
+      phone: record?.guestPhone ?? record?.phone,
+    });
+    if (!parsed.ok) return fail(400, parsed.error);
+    guestContact = parsed.value;
+    guestAccessToken = newGuestAccessToken();
+  }
+
   const quote = quoteOrder(quoteInput.value);
   const now = new Date().toISOString();
   const draft: Order = {
     id: crypto.randomUUID(),
-    userId: actor.id,
-    customerEmail: actor.email,
-    customerName: actor.displayName,
+    userId: actor ? actor.id : null,
+    customerEmail: actor ? actor.email : guestContact?.email ?? "",
+    customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",
+    customerPhone: actor ? (actor.phone ?? null) : (guestContact?.phone ?? null),
+    guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
+    fulfillmentMethod: fulfillment.method,
+    fulfillAddress: fulfillment.address,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,
@@ -144,14 +199,34 @@ export async function createOrder(actor: Actor, body: unknown): Promise<ServiceO
     paymentStatus: "unpaid",
     stripeSessionId: null,
     revenueCents: quote.revenueCents,
-    inkCostCents: quote.suggestedInkCostCents,
-    paperCostCents: quote.suggestedPaperCostCents,
-    otherCostCents: quote.suggestedOtherCostCents,
+    inkCostCents: 0,
+    paperCostCents: 0,
+    otherCostCents: 0,
+    inkCostSource: "pending",
+    paperCostSource: "pending",
     createdAt: now,
     updatedAt: now,
   };
-  const order = await getOrderRepository().insert(draft);
-  return { ok: true, data: { order } };
+  const repo = getOrderRepository();
+  const inserted = await repo.insert(draft);
+  // rs_enforce_order_insert may still write legacy 45%/40% placeholders.
+  // Do not keep those as recorded costs; overwrite as 未按用量計算 until deduction.
+  const order = needsPendingCostReset(inserted)
+    ? ((await repo.update(inserted.id, {
+        inkCostCents: 0,
+        paperCostCents: 0,
+        otherCostCents: 0,
+        inkCostSource: "pending",
+        paperCostSource: "pending",
+      })) ?? { ...inserted, inkCostCents: 0, paperCostCents: 0, otherCostCents: 0, inkCostSource: "pending", paperCostSource: "pending" })
+    : inserted;
+  return {
+    ok: true,
+    data: {
+      order: toClientOrder(order),
+      guestAccessToken,
+    },
+  };
 }
 
 type CheckoutStartData = {
@@ -177,13 +252,16 @@ function checkoutStartData(
 }
 
 export async function startCheckout(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   method: CheckoutMethod = "stripe",
+  guestToken?: string | null,
 ): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const repo = getOrderRepository();
   const order = await repo.get(orderId);
-  if (!order || order.userId !== actor.id) return fail(404, "找不到這張訂單。");
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
   }
@@ -192,7 +270,7 @@ export async function startCheckout(
     case "payme":
       return startPaymeCheckout(repo, order);
     case "stripe":
-      return startStripeCheckout(repo, order);
+      return startStripeCheckout(repo, order, guestToken);
     default: {
       const exhaustive: never = method;
       return exhaustive;
@@ -234,6 +312,7 @@ async function startPaymeCheckout(
 async function startStripeCheckout(
   repo: OrderRepository,
   order: Order,
+  guestToken?: string | null,
 ): Promise<ServiceOk<CheckoutStartData> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) {
@@ -267,8 +346,9 @@ async function startStripeCheckout(
     mode: "payment",
     client_reference_id: order.id,
     metadata: { order_id: order.id },
-    success_url: `${status.appUrl}/orders/${order.id}?checkout=success`,
-    cancel_url: `${status.appUrl}/orders/${order.id}?checkout=cancel`,
+    ...(order.customerEmail ? { customer_email: order.customerEmail } : {}),
+    success_url: orderReturnUrl(status.appUrl, order.id, "success", guestToken),
+    cancel_url: orderReturnUrl(status.appUrl, order.id, "cancel", guestToken),
     integration_identifier: integrationIdentifier(),
     line_items: [
       {
@@ -313,30 +393,41 @@ export async function updateOrder(
   const current = await repo.get(orderId);
   if (!current) return fail(404, "找不到這張訂單。");
 
-  const patch: {
-    status?: PrintStatus;
-    revenueCents?: number;
-    inkCostCents?: number;
-    paperCostCents?: number;
-    otherCostCents?: number;
-  } = {};
+  const patch: OrderPatch = {};
+  let inkManual = (current.inkCostSource ?? "pending") === "manual";
+  let paperManual = (current.paperCostSource ?? "pending") === "manual";
 
   if ("status" in record) {
     const status = parsePrintStatus(record.status);
     if (!status) return fail(400, "印製狀態必須是 pending、printing 或 completed。");
     patch.status = status;
   }
-  const costs = [
-    ["revenueCents", "營收"],
-    ["inkCostCents", "墨水成本"],
-    ["paperCostCents", "紙張成本"],
-    ["otherCostCents", "其他成本"],
-  ] as const;
-  for (const [key, label] of costs) {
-    if (key in record) {
-      const parsed = parseCostCents(record[key], label);
-      if (!parsed.ok) return fail(400, parsed.error);
-      patch[key] = parsed.value;
+  if ("revenueCents" in record) {
+    const parsed = parseCostCents(record.revenueCents, "營收");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.revenueCents = parsed.value;
+  }
+  if ("otherCostCents" in record) {
+    const parsed = parseCostCents(record.otherCostCents, "其他成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.otherCostCents = parsed.value;
+  }
+  if ("inkCostCents" in record) {
+    const parsed = parseCostCents(record.inkCostCents, "墨水成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.inkCostCents = parsed.value;
+    if (parsed.value !== current.inkCostCents || inkManual) {
+      patch.inkCostSource = "manual";
+      inkManual = true;
+    }
+  }
+  if ("paperCostCents" in record) {
+    const parsed = parseCostCents(record.paperCostCents, "紙張成本");
+    if (!parsed.ok) return fail(400, parsed.error);
+    patch.paperCostCents = parsed.value;
+    if (parsed.value !== current.paperCostCents || paperManual) {
+      patch.paperCostSource = "manual";
+      paperManual = true;
     }
   }
   const hasPaperInput = "paperStockId" in record || "wasteSheets" in record || "sourceNote" in record;
@@ -368,11 +459,17 @@ export async function updateOrder(
     inkDeduction = await deductInkForOrder(updated);
     paperDeduction = await deductPaperForOrder(updated);
   }
+  const withCosts = await applyUsageCostsAfterDeduction(repo, updated, {
+    inkDeduction,
+    paperDeduction,
+    inkManual,
+    paperManual,
+  });
   if (patch.status && patch.status !== current.status) {
-    await notifyOrderEvent(eventPayload("order.status_changed", updated, `status:${updated.id}:${updated.status}:${updated.updatedAt}`));
+    await notifyOrderEvent(eventPayload("order.status_changed", withCosts, `status:${withCosts.id}:${withCosts.status}:${withCosts.updatedAt}`));
   }
-  const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(updated.id));
-  return { ok: true, data: { order: updated, inkDeduction, paperDeduction, paperAllocation } };
+  const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(withCosts.id));
+  return { ok: true, data: { order: withCosts, inkDeduction, paperDeduction, paperAllocation } };
 }
 
 export async function reviewPaymePayment(
@@ -422,11 +519,33 @@ function fileMode(options: OrderFileOptions): { demoMode: boolean; r2: boolean }
   };
 }
 
-function canAccessOrderFile(actor: Actor, order: Order | null): ServiceError | { order: Order } {
+async function hasOrderAccess(actor: Actor | null, order: Order, guestToken?: string | null): Promise<boolean> {
+  const guestOk = await guestTokenMatchesHash(guestToken, order.guestAccessTokenHash ?? null);
+  return canAccessOrder(order, {
+    actorRole: actor?.role ?? null,
+    actorId: actor?.id ?? null,
+    guestOk,
+  });
+}
+
+async function canAccessOrderFile(
+  actor: Actor | null,
+  order: Order | null,
+  guestToken?: string | null,
+): Promise<ServiceError | { order: Order }> {
   if (!order) return fail(404, "找不到這張訂單。");
-  if (actor.role !== "admin" && order.userId !== actor.id) return fail(403, "不能查看別人的稿件。");
+  if (!(await hasOrderAccess(actor, order, guestToken))) return fail(403, "不能查看別人的稿件。");
   return { order };
 }
+
+function orderReturnUrl(appUrl: string, orderId: string, checkout: string, guestToken?: string | null): string {
+  const url = new URL(`/orders/${orderId}`, appUrl.endsWith("/") ? appUrl : `${appUrl}/`);
+  url.searchParams.set("checkout", checkout);
+  if (guestToken) url.searchParams.set("access", guestToken);
+  return url.toString();
+}
+
+export { hasOrderAccess, toClientOrder };
 
 function artworkName(order: Order): string | null {
   const name = order.fileName?.trim();
@@ -434,18 +553,19 @@ function artworkName(order: Order): string | null {
 }
 
 function usableObjectKey(order: Order): string | null {
-  if (!order.r2ObjectKey || !objectKeyBelongsToUser(order.r2ObjectKey, order.userId)) return null;
+  const ownerId = artworkOwnerId(order);
+  if (!order.r2ObjectKey || !ownerId || !objectKeyBelongsToUser(order.r2ObjectKey, ownerId)) return null;
   return order.r2ObjectKey;
 }
 
 export async function storeR2UploadFor(
-  actor: Actor,
+  actor: Actor | null,
   input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) return fail(403, "示範模式請走示範上傳路徑。");
   if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法儲存稿件。");
-  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
@@ -461,19 +581,28 @@ export async function storeR2UploadFor(
   return { ok: true, data: { stored: true } };
 }
 
+function uploadKeyAllowed(actor: Actor | null, objectKey: string): boolean {
+  const ownerId = ownerIdFromObjectKey(objectKey);
+  if (!ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return false;
+  if (actor) return ownerId === actor.id && !isGuestOwnerId(ownerId);
+  return isGuestObjectKey(objectKey);
+}
+
 export async function storeDemoUploadFor(
-  actor: Actor,
+  actor: Actor | null,
   input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (!status.demoMode) return fail(403, "示範上傳只在示範模式可用。");
-  if (typeof input.objectKey !== "string" || !objectKeyBelongsToUser(input.objectKey, actor.id)) {
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
+  const ownerId = ownerIdFromObjectKey(input.objectKey);
+  if (!ownerId) return fail(400, "檔案路徑不屬於這位使用者。");
   const saved = await saveDemoUpload({
     objectKey: input.objectKey,
-    userId: actor.id,
+    userId: ownerId,
     contentType: input.contentType,
     bytes: input.bytes,
   });
@@ -482,12 +611,13 @@ export async function storeDemoUploadFor(
 }
 
 export async function downloadFor(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
+  guestToken?: string | null,
 ): Promise<ServiceOk<OrderFileAccess> | ServiceError> {
-  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
   const fileName = artworkName(order);
@@ -546,12 +676,13 @@ export async function downloadFor(
 }
 
 export async function fileContentFor(
-  actor: Actor,
+  actor: Actor | null,
   orderId: string,
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
+  guestToken?: string | null,
 ): Promise<ServiceOk<{ bytes: Uint8Array; contentType: string; fileName: string }> | ServiceError> {
-  const access = canAccessOrderFile(actor, await repo.get(orderId));
+  const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
   const objectKey = usableObjectKey(order);
@@ -638,9 +769,31 @@ export function customerRecord(profile: Profile, orders: Order[]): CustomerRecor
     email: profile.email,
     displayName: profile.displayName,
     role: profile.role,
+    phone: profile.phone ?? null,
+    address: profile.address ?? null,
     orderCount: own.length,
     realizedRevenueCents: summarizeOrders(realized).revenueCents,
   };
+}
+
+export async function updateOwnProfile(
+  actor: Actor,
+  body: unknown,
+): Promise<ServiceOk<{ profile: Profile }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供要更新的欄位。");
+  if ("role" in record || "id" in record || "email" in record) {
+    return fail(400, "不能從這裡改角色或帳號資料。");
+  }
+  const parsed = parseProfileContact({
+    displayName: "displayName" in record ? record.displayName : actor.displayName,
+    phone: "phone" in record ? record.phone : actor.phone,
+    address: "address" in record ? record.address : actor.address,
+  });
+  if (!parsed.ok) return fail(400, parsed.error);
+  const updated = await getOrderRepository().updateProfile(actor.id, parsed.value);
+  if (!updated) return fail(404, "找不到這位會員。");
+  return { ok: true, data: { profile: updated } };
 }
 
 export async function listCustomers(repo: OrderRepository = getOrderRepository()): Promise<CustomerRecord[]> {
@@ -681,6 +834,59 @@ function eventPayload(type: OrderEventPayload["type"], order: Order, eventId: st
       otherCostCents: order.otherCostCents,
     },
   };
+}
+
+
+function needsPendingCostReset(order: Order): boolean {
+  return (
+    order.inkCostCents !== 0 ||
+    order.paperCostCents !== 0 ||
+    order.otherCostCents !== 0 ||
+    (order.inkCostSource ?? "pending") !== "pending" ||
+    (order.paperCostSource ?? "pending") !== "pending"
+  );
+}
+
+async function applyUsageCostsAfterDeduction(
+  repo: OrderRepository,
+  order: Order,
+  input: {
+    inkDeduction: InkDeductionResult | null;
+    paperDeduction: PaperDeductionResult | null;
+    inkManual: boolean;
+    paperManual: boolean;
+  },
+): Promise<Order> {
+  const patch: OrderPatch = {};
+  if (!input.inkManual && input.inkDeduction?.deducted) {
+    const stock = await listInkInventory();
+    const unitPriceCentsByColor = Object.fromEntries(stock.map((item) => [item.colorId, item.unitPriceCents]));
+    const result = inkUsageCost({
+      colorIds: order.inkColorIds,
+      copyQuantity: order.copyQuantity,
+      unitPriceCentsByColor,
+    });
+    if (result.ok) {
+      patch.inkCostCents = result.totalCents;
+      patch.inkCostSource = "usage";
+    }
+  }
+  const paperDeduction = input.paperDeduction;
+  if (!input.paperManual && paperDeduction?.deducted) {
+    const stocks = await listPaperInventory();
+    const stock = stocks.find((item) => item.id === paperDeduction.paperStockId);
+    const result = paperUsageCost({
+      copyQuantity: order.copyQuantity,
+      wasteSheets: paperDeduction.wasteSheets,
+      unitPriceCents: stock ? stock.unitPriceCents : undefined,
+    });
+    if (result.ok) {
+      patch.paperCostCents = result.totalCents;
+      patch.paperCostSource = "usage";
+    }
+  }
+  if (Object.keys(patch).length === 0) return order;
+  return (await repo.update(order.id, patch)) ?? { ...order, ...patch };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

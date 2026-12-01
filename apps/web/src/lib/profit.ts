@@ -1,5 +1,4 @@
-import { quoteOrder } from "@/lib/pricing";
-import type { FinanceTotals, Order, PaymentStatus } from "@/lib/types";
+import type { FinanceTotals, PaymentStatus } from "@/lib/types";
 
 export type CostInput = {
   revenueCents: number;
@@ -30,42 +29,6 @@ export function summarizeOrders(orders: CostInput[]): FinanceTotals {
 }
 
 export const UNSETTLED_PAYMENT_STATUSES = ["unpaid", "awaiting_payme"] as const;
-
-export type CostLines = {
-  inkCostCents: number;
-  paperCostCents: number;
-  otherCostCents: number;
-};
-
-export type CostComparison = {
-  suggested: CostLines;
-  delta: CostLines;
-};
-
-export function compareOrderCost(
-  order: Pick<Order, "paperSize" | "widthMm" | "heightMm" | "inkColorCount" | "copyQuantity"> & CostLines,
-): CostComparison {
-  const quote = quoteOrder({
-    paperSize: order.paperSize,
-    widthMm: order.widthMm,
-    heightMm: order.heightMm,
-    inkColorCount: order.inkColorCount,
-    copyQuantity: order.copyQuantity,
-  });
-  const suggested: CostLines = {
-    inkCostCents: quote.suggestedInkCostCents,
-    paperCostCents: quote.suggestedPaperCostCents,
-    otherCostCents: quote.suggestedOtherCostCents,
-  };
-  return {
-    suggested,
-    delta: {
-      inkCostCents: order.inkCostCents - suggested.inkCostCents,
-      paperCostCents: order.paperCostCents - suggested.paperCostCents,
-      otherCostCents: order.otherCostCents - suggested.otherCostCents,
-    },
-  };
-}
 
 export function isRealizedPayment(status: PaymentStatus): boolean {
   switch (status) {

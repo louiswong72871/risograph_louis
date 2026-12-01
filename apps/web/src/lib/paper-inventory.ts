@@ -1,3 +1,4 @@
+import { examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { PAPER_SIZES, type PaperSize } from "@/lib/types";
 import { shouldStockOut as inkShouldStockOut } from "@/lib/ink-inventory";
 
@@ -20,6 +21,8 @@ export type PaperStockRecord = {
   remainingSheets: number;
   lowStockThresholdSheets: number;
   active: boolean;
+  /** Example unit price per sheet in HKD cents; null means auto-cost is not possible. */
+  unitPriceCents: number | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -331,6 +334,7 @@ export function demoSeedPaperStock(now: string): PaperStockRecord[] {
   return seed.map((item) => ({
     ...item,
     active: true,
+    unitPriceCents: examplePaperUnitPriceCents(item),
     createdAt: now,
     updatedAt: now,
   }));

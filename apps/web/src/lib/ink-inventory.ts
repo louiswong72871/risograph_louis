@@ -1,3 +1,4 @@
+import { exampleInkUnitPriceCents } from "@/lib/example-unit-prices";
 import { INK_COLOR_IDS, type InkColorId } from "@/lib/ink-colors";
 import type { PrintStatus } from "@/lib/types";
 
@@ -17,6 +18,8 @@ export type InkStockRecord = {
   hasDrum: boolean;
   remainingMl: number;
   lowStockThresholdMl: number;
+  /** Example unit price per ml in HKD cents; null means auto-cost is not possible. */
+  unitPriceCents: number | null;
   updatedAt: string;
 };
 
@@ -122,6 +125,7 @@ export function emptyInkStock(now: string): Record<InkColorId, InkStockRecord> {
       hasDrum: false,
       remainingMl: 0,
       lowStockThresholdMl: DEFAULT_LOW_STOCK_THRESHOLD_ML,
+      unitPriceCents: exampleInkUnitPriceCents(colorId),
       updatedAt: now,
     };
   }

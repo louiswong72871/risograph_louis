@@ -1,15 +1,14 @@
 import type { NextRequest } from "next/server";
 
-import { requireActor } from "@/lib/auth";
+import { getActor } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { createPresign } from "@/lib/orders-service";
 
 export async function POST(request: NextRequest) {
-  const auth = await requireActor(request);
-  if ("response" in auth) return auth.response;
+  const actor = await getActor(request);
   const body: unknown = await request.json().catch(() => null);
   try {
-    const result = await createPresign(auth.actor, body);
+    const result = await createPresign(actor, body);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(result.data, 200, request);
   } catch (error) {

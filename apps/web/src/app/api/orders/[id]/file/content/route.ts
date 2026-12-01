@@ -1,16 +1,16 @@
 import type { NextRequest } from "next/server";
 
-import { requireActor } from "@/lib/auth";
+import { getActor, guestTokenFromRequest } from "@/lib/auth";
 import { fileResponse, json } from "@/lib/http";
 import { fileContentFor } from "@/lib/orders-service";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = await requireActor(request);
-  if ("response" in auth) return auth.response;
+  const actor = await getActor(request);
   const { id } = await context.params;
+  const guestToken = guestTokenFromRequest(request, id);
   const download = request.nextUrl.searchParams.get("download") === "1";
   try {
-    const result = await fileContentFor(auth.actor, id);
+    const result = await fileContentFor(actor, id, undefined, {}, guestToken);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return fileResponse(result.data.bytes, {
       contentType: result.data.contentType,

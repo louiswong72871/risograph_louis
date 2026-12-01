@@ -3,6 +3,12 @@ import { integrationStatus } from "@/lib/env";
 import { SupabaseOrderRepository } from "@/lib/supabase-orders";
 import type { Order, OrderPatch, Profile, Role } from "@/lib/types";
 
+export type ProfileContactPatch = {
+  displayName?: string;
+  phone?: string | null;
+  address?: string | null;
+};
+
 export type OrderRepository = {
   listForUser(userId: string): Promise<Order[]>;
   listAll(): Promise<Order[]>;
@@ -13,6 +19,8 @@ export type OrderRepository = {
   recordStripeEvent(eventId: string, orderId: string): Promise<void>;
   markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null>;
   listProfiles(): Promise<Profile[]>;
+  getProfile(id: string): Promise<Profile | null>;
+  updateProfile(id: string, patch: ProfileContactPatch): Promise<Profile | null>;
   updateRole(id: string, role: Role): Promise<Profile | null>;
 };
 

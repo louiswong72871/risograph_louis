@@ -42,12 +42,18 @@ const INK_FRAMES = [
   { src: "/studio/drum-separation.webp", alt: "色鼓與分色" },
 ] as const;
 
-const WIDE_PRINT = { src: "/studio/print-surf.webp", alt: "粉紅太陽下的衝浪" } as const;
+const WIDE_PRINTS = [
+  { src: "/studio/print-surf.webp", alt: "粉紅太陽下的衝浪" },
+  { src: "/studio/print-palm-moon.webp", alt: "月亮與棕櫚" },
+  { src: "/studio/print-palm-night.webp", alt: "夜晚的棕櫚與月亮" },
+  { src: "/studio/print-beach.webp", alt: "陽光下的沙灘" },
+] as const;
 
 const FINISHED_PRINTS = [
   { src: "/studio/print-cat.webp", alt: "窗台上的貓" },
   { src: "/studio/print-flowers.webp", alt: "綠橙紫花卉" },
   { src: "/studio/print-tram.webp", alt: "雨中的香港電車" },
+  { src: "/studio/print-party.webp", alt: "派對人潮" },
 ] as const;
 
 export default async function HomePage() {
@@ -153,8 +159,14 @@ export default async function HomePage() {
           <h2 className="text-4xl font-black leading-none md:text-6xl">印刷成品</h2>
           <p className="max-w-sm text-sm leading-relaxed">印好的紙，和一本攤開的小誌。</p>
         </div>
-        <PngFrame bare alt={WIDE_PRINT.alt} src={WIDE_PRINT.src} className="aspect-[2/1] w-full md:aspect-[21/8]" />
-        <ul className="grid w-full grid-cols-2 gap-2 md:grid-cols-3">
+        <ul className="grid w-full gap-2">
+          {WIDE_PRINTS.map((frame) => (
+            <li key={frame.src}>
+              <PngFrame bare alt={frame.alt} src={frame.src} className="aspect-[2/1] w-full md:aspect-[21/8]" />
+            </li>
+          ))}
+        </ul>
+        <ul className="grid w-full grid-cols-2 gap-2 md:grid-cols-4">
           {FINISHED_PRINTS.map((frame) => (
             <li key={frame.src}>
               <PngFrame bare alt={frame.alt} src={frame.src} className="aspect-square w-full" />

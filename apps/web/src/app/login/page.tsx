@@ -79,6 +79,13 @@ function LoginForm() {
               <Link href="/member">{user.displayName}</Link>
             </Button>
           ) : null}
+          <p className="text-sm leading-6">
+            還沒有帳號可以用 Google 建立會員。建立後請到會員頁填寫稱呼、電話和地址。也可以先到
+            <Link href="/orders/new" className="mx-1 underline">
+              下單
+            </Link>
+            ，不註冊也能下單。
+          </p>
           {config?.demoMode ? (
             <>
               <Button disabled={pending} onClick={() => void chooseDemo("customer")}>
@@ -89,7 +96,7 @@ function LoginForm() {
               </Button>
             </>
           ) : (
-            <Button onClick={() => void signInWithGoogle()}>Google 登入</Button>
+            <Button onClick={() => void signInWithGoogle()}>使用 Google 建立或登入</Button>
           )}
           {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
         </CardContent>

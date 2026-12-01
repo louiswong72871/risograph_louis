@@ -1,14 +1,22 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
-import { useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { api, requestAuthHeaders, resolveCheckoutBrowserUrl, resolveUploadUrl } from "@/lib/api";
+import { rememberGuestOrderToken } from "@/lib/guest-access";
 import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatHkd, type CheckoutMethod, type CheckoutResponse, type OrderablePaperSize } from "@/lib/types";
+import {
+  formatHkd,
+  PICKUP_EXAMPLE_ADDRESS,
+  type CheckoutMethod,
+  type CheckoutResponse,
+  type FulfillmentMethod,
+  type OrderablePaperSize,
+} from "@/lib/types";
 
 const MAX_INK_COLORS = 3;
 
@@ -38,13 +46,33 @@ export default function NewOrderScreen() {
   const [copyQuantity, setCopyQuantity] = useState("50");
   const [file, setFile] = useState<{ name: string; mime: string; size: number; uri: string } | null>(null);
   const [price, setPrice] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
+  const [fulfillAddress, setFulfillAddress] = useState("");
+  const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const signedIn = Boolean(session.accessToken || session.demoRole);
   const paymeReady = Boolean(session.config?.integrations.payme);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || fulfillAddressEdited) return;
+    let cancelled = false;
+    api<{ user?: { address?: string | null } }>("/api/me", { ...authHeaders(session) })
+      .then((body) => {
+        const stored = body.user?.address?.trim();
+        if (!cancelled && stored) setFulfillAddress(stored);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, session, fulfillAddressEdited]);
+
+  useEffect(() => {
     const handle = setTimeout(() => {
       void api<{ quote?: { revenueCents: number }; error?: string }>("/api/pricing/quote", {
         method: "POST",
@@ -56,11 +84,17 @@ export default function NewOrderScreen() {
         },
         ...authHeaders(session),
       })
-        .then((body) => setPrice(body.quote ? formatHkd(body.quote.revenueCents) : null))
-        .catch((caught: unknown) => setPrice(caught instanceof Error ? caught.message : "無法計價"));
+        .then((body) => {
+          setPrice(body.quote ? formatHkd(body.quote.revenueCents) : null);
+          setQuoteError(null);
+        })
+        .catch((caught: unknown) => {
+          setPrice(null);
+          setQuoteError(caught instanceof Error ? caught.message : "無法計價");
+        });
     }, 200);
     return () => clearTimeout(handle);
-  }, [signedIn, session, paperSize, customWidth, customHeight, inkColorCount, copyQuantity]);
+  }, [session, paperSize, customWidth, customHeight, inkColorCount, copyQuantity]);
 
   function toggleColor(id: string) {
     if (selectedColors.includes(id)) {
@@ -92,10 +126,6 @@ export default function NewOrderScreen() {
   }
 
   async function submit() {
-    if (!signedIn) {
-      router.push("/login");
-      return;
-    }
     if (method === "payme" && !paymeReady) {
       setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
       return;
@@ -105,7 +135,19 @@ export default function NewOrderScreen() {
       return;
     }
     if (!file) {
-      setError("請選擇 PDF、PNG 或 JPG。");
+      setError("請選擇稿件。");
+      return;
+    }
+    if (!fulfillmentMethod) {
+      setError("請選擇交收方式。");
+      return;
+    }
+    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
+      setError("請填寫面交地址。");
+      return;
+    }
+    if (!signedIn && (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim())) {
+      setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
       return;
     }
     setSubmitting(true);
@@ -134,7 +176,7 @@ export default function NewOrderScreen() {
         });
         if (!uploaded.ok) throw new Error("檔案上傳失敗。");
       }
-      const created = await api<{ order: { id: string } }>("/api/orders", {
+      const created = await api<{ order: { id: string }; guestAccessToken?: string }>("/api/orders", {
         method: "POST",
         body: {
           paperSize,
@@ -146,13 +188,20 @@ export default function NewOrderScreen() {
           contentType: file.mime,
           sizeBytes: file.size,
           objectKey: presign.objectKey,
+          fulfillmentMethod,
+          fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+          ...(signedIn
+            ? {}
+            : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
         },
         ...authHeaders(session),
       });
+      if (created.guestAccessToken) rememberGuestOrderToken(created.order.id, created.guestAccessToken);
       const checkout = await api<CheckoutResponse>("/api/checkout", {
         method: "POST",
         body: { orderId: created.order.id, method },
         ...authHeaders(session),
+        guestOrderToken: created.guestAccessToken ?? null,
       });
       const browserUrl = resolveCheckoutBrowserUrl(checkout);
       if (browserUrl) {
@@ -169,8 +218,30 @@ export default function NewOrderScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>建立印單</Text>
-      <Text>售價由後端計算。Stripe 或 PayMe 付款會在系統瀏覽器打開，與網頁相同。</Text>
-      {!signedIn ? <Text style={styles.error}>請先登入再送出。示範模式可先以顧客身分繼續。</Text> : null}
+      {!signedIn ? (
+        <View style={{ gap: 8 }}>
+          <Text>
+            還沒有帳號的話，建議先建立會員，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
+          </Text>
+          <Link href="/login" asChild>
+            <Pressable>
+              <Text style={styles.link}>建立會員或登入</Text>
+            </Pressable>
+          </Link>
+          <Text style={styles.label}>稱呼</Text>
+          <TextInput style={styles.input} value={guestName} onChangeText={setGuestName} />
+          <Text style={styles.label}>電郵</Text>
+          <TextInput
+            style={styles.input}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={guestEmail}
+            onChangeText={setGuestEmail}
+          />
+          <Text style={styles.label}>電話</Text>
+          <TextInput style={styles.input} keyboardType="phone-pad" value={guestPhone} onChangeText={setGuestPhone} />
+        </View>
+      ) : null}
       <Text style={styles.label}>紙張</Text>
       <View style={styles.row}>
         {PAPERS.map((item) => {
@@ -211,7 +282,7 @@ export default function NewOrderScreen() {
           </View>
         </View>
       ) : null}
-      <Text style={styles.label}>墨色（最多三色）</Text>
+      <Text style={styles.label}>墨色</Text>
       <View style={styles.row}>
         {INK_COLORS.map((color) => {
           const selected = selectedColors.includes(color.id);
@@ -227,11 +298,40 @@ export default function NewOrderScreen() {
         })}
       </View>
       {colorMessage ? <Text style={styles.error}>{colorMessage}</Text> : null}
-      <Text style={styles.label}>印量（10–500）</Text>
+      <Text style={styles.label}>印量</Text>
       <TextInput style={styles.input} keyboardType="number-pad" value={copyQuantity} onChangeText={setCopyQuantity} />
       <Pressable style={styles.secondary} onPress={() => void pickFile()}>
         <Text style={styles.secondaryText}>{file ? file.name : "選擇稿件"}</Text>
       </Pressable>
+      <Text style={styles.label}>交收</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "pickup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("pickup")}
+        >
+          <Text style={fulfillmentMethod === "pickup" ? styles.chipOnText : undefined}>到店自取</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "meetup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("meetup")}
+        >
+          <Text style={fulfillmentMethod === "meetup" ? styles.chipOnText : undefined}>面交</Text>
+        </Pressable>
+      </View>
+      {fulfillmentMethod === "pickup" ? <Text>{PICKUP_EXAMPLE_ADDRESS}</Text> : null}
+      {fulfillmentMethod === "meetup" ? (
+        <View>
+          <Text style={styles.label}>面交地址</Text>
+          <TextInput
+            style={styles.input}
+            value={fulfillAddress}
+            onChangeText={(value) => {
+              setFulfillAddressEdited(true);
+              setFulfillAddress(value);
+            }}
+          />
+        </View>
+      ) : null}
       <Text style={styles.label}>付款方式</Text>
       <View style={styles.row}>
         <Pressable
@@ -250,9 +350,8 @@ export default function NewOrderScreen() {
           </Text>
         </Pressable>
       </View>
-      <Text style={styles.price}>
-        {!signedIn ? "請先登入才會計價。" : price ? `應付 ${price}` : "正在詢價…"}
-      </Text>
+      <Text style={styles.price}>{price ? `應付 ${price}` : quoteError ? "" : "正在詢價…"}</Text>
+      {quoteError ? <Text style={styles.error}>{quoteError}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable
         style={styles.primary}
@@ -321,5 +420,6 @@ const styles = StyleSheet.create({
   primaryText: { color: "#fffaf2", fontWeight: "800", textAlign: "center" },
   secondary: { borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fffaf2", padding: 14 },
   secondaryText: { fontWeight: "800", textAlign: "center" },
+  link: { fontWeight: "800", color: "#2346d6" },
   error: { color: "#9f1239", fontWeight: "700" },
 });

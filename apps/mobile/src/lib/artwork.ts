@@ -25,6 +25,7 @@ export async function downloadArtworkFile(input: {
   contentType: string | null;
   token?: string | null;
   demoRole?: "customer" | null;
+  guestOrderToken?: string | null;
 }): Promise<File> {
   const url = apiUrl(input.contentPath);
   if (!url) {
@@ -32,7 +33,7 @@ export async function downloadArtworkFile(input: {
   }
   const destination = new File(Paths.cache, localArtworkName(input.orderId, input.fileName, input.contentType));
   return File.downloadFileAsync(url, destination, {
-    headers: requestAuthHeaders({ token: input.token, demoRole: input.demoRole }),
+    headers: requestAuthHeaders({ token: input.token, demoRole: input.demoRole, guestOrderToken: input.guestOrderToken }),
     idempotent: true,
   });
 }

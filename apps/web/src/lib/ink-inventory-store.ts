@@ -17,6 +17,7 @@ import {
 export type { InkDeductionResult };
 import { getOrderRepository } from "@/lib/orders-repo";
 import type { Order } from "@/lib/types";
+import { parseUnitPriceCents } from "@/lib/usage-cost";
 
 export type InkInventoryRepository = {
   listInkStock(): Promise<InkStockRecord[]>;
@@ -24,6 +25,7 @@ export type InkInventoryRepository = {
     colorId: InkColorId;
     quantityMl: number;
     hasDrum?: boolean;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<InkStockRecord>;
@@ -31,6 +33,7 @@ export type InkInventoryRepository = {
     colorId: InkColorId;
     hasDrum?: boolean;
     lowStockThresholdMl?: number;
+    unitPriceCents?: number | null;
   }): Promise<InkStockRecord>;
   deductInkForOrder(order: Order): Promise<InkDeductionResult>;
 };
@@ -50,6 +53,7 @@ export function toInkStockViews(records: InkStockRecord[]): InkStockView[] {
       hasDrum: false,
       remainingMl: 0,
       lowStockThresholdMl: 200,
+      unitPriceCents: null,
       updatedAt: new Date(0).toISOString(),
     };
     return { ...record, flag: inkStockFlag(record), name: color.name };
@@ -76,10 +80,13 @@ export async function receiveInkInbound(
   if (hasDrum === "invalid") return fail(400, "是否已有色鼓必須是是或否。");
   const note = parseOptionalNote(record.note);
   if (!note.ok) return fail(400, note.error);
+  const unitPrice = parseOptionalUnitPrice(record);
+  if (!unitPrice.ok) return fail(400, unitPrice.error);
   await repo.receiveInkInbound({
     colorId: record.colorId,
     quantityMl: quantity.value,
     hasDrum: hasDrum === undefined ? undefined : hasDrum,
+    unitPriceCents: unitPrice.value,
     note: note.value,
     createdBy,
   });
@@ -93,7 +100,7 @@ export async function updateInkSettings(
   const record = asRecord(body);
   if (!record) return fail(400, "請提供要更新的欄位。");
   if (!isInkColorId(record.colorId)) return fail(400, "墨色不在提供的八色之內。");
-  const patch: { colorId: InkColorId; hasDrum?: boolean; lowStockThresholdMl?: number } = {
+  const patch: { colorId: InkColorId; hasDrum?: boolean; lowStockThresholdMl?: number; unitPriceCents?: number | null } = {
     colorId: record.colorId,
   };
   if ("hasDrum" in record) {
@@ -106,7 +113,10 @@ export async function updateInkSettings(
     if (!threshold.ok) return fail(400, threshold.error);
     patch.lowStockThresholdMl = threshold.value;
   }
-  if (patch.hasDrum === undefined && patch.lowStockThresholdMl === undefined) {
+  const unitPrice = parseOptionalUnitPrice(record);
+  if (!unitPrice.ok) return fail(400, unitPrice.error);
+  if ("unitPriceCents" in record) patch.unitPriceCents = unitPrice.value ?? null;
+  if (patch.hasDrum === undefined && patch.lowStockThresholdMl === undefined && patch.unitPriceCents === undefined) {
     return fail(400, "沒有可更新的欄位。");
   }
   await repo.updateInkSettings(patch);
@@ -165,7 +175,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
   async listInkStock(): Promise<InkStockRecord[]> {
     const { data, error } = await this.clientFactory()
       .from("rs_ink_stock")
-      .select("color_id, has_drum, remaining_ml, low_stock_threshold_ml, updated_at");
+      .select("color_id, has_drum, remaining_ml, low_stock_threshold_ml, unit_price_cents, updated_at");
     if (error) throw new Error(error.message);
     return (data ?? []).flatMap((row) => {
       const mapped = mapStock(row);
@@ -177,6 +187,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
     colorId: InkColorId;
     quantityMl: number;
     hasDrum?: boolean;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<InkStockRecord> {
@@ -187,6 +198,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
       ...current,
       remainingMl: current.remainingMl + input.quantityMl,
       hasDrum: input.hasDrum ?? current.hasDrum,
+      unitPriceCents: input.unitPriceCents !== undefined ? input.unitPriceCents : current.unitPriceCents,
       updatedAt: new Date().toISOString(),
     };
     await this.writeStock(next);
@@ -206,6 +218,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
     colorId: InkColorId;
     hasDrum?: boolean;
     lowStockThresholdMl?: number;
+    unitPriceCents?: number | null;
   }): Promise<InkStockRecord> {
     const current = await this.getStock(input.colorId);
     if (!current) throw new Error("找不到這個墨色的庫存紀錄。");
@@ -213,6 +226,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
       ...current,
       hasDrum: input.hasDrum ?? current.hasDrum,
       lowStockThresholdMl: input.lowStockThresholdMl ?? current.lowStockThresholdMl,
+      unitPriceCents: input.unitPriceCents !== undefined ? input.unitPriceCents : current.unitPriceCents,
       updatedAt: new Date().toISOString(),
     };
     await this.writeStock(next);
@@ -265,7 +279,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
   private async getStock(colorId: InkColorId): Promise<InkStockRecord | null> {
     const { data, error } = await this.clientFactory()
       .from("rs_ink_stock")
-      .select("color_id, has_drum, remaining_ml, low_stock_threshold_ml, updated_at")
+      .select("color_id, has_drum, remaining_ml, low_stock_threshold_ml, unit_price_cents, updated_at")
       .eq("color_id", colorId)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -279,6 +293,7 @@ export class SupabaseInkInventoryRepository implements InkInventoryRepository {
         has_drum: stock.hasDrum,
         remaining_ml: stock.remainingMl,
         low_stock_threshold_ml: stock.lowStockThresholdMl,
+        unit_price_cents: stock.unitPriceCents,
         updated_at: stock.updatedAt,
       })
       .eq("color_id", stock.colorId);
@@ -308,6 +323,7 @@ function mapStock(row: unknown): InkStockRecord | null {
     has_drum?: unknown;
     remaining_ml?: unknown;
     low_stock_threshold_ml?: unknown;
+    unit_price_cents?: unknown;
     updated_at?: unknown;
   };
   if (!isInkColorId(record.color_id) || typeof record.remaining_ml !== "number" || typeof record.low_stock_threshold_ml !== "number") {
@@ -318,8 +334,19 @@ function mapStock(row: unknown): InkStockRecord | null {
     hasDrum: record.has_drum === true,
     remainingMl: record.remaining_ml,
     lowStockThresholdMl: record.low_stock_threshold_ml,
+    unitPriceCents: parseStoredUnitPrice(record.unit_price_cents),
     updatedAt: typeof record.updated_at === "string" ? record.updated_at : new Date(0).toISOString(),
   };
+}
+function parseOptionalUnitPrice(
+  record: Record<string, unknown>,
+): { ok: true; value?: number | null } | { ok: false; error: string } {
+  if (!("unitPriceCents" in record)) return { ok: true };
+  return parseUnitPriceCents(record.unitPriceCents, "例子單價");
+}
+
+function parseStoredUnitPrice(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 function parseOptionalBoolean(value: unknown): boolean | undefined | "invalid" {

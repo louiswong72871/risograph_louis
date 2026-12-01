@@ -5,12 +5,14 @@ export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
 export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme"] as const;
 export const ROLES = ["customer", "admin"] as const;
+export const FULFILLMENT_METHODS = ["pickup", "meetup"] as const;
 
 export type PaperSize = (typeof PAPER_SIZES)[number];
 export type OrderablePaperSize = (typeof ORDERABLE_PAPER_SIZES)[number];
 export type PrintStatus = (typeof PRINT_STATUSES)[number];
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export type Role = (typeof ROLES)[number];
+export type FulfillmentMethod = (typeof FULFILLMENT_METHODS)[number];
 export type InkColorCount = 1 | 2 | 3;
 
 export type Actor = {
@@ -19,13 +21,22 @@ export type Actor = {
   displayName: string;
   role: Role;
   source: "demo" | "supabase";
+  phone?: string | null;
+  address?: string | null;
 };
+
+export const COST_SOURCES = ["pending", "usage", "manual"] as const;
+export type CostSource = (typeof COST_SOURCES)[number];
 
 export type Order = {
   id: string;
-  userId: string;
+  userId: string | null;
   customerEmail: string;
   customerName: string;
+  customerPhone?: string | null;
+  guestAccessTokenHash?: string | null;
+  fulfillmentMethod?: FulfillmentMethod | null;
+  fulfillAddress?: string | null;
   paperSize: PaperSize;
   widthMm: number | null;
   heightMm: number | null;
@@ -41,6 +52,8 @@ export type Order = {
   inkCostCents: number;
   paperCostCents: number;
   otherCostCents: number;
+  inkCostSource?: CostSource;
+  paperCostSource?: CostSource;
   createdAt: string;
   updatedAt: string;
 };
@@ -53,6 +66,8 @@ export type OrderPatch = {
   inkCostCents?: number;
   paperCostCents?: number;
   otherCostCents?: number;
+  inkCostSource?: CostSource;
+  paperCostSource?: CostSource;
 };
 
 export type Profile = {
@@ -60,6 +75,8 @@ export type Profile = {
   email: string;
   displayName: string;
   role: Role;
+  phone?: string | null;
+  address?: string | null;
 };
 
 export type CustomerRecord = {
@@ -67,6 +84,8 @@ export type CustomerRecord = {
   email: string;
   displayName: string;
   role: Role;
+  phone?: string | null;
+  address?: string | null;
   orderCount: number;
   realizedRevenueCents: number;
 };

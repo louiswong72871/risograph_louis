@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { exampleInkUnitPriceCents, examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { INK_COLOR_IDS, readInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import {
   demoSeedInkStock,
@@ -31,6 +32,7 @@ type DemoDatabase = {
   orders: Order[];
   stripeEventIds: string[];
   roles: Record<string, Role>;
+  contacts: Record<string, { phone: string | null; address: string | null; displayName?: string }>;
   inkStock: Record<InkColorId, InkStockRecord>;
   inkDeductions: Record<string, InkDeductionRecord>;
   inkMovements: InkMovement[];
@@ -111,6 +113,33 @@ export class DemoOrderRepository {
     return this.run(() => this.profiles());
   }
 
+  getProfile(id: string): Promise<Profile | null> {
+    return this.run(() => this.profiles().find((item) => item.id === id) ?? null);
+  }
+
+  updateProfile(
+    id: string,
+    patch: { displayName?: string; phone?: string | null; address?: string | null },
+  ): Promise<Profile | null> {
+    return this.run(() => {
+      const profile = this.profiles().find((item) => item.id === id);
+      if (!profile) return null;
+      const current = this.db.contacts[id] ?? { phone: null, address: null };
+      this.db.contacts[id] = {
+        phone: patch.phone !== undefined ? patch.phone : current.phone,
+        address: patch.address !== undefined ? patch.address : current.address,
+        displayName: patch.displayName !== undefined ? patch.displayName : current.displayName,
+      };
+      this.persist();
+      return {
+        ...profile,
+        displayName: patch.displayName ?? profile.displayName,
+        phone: this.db.contacts[id].phone,
+        address: this.db.contacts[id].address,
+      };
+    });
+  }
+
   updateRole(id: string, role: Role): Promise<Profile | null> {
     return this.run(() => {
       const profile = this.profiles().find((item) => item.id === id);
@@ -129,6 +158,7 @@ export class DemoOrderRepository {
     colorId: InkColorId;
     quantityMl: number;
     hasDrum?: boolean;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<InkStockRecord> {
@@ -137,6 +167,7 @@ export class DemoOrderRepository {
       const stock = this.db.inkStock[input.colorId];
       stock.remainingMl += input.quantityMl;
       if (input.hasDrum !== undefined) stock.hasDrum = input.hasDrum;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = now;
       this.db.inkMovements.push({
         id: crypto.randomUUID(),
@@ -157,11 +188,13 @@ export class DemoOrderRepository {
     colorId: InkColorId;
     hasDrum?: boolean;
     lowStockThresholdMl?: number;
+    unitPriceCents?: number | null;
   }): Promise<InkStockRecord> {
     return this.run(() => {
       const stock = this.db.inkStock[input.colorId];
       if (input.hasDrum !== undefined) stock.hasDrum = input.hasDrum;
       if (input.lowStockThresholdMl !== undefined) stock.lowStockThresholdMl = input.lowStockThresholdMl;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = new Date().toISOString();
       this.persist();
       return { ...stock };
@@ -221,6 +254,7 @@ export class DemoOrderRepository {
     colorType: string;
     remainingSheets: number;
     lowStockThresholdSheets: number;
+    unitPriceCents?: number | null;
     createdBy: string | null;
     note?: string | null;
   }): Promise<PaperStockRecord> {
@@ -234,6 +268,9 @@ export class DemoOrderRepository {
         remainingSheets: input.remainingSheets,
         lowStockThresholdSheets: input.lowStockThresholdSheets,
         active: true,
+        unitPriceCents: input.unitPriceCents !== undefined
+          ? input.unitPriceCents
+          : examplePaperUnitPriceCents({ size: input.size, gsm: input.gsm, colorType: input.colorType }),
         createdAt: now,
         updatedAt: now,
       };
@@ -258,6 +295,7 @@ export class DemoOrderRepository {
   receivePaperInbound(input: {
     paperStockId: string;
     quantitySheets: number;
+    unitPriceCents?: number | null;
     note?: string | null;
     createdBy: string | null;
   }): Promise<PaperStockRecord> {
@@ -266,6 +304,7 @@ export class DemoOrderRepository {
       if (!stock) throw new Error("stock_missing");
       const now = new Date().toISOString();
       stock.remainingSheets += input.quantitySheets;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = now;
       this.db.paperMovements.push({
         id: crypto.randomUUID(),
@@ -286,6 +325,7 @@ export class DemoOrderRepository {
     paperStockId: string;
     lowStockThresholdSheets?: number;
     active?: boolean;
+    unitPriceCents?: number | null;
   }): Promise<PaperStockRecord> {
     return this.run(() => {
       const stock = this.db.paperStock.find((item) => item.id === input.paperStockId);
@@ -294,6 +334,7 @@ export class DemoOrderRepository {
         stock.lowStockThresholdSheets = input.lowStockThresholdSheets;
       }
       if (input.active !== undefined) stock.active = input.active;
+      if (input.unitPriceCents !== undefined) stock.unitPriceCents = input.unitPriceCents;
       stock.updatedAt = new Date().toISOString();
       this.persist();
       return { ...stock };
@@ -369,20 +410,32 @@ export class DemoOrderRepository {
 
   private profiles(): Profile[] {
     const known = new Map<string, Profile>([
-      [DEMO_USERS.customer.id, DEMO_USERS.customer],
-      [DEMO_USERS.admin.id, DEMO_USERS.admin],
+      [DEMO_USERS.customer.id, { ...DEMO_USERS.customer, phone: null, address: null }],
+      [DEMO_USERS.admin.id, { ...DEMO_USERS.admin, phone: null, address: null }],
     ]);
     for (const order of this.db.orders) {
+      if (!order.userId) continue;
       if (!known.has(order.userId)) {
         known.set(order.userId, {
           id: order.userId,
           email: order.customerEmail,
           displayName: order.customerName,
           role: "customer",
+          phone: order.customerPhone ?? null,
+          address: null,
         });
       }
     }
-    return [...known.values()].map((profile) => ({ ...profile, role: this.db.roles[profile.id] ?? profile.role }));
+    return [...known.values()].map((profile) => {
+      const contact = this.db.contacts[profile.id];
+      return {
+        ...profile,
+        role: this.db.roles[profile.id] ?? profile.role,
+        displayName: contact?.displayName ?? profile.displayName,
+        phone: contact?.phone ?? profile.phone ?? null,
+        address: contact?.address ?? profile.address ?? null,
+      };
+    });
   }
 
   private run<T>(fn: () => T): Promise<T> {
@@ -412,6 +465,7 @@ function readDatabase(filePath: string): DemoDatabase {
       orders: Array.isArray(record.orders) ? record.orders.map(normalizeOrder) : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
       roles: readRoles(record.roles),
+      contacts: readContacts(record.contacts),
       inkStock: hasStock ? readInkStock(record.inkStock, now) : demoSeedInkStock(now),
       inkDeductions: readDeductions(record.inkDeductions),
       inkMovements: readMovements(record.inkMovements),
@@ -449,6 +503,7 @@ function readInkStock(value: unknown, now: string): Record<InkColorId, InkStockR
         typeof item.lowStockThresholdMl === "number" && Number.isInteger(item.lowStockThresholdMl) && item.lowStockThresholdMl >= 0
           ? item.lowStockThresholdMl
           : stock[colorId].lowStockThresholdMl,
+      unitPriceCents: readStoredUnitPrice(item.unitPriceCents, exampleInkUnitPriceCents(colorId)),
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : now,
     };
   }
@@ -499,11 +554,45 @@ function readMovements(value: unknown): InkMovement[] {
   return movements;
 }
 
+function readContacts(
+  value: unknown,
+): Record<string, { phone: string | null; address: string | null; displayName?: string }> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const contacts: Record<string, { phone: string | null; address: string | null; displayName?: string }> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as { phone?: unknown; address?: unknown; displayName?: unknown };
+    contacts[id] = {
+      phone: typeof item.phone === "string" ? item.phone : null,
+      address: typeof item.address === "string" ? item.address : null,
+      displayName: typeof item.displayName === "string" ? item.displayName : undefined,
+    };
+  }
+  return contacts;
+}
+
 function normalizeOrder(value: Order): Order {
   return {
     ...value,
     inkColorIds: readInkColorIds(value.inkColorIds),
+    customerPhone: value.customerPhone ?? null,
+    guestAccessTokenHash: value.guestAccessTokenHash ?? null,
+    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
+    fulfillAddress: value.fulfillAddress ?? null,
+    inkCostSource: readCostSource(value.inkCostSource),
+    paperCostSource: readCostSource(value.paperCostSource),
   };
+}
+
+function readCostSource(value: unknown): "pending" | "usage" | "manual" {
+  return value === "usage" || value === "manual" ? value : "pending";
+}
+
+function readStoredUnitPrice(value: unknown, fallback: number | null): number | null {
+  if (value === undefined) return fallback;
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+  return fallback;
 }
 
 function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
@@ -511,6 +600,7 @@ function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
     orders: [],
     stripeEventIds: [],
     roles: {},
+    contacts: {},
     inkStock: seedDemoStock ? demoSeedInkStock(now) : emptyInkStock(now),
     inkDeductions: {},
     inkMovements: [],
@@ -550,6 +640,10 @@ function readPaperStock(value: unknown, now: string): PaperStockRecord[] {
           ? item.lowStockThresholdSheets
           : 50,
       active: item.active !== false,
+      unitPriceCents: readStoredUnitPrice(
+        item.unitPriceCents,
+        examplePaperUnitPriceCents({ size, gsm: item.gsm, colorType: item.colorType.trim() }),
+      ),
       createdAt: typeof item.createdAt === "string" ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : now,
     });

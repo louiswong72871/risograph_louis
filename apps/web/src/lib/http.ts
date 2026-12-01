@@ -28,3 +28,9 @@ export function contentDisposition(fileName: string, download = false): string {
   const ascii = fileName.replace(/[^\x20-\x7E]+/g, "_").replace(/["\\]/g, "_") || "artwork";
   return `${disposition}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
+
+export function appendSetCookie(response: Response, cookie: string): Response {
+  const headers = new Headers(response.headers);
+  headers.append("set-cookie", cookie);
+  return new Response(response.body, { status: response.status, headers });
+}

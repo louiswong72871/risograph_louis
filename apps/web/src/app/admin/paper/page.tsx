@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { centsToDollarInput, formatHkd, parseDollarInput } from "@/lib/money";
 import { PAPER_SIZES } from "@/lib/types";
 import {
   DEFAULT_LOW_STOCK_THRESHOLD_SHEETS,
@@ -65,7 +66,7 @@ export default function AdminPaperPage() {
       </Button>
       <h1 className="mt-3 text-3xl font-black">紙張庫存</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6">
-        這是小店用的張數紀錄，不是倉庫系統。紙品以尺寸、克重、紙色／紙種各記一筆。進貨在這裡入庫。訂單首次改為「印製中」或「完成」時，按印量扣張，並可記入過版／對位的額外張數；之後再改狀態不會重扣，改回「待印」也不會自動補回。若要補回，請用手動入庫。公開下單表不會要求選擇紙種。
+        這是小店用的張數紀錄，不是倉庫系統。紙品以尺寸、克重、紙色／紙種各記一筆。進貨在這裡入庫。訂單首次改為「印製中」或「完成」時，按印量扣張，並可記入過版／對位的額外張數；之後再改狀態不會重扣，改回「待印」也不會自動補回。若要補回，請用手動入庫。公開下單表不會要求選擇紙種。每張例子單價只供計算用量成本，不是真實進貨價；沒有單價的紙品不能自動計算成本。
       </p>
       {alerts.length > 0 ? (
         <div className="mt-6 border-2 border-foreground bg-accent p-4">
@@ -129,11 +130,17 @@ function AddPaperCard({
   const [colorType, setColorType] = useState("白");
   const [quantity, setQuantity] = useState("");
   const [threshold, setThreshold] = useState(String(DEFAULT_LOW_STOCK_THRESHOLD_SHEETS));
+  const [unitPrice, setUnitPrice] = useState("");
 
   async function create() {
     onBusy("create");
     onError(null);
     onNotice(null);
+    const parsedPrice = parseOptionalDollarCents(unitPrice, "例子單價");
+    if (!parsedPrice.ok) {
+      onError(parsedPrice.error);
+      return;
+    }
     try {
       const body: Record<string, unknown> = {
         size,
@@ -142,6 +149,7 @@ function AddPaperCard({
         lowStockThresholdSheets: Number(threshold),
       };
       if (quantity.trim() !== "") body.remainingSheets = Number(quantity);
+      if (parsedPrice.value !== null) body.unitPriceCents = parsedPrice.value;
       const response = await fetch("/api/admin/paper", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -196,7 +204,14 @@ function AddPaperCard({
             <Label>低庫存門檻（張）</Label>
             <Input inputMode="numeric" value={threshold} onChange={(event) => setThreshold(event.target.value)} />
           </label>
+          <label className="grid gap-1">
+            <Label>例子單價（每張，港元，可留空）</Label>
+            <Input inputMode="decimal" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} />
+          </label>
         </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          例子單價不是工作室真實進貨價。若留空，符合既有例子的紙品會套用預設例子價；沒有對應例子的紙品會標成尚未設定，不能自動計算用量成本。
+        </p>
         <div>
           <Button type="button" size="sm" disabled={busy} onClick={() => void create()}>
             新增
@@ -225,6 +240,7 @@ function PaperStockCard({
   const [quantity, setQuantity] = useState("500");
   const [threshold, setThreshold] = useState(String(item.lowStockThresholdSheets));
   const [active, setActive] = useState(item.active);
+  const [unitPrice, setUnitPrice] = useState(item.unitPriceCents === null ? "" : centsToDollarInput(item.unitPriceCents));
 
   async function inbound(amount: number) {
     onBusy(item.id);
@@ -251,6 +267,11 @@ function PaperStockCard({
     onBusy(item.id);
     onError(null);
     onNotice(null);
+    const parsedPrice = parseOptionalDollarCents(unitPrice, "例子單價");
+    if (!parsedPrice.ok) {
+      onError(parsedPrice.error);
+      return;
+    }
     try {
       const response = await fetch("/api/admin/paper", {
         method: "PATCH",
@@ -259,6 +280,7 @@ function PaperStockCard({
           paperStockId: item.id,
           active,
           lowStockThresholdSheets: Number(threshold),
+          unitPriceCents: parsedPrice.value,
         }),
       });
       const body = (await response.json()) as { stock?: PaperStockView[]; error?: string };
@@ -287,7 +309,11 @@ function PaperStockCard({
         <p>
           剩餘 <strong>{item.remainingSheets}</strong> 張
           {` · 門檻 ${item.lowStockThresholdSheets} 張`}
+          {` · 例子價 ${item.unitPriceCents === null ? "尚未設定" : `${formatHkd(item.unitPriceCents)}／張`}`}
         </p>
+        {item.unitPriceCents === null ? (
+          <p className="font-bold">尚未設定例子單價，扣庫時不能自動計算這個紙品的成本。</p>
+        ) : null}
         <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
           <label className="grid gap-1">
             <Label>入庫（張）</Label>
@@ -327,7 +353,22 @@ function PaperStockCard({
             儲存設定
           </Button>
         </div>
+        <label className="grid gap-1">
+          <Label>例子單價（每張，港元）</Label>
+          <Input inputMode="decimal" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} />
+          <span className="text-xs leading-5 text-muted-foreground">
+            這是例子價，不是工作室真實進貨價，之後可改。留空表示尚未設定，不能自動計算用量成本。
+          </span>
+        </label>
       </CardContent>
     </Card>
   );
+}
+
+
+function parseOptionalDollarCents(value: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (value.trim() === "") return { ok: true, value: null };
+  const parsed = parseDollarInput(value);
+  if (!parsed.ok) return parsed;
+  return { ok: true, value: parsed.cents };
 }

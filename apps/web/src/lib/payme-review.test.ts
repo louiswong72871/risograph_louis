@@ -75,6 +75,12 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
     async listProfiles() {
       return [];
     },
+    async getProfile() {
+      return null;
+    },
+    async updateProfile() {
+      return null;
+    },
     async updateRole() {
       return null;
     },

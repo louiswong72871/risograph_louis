@@ -1,17 +1,16 @@
 import type { NextRequest } from "next/server";
 
-import { requireActor } from "@/lib/auth";
+import { getActor } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { storeR2UploadFor } from "@/lib/orders-service";
 
 export async function PUT(request: NextRequest) {
-  const auth = await requireActor(request);
-  if ("response" in auth) return auth.response;
+  const actor = await getActor(request);
   const objectKey = request.headers.get("x-object-key");
   const contentType = request.headers.get("content-type");
   const bytes = new Uint8Array(await request.arrayBuffer());
   try {
-    const result = await storeR2UploadFor(auth.actor, { objectKey, contentType, bytes });
+    const result = await storeR2UploadFor(actor, { objectKey, contentType, bytes });
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(result.data, 200, request);
   } catch (error) {

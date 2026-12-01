@@ -98,6 +98,14 @@ function CustomerDetail() {
           <p className="mt-2 text-sm leading-6">
             {customer.email} · {customer.role === "admin" ? "店務" : "顧客"} · {customer.orderCount} 張訂單 · 已入帳營收{" "}
             {formatHkd(customer.realizedRevenueCents)}
+            {(customer.phone || customer.address) ? (
+              <>
+                <br />
+                {customer.phone ? `電話 ${customer.phone}` : ""}
+                {customer.phone && customer.address ? " · " : ""}
+                {customer.address ? `地址 ${customer.address}` : ""}
+              </>
+            ) : null}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button

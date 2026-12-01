@@ -16,10 +16,10 @@ import { Input } from "@/components/ui/input";
 import { STUDIO_EN, STUDIO_TAGLINE } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatHkd } from "@/lib/money";
+import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod } from "@/lib/fulfill-choice";
 import type { CheckoutMethod } from "@/lib/payme";
+import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
-  CUSTOM_MAX_LONG_SIDE_MM,
-  CUSTOM_MAX_SHORT_SIDE_MM,
   CUSTOM_MIN_SIDE_MM,
   INK_PRICE_PER_COLOR_PER_COPY_CENTS,
   paperPricePerCopyCents,
@@ -27,6 +27,7 @@ import {
   validateQuoteInput,
   type QuoteInput,
 } from "@/lib/pricing";
+import { validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 if (typeof window !== "undefined") {
@@ -68,7 +69,12 @@ export default function NewOrderPage() {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [colorMessage, setColorMessage] = useState<string | null>(null);
-  const [needLogin, setNeedLogin] = useState(false);
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
+  const [fulfillAddress, setFulfillAddress] = useState("");
+  const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
@@ -98,6 +104,12 @@ export default function NewOrderPage() {
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+
+  useEffect(() => {
+    if (fulfillAddressEdited) return;
+    const stored = user?.address?.trim();
+    if (stored) setFulfillAddress(stored);
+  }, [user, fulfillAddressEdited]);
 
   useGSAP(
     () => {
@@ -143,18 +155,36 @@ export default function NewOrderPage() {
   const paymeReady = Boolean(config?.integrations.payme);
 
   async function submit() {
-    if (!user) {
-      setNeedLogin(true);
-      setError(null);
-      return;
-    }
     if (!inkColorCount) {
       setError("請選 1 到 3 色。");
       return;
     }
     if (!file) {
-      setError("請選擇 PDF、PNG 或 JPG。");
+      setError("請選擇稿件。");
       return;
+    }
+    const uploadCheck = validateUploadRequest({
+      fileName: file.name,
+      contentType: file.type,
+      sizeBytes: file.size,
+    });
+    if (!uploadCheck.ok) {
+      setError(uploadCheck.error);
+      return;
+    }
+    if (!fulfillmentMethod) {
+      setError("請選擇交收方式。");
+      return;
+    }
+    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
+      setError("請填寫面交地址。");
+      return;
+    }
+    if (!user) {
+      if (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim()) {
+        setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
+        return;
+      }
     }
     if (!parsedQuote.ok) {
       setError(parsedQuote.error);
@@ -207,12 +237,22 @@ export default function NewOrderPage() {
             contentType: file.type,
             sizeBytes: file.size,
             objectKey: presign.objectKey,
+            fulfillmentMethod,
+            fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+            ...(user
+              ? {}
+              : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
           }),
         });
-        const created = (await orderResponse.json()) as { error?: string; order?: { id: string } };
+        const created = (await orderResponse.json()) as {
+          error?: string;
+          order?: { id: string };
+          guestAccessToken?: string;
+        };
         if (!orderResponse.ok || !created.order) throw new Error(created.error ?? "建立訂單失敗。");
         orderId = created.order.id;
         setCreatedOrderId(orderId);
+        if (created.guestAccessToken) rememberGuestOrderToken(orderId, created.guestAccessToken);
       }
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
@@ -295,15 +335,14 @@ export default function NewOrderPage() {
                   />
                 </label>
               </div>
-              <p className="text-xs font-black">
-                整數。每邊至少 {CUSTOM_MIN_SIDE_MM} mm，短邊最多 {CUSTOM_MAX_SHORT_SIDE_MM} mm，長邊最多{" "}
-                {CUSTOM_MAX_LONG_SIDE_MM} mm。
-              </p>
+              {quoteError && paperSize === "custom" ? (
+                <p className="text-sm font-black text-destructive">{quoteError}</p>
+              ) : null}
             </div>
           ) : null}
         </section>
         <section className="order-option border-t-2 border-foreground py-8">
-          <SectionHeading index="02" title="墨色" note="最多 3" />
+          <SectionHeading index="02" title="墨色" />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {INK_COLORS.map((color) => {
               const selected = selectedColors.includes(color.id);
@@ -361,16 +400,21 @@ export default function NewOrderPage() {
         <section className="order-option border-t-2 border-foreground py-8">
           <SectionHeading index="04" title="稿件" />
           <div className="grid gap-4">
-            <span className="order-option-item flex gap-2 text-xs font-black">
-              <span className="border-2 border-foreground bg-card px-2 py-1">PDF</span>
-              <span className="border-2 border-foreground bg-card px-2 py-1">PNG</span>
-              <span className="border-2 border-foreground bg-card px-2 py-1">JPG</span>
-            </span>
             <Input
               className="order-option-item"
               type="file"
               accept="application/pdf,image/png,image/jpeg"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                const next = event.target.files?.[0] ?? null;
+                setFile(next);
+                if (!next) return;
+                const checked = validateUploadRequest({
+                  fileName: next.name,
+                  contentType: next.type,
+                  sizeBytes: next.size,
+                });
+                setError(checked.ok ? null : checked.error);
+              }}
             />
             <PngFrame alt={artworkAlt(file?.name)} src={previewUrl} className="order-option-item aspect-[4/3] max-w-sm" />
           </div>
@@ -425,18 +469,93 @@ export default function NewOrderPage() {
               <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
               <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
             </div>
+            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">交收</dt>
+              <dd className="text-base font-black">
+                {fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : "未選"}
+              </dd>
+            </div>
           </dl>
           {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
           {quote ? (
             <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
           ) : null}
           {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
-          {needLogin ? (
-            <div className="grid gap-3">
-              <p className="text-sm font-black">請先登入，登入後再送出這張印單。</p>
-              <Button asChild>
-                <Link href="/login?next=/orders/new">登入</Link>
+          <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
+            <p className="text-xs font-black tracking-[0.16em]">交收</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
+                className={fulfillmentMethod === "pickup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setFulfillmentMethod("pickup")}
+              >
+                到店自取
               </Button>
+              <Button
+                type="button"
+                variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
+                className={fulfillmentMethod === "meetup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                onClick={() => setFulfillmentMethod("meetup")}
+              >
+                面交
+              </Button>
+            </div>
+            {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+            {fulfillmentMethod === "meetup" ? (
+              <label className="grid gap-1 text-sm font-black" htmlFor="fulfill-address">
+                面交地址
+                <Input
+                  id="fulfill-address"
+                  className="bg-card text-foreground"
+                  value={fulfillAddress}
+                  onChange={(event) => {
+                    setFulfillAddressEdited(true);
+                    setFulfillAddress(event.target.value);
+                  }}
+                />
+              </label>
+            ) : null}
+          </div>
+          {!user ? (
+            <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
+              <p className="text-xs font-black tracking-[0.16em]">通知資料</p>
+              <p className="text-sm">
+                還沒有帳號的話，建議先
+                <Link href="/login?next=/orders/new" className="mx-1 underline">
+                  建立會員
+                </Link>
+                ，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
+              </p>
+              <label className="grid gap-1 text-sm font-black" htmlFor="guest-name">
+                稱呼
+                <Input
+                  id="guest-name"
+                  className="bg-card text-foreground"
+                  value={guestName}
+                  onChange={(event) => setGuestName(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm font-black" htmlFor="guest-email">
+                電郵
+                <Input
+                  id="guest-email"
+                  type="email"
+                  className="bg-card text-foreground"
+                  value={guestEmail}
+                  onChange={(event) => setGuestEmail(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-sm font-black" htmlFor="guest-phone">
+                電話
+                <Input
+                  id="guest-phone"
+                  type="tel"
+                  className="bg-card text-foreground"
+                  value={guestPhone}
+                  onChange={(event) => setGuestPhone(event.target.value)}
+                />
+              </label>
             </div>
           ) : null}
           <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
