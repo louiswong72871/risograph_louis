@@ -81,16 +81,21 @@ function AdminOrders() {
   async function download(id: string) {
     setFileNote(null);
     const response = await fetch(`/api/orders/${id}/file`);
-    const body = (await response.json()) as { error?: string; downloadUrl?: string | null; message?: string };
+    const body = (await response.json()) as {
+      error?: string;
+      contentPath?: string | null;
+      hasStoredFile?: boolean;
+      message?: string;
+    };
     if (!response.ok) {
       setFileNote(body.error ?? "無法取得檔案。");
       return;
     }
-    if (body.downloadUrl) {
-      window.open(body.downloadUrl, "_blank", "noopener,noreferrer");
+    if (body.hasStoredFile && body.contentPath) {
+      window.open(`${body.contentPath}?download=1`, "_blank", "noopener,noreferrer");
       return;
     }
-    setFileNote(body.message ?? "示範模式沒有真實檔案。");
+    setFileNote(body.message ?? "目前沒有可開啟的檔案。");
   }
 
   async function reviewPayment(order: ListedOrder, paymentStatus: "paid" | "unpaid") {

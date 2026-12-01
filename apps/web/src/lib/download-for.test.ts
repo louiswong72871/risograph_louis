@@ -215,19 +215,18 @@ describe("order file download", () => {
     expect(content.error).toBe(DEMO_NO_ARTWORK_BYTES_MESSAGE);
   });
 
-  it("returns a short-lived signed URL for the owner when R2 is configured, never for another customer", async () => {
+  it("returns an authenticated content path for the owner when R2 is configured, never a public URL, never for another customer", async () => {
     const found = orderFixture();
     const live = {
       demoMode: false,
       r2: true,
-      signDownload: async () => ({ downloadUrl: "https://signed.example/file.pdf?sig=1", expiresIn: 60 }),
     };
     const meta = await downloadFor(owner, orderId, repo(found), live);
     expect(meta.ok).toBe(true);
     if (!meta.ok) return;
     expect(meta.data.hasStoredFile).toBe(true);
-    expect(meta.data.downloadUrl).toBe("https://signed.example/file.pdf?sig=1");
-    expect(meta.data.expiresIn).toBe(60);
+    expect(meta.data.downloadUrl).toBeNull();
+    expect(meta.data.expiresIn).toBe(0);
     expect(meta.data.contentPath).toBe(`/api/orders/${orderId}/file/content`);
     expect(meta.data.demo).toBe(false);
 

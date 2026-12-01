@@ -81,7 +81,7 @@ App 會讀公開的 `/api/content` 與 `/api/config`。後端連得上時，店�
 
 這些複製出來的檔案已經被 git 忽略。範例檔裡沒有真實金鑰。
 
-可以放進 `NEXT_PUBLIC_` / `EXPO_PUBLIC_` 的只有 Supabase 的網址與 anon key。anon key 設計上就是給瀏覽器的，真正擋住資料的是 RLS。**service role、Stripe 密鑰、R2 密鑰、n8n 密鑰、webhook 密鑰，以及 PayMe 收款連結，只能留在 `apps/web` 的伺服器環境。** PayMe 連結只寫在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。範例檔留空，不要提交真實連結。
+可以放進 `NEXT_PUBLIC_` / `EXPO_PUBLIC_` 的只有 Supabase 的網址與 anon key。anon key 設計上就是給瀏覽器的，真正擋住資料的是 RLS。**service role、Stripe 密鑰、n8n 密鑰、webhook 密鑰，以及 PayMe 收款連結，只能留在 `apps/web` 的伺服器環境。** 稿件用 Worker 的 R2 綁定存取，不要再放 R2 的 S3 API 金鑰。PayMe 連結只寫在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。範例檔留空，不要提交真實連結。
 
 改了 `NEXT_PUBLIC_` 之後要重新啟動 `npm run dev`。正式 `npm run build` 會把公開變數包進前端，所以 build 之前就要填好。
 
@@ -108,7 +108,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 ## 還沒做、需要你的帳號或裝置
 
 - Supabase：前綴資料表已經在共用專案上。打開 Google 登入，用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。
-- Cloudflare R2：建立私人桶、填 API token、套用 `apps/web/r2-cors.example.json`，再真的上傳一個 PDF。
+- Cloudflare R2：在 Worker `risograph-studio` 綁定私人桶 `risograph-prints`（綁定名稱 `R2_DOCUMENTS`）。瀏覽器與 App 只對已登入的 Worker 上傳或下載，不要填 S3 API token，也不要把桶設成公開。
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
 - PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
 - 紙張：在共用專案執行 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql` 一次，才接受 A5、A6、自訂，並寫入 `width_mm` / `height_mm`。這次的網頁會讀這兩個欄位，套用前不要部署。已經用 B4 或 B5 下的單仍可讀。新表單不再提供 B4、B5。
