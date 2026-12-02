@@ -7,6 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useStudio } from "@/components/studio-provider";
 import { STUDIO_EN, STUDIO_NAME } from "@/lib/brand";
+import { ORDER_STEP_FLOW_LABEL } from "@/lib/order-steps";
 import { getSiteNavItems, type SiteNavItem } from "@/lib/site-nav";
 import { cn } from "@/lib/utils";
 
@@ -126,7 +127,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
         </Button>
       </div>
       <p className="page-pad border-t border-foreground/15 bg-muted py-1.5 text-center text-[10px] font-bold tracking-[0.28em]">
-        紙張 → 墨色 → 印量 → 稿件 → 付款
+        {ORDER_STEP_FLOW_LABEL}
       </p>
       {menuOpen ? (
         <div className="md:hidden">

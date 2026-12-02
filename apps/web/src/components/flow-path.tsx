@@ -1,12 +1,12 @@
-const STEPS = ["紙張", "墨色", "印量", "稿件", "付款"] as const;
+import { ORDER_STEPS } from "@/lib/order-steps";
 
 export function FlowPath() {
   return (
-    <ol className="grid grid-cols-2 bg-foreground sm:grid-cols-5">
-      {STEPS.map((step, index) => (
-        <li key={step} className="border border-foreground bg-card px-4 py-5">
-          <span className="block text-xs font-black tracking-[0.18em] text-primary">0{index + 1}</span>
-          <span className="mt-2 block text-xl font-black">{step}</span>
+    <ol className="grid grid-cols-1 bg-foreground sm:grid-cols-3">
+      {ORDER_STEPS.map((step) => (
+        <li key={step.id} className="border border-foreground bg-card px-4 py-5">
+          <span className="block text-xs font-black tracking-[0.18em] text-primary">0{step.id}</span>
+          <span className="mt-2 block text-xl font-black">{step.title}</span>
         </li>
       ))}
     </ol>
