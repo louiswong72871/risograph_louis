@@ -44,9 +44,6 @@ export default async function AboutPage() {
             <Button asChild>
               <Link href="/orders/new">建立印單</Link>
             </Button>
-            <Button asChild variant="outline">
-              <Link href="/guide">印刷說明</Link>
-            </Button>
           </div>
         </div>
       </section>
