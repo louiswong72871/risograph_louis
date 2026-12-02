@@ -15,22 +15,15 @@ const MARQUEE_TONES = [
 
 const BANDS = [
   {
-    href: "/guide",
-    index: "01",
-    titleKey: "home_step_1_title",
-    bodyKey: "home_step_1_body",
-    className: "bg-primary text-primary-foreground",
-  },
-  {
     href: "/orders/new",
-    index: "02",
+    index: "01",
     titleKey: "home_step_2_title",
     bodyKey: "home_step_2_body",
     className: "bg-secondary text-secondary-foreground",
   },
   {
     href: "/about",
-    index: "03",
+    index: "02",
     titleKey: "home_step_3_title",
     bodyKey: "home_step_3_body",
     className: "bg-accent text-accent-foreground",
@@ -79,9 +72,6 @@ export default async function HomePage() {
               <Button asChild size="lg">
                 <Link href="/orders/new">建立印單</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/guide">印刷說明</Link>
-              </Button>
             </div>
           </div>
         </div>
@@ -104,14 +94,11 @@ export default async function HomePage() {
         <div className="page-pad flex flex-col justify-center gap-5 py-14 md:py-20">
           <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">{copy.studio_tagline}</h2>
           <p className="max-w-xl text-base leading-relaxed whitespace-pre-wrap">{copy.home_intro}</p>
-          <Link href="/guide" className="w-fit text-sm font-black">
-            印刷說明 →
-          </Link>
         </div>
         <PngFrame bare alt="成品與小誌" src="/studio/prints-table.webp" className="h-full min-h-80 w-full" />
       </section>
 
-      <section className="grid w-full md:grid-cols-3">
+      <section className="grid w-full md:grid-cols-2">
         {BANDS.map((band) => (
           <Link key={band.href} href={band.href} className={`page-pad flex flex-col gap-3 py-10 md:py-14 ${band.className}`}>
             <span className="font-display text-sm tracking-[0.16em]">{band.index}</span>
@@ -135,9 +122,6 @@ export default async function HomePage() {
           <div className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href="/orders/new">建立印單</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/guide">印刷說明</Link>
             </Button>
           </div>
         </div>
