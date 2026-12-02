@@ -68,8 +68,9 @@ const PAPER_OPTIONS: {
 ];
 const MAX_INK_COLORS = 3;
 
-const SUMMARY_THEMES = [
-  { bg: "#FF3B92", fg: "#FEFAF1" },
+type SummaryTheme = { bg: string; fg: string };
+
+const SUMMARY_THEMES: SummaryTheme[] = [
   { bg: "#1957D3", fg: "#FEFAF1" },
   { bg: "#F8DF3F", fg: "#0A2163" },
   { bg: "#43C2C6", fg: "#0A2163" },
@@ -77,10 +78,25 @@ const SUMMARY_THEMES = [
   { bg: "#00A95C", fg: "#FEFAF1" },
   { bg: "#765BA7", fg: "#FEFAF1" },
   { bg: "#F15060", fg: "#FEFAF1" },
-] as const;
+  { bg: "#FF3B92", fg: "#FEFAF1" },
+];
 
-function pickSummaryTheme() {
-  return SUMMARY_THEMES[Math.floor(Math.random() * SUMMARY_THEMES.length)];
+function themeFromBg(bg: string): SummaryTheme {
+  const hex = bg.replace("#", "");
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return { bg, fg: luma > 0.55 ? "#0A2163" : "#FEFAF1" };
+}
+
+function themeFromInk(id: InkColorId): SummaryTheme {
+  return themeFromBg(INK_COLORS.find((color) => color.id === id)?.hex ?? "#0A2163");
+}
+
+function nextSummaryTheme(current: SummaryTheme): SummaryTheme {
+  const index = SUMMARY_THEMES.findIndex((theme) => theme.bg.toLowerCase() === current.bg.toLowerCase());
+  return SUMMARY_THEMES[(index + 1) % SUMMARY_THEMES.length];
 }
 
 
@@ -135,7 +151,7 @@ export default function NewOrderPage() {
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [summaryTheme, setSummaryTheme] = useState<(typeof SUMMARY_THEMES)[number]>(SUMMARY_THEMES[1]);
+  const [summaryTheme, setSummaryTheme] = useState<SummaryTheme>(themeFromInk("black"));
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const inkColorCount = toInkColorCount(selectedColors.length);
@@ -183,10 +199,6 @@ export default function NewOrderPage() {
       : step === 2
         ? validatePrintConditions(draft).ok && validateOrderDetails(draft).ok
         : false;
-
-  useEffect(() => {
-    setSummaryTheme(pickSummaryTheme());
-  }, []);
 
   useEffect(() => {
     if (!proofFile) {
@@ -248,10 +260,18 @@ export default function NewOrderPage() {
     { scope: optionsRef, dependencies: [step] },
   );
 
+  function cycleSummaryTheme() {
+    setSummaryTheme((current) => nextSummaryTheme(current));
+  }
+
   function toggleColor(id: InkColorId) {
     if (selectedColors.includes(id)) {
+      const remaining = selectedColors.filter((color) => color !== id);
       setColorMessage(null);
-      setSelectedColors(selectedColors.filter((color) => color !== id));
+      setSelectedColors(remaining);
+      const fallback = remaining[remaining.length - 1];
+      if (fallback) setSummaryTheme(themeFromInk(fallback));
+      else cycleSummaryTheme();
       return;
     }
     if (selectedColors.length >= MAX_INK_COLORS) {
@@ -260,6 +280,7 @@ export default function NewOrderPage() {
     }
     setColorMessage(null);
     setSelectedColors([...selectedColors, id]);
+    setSummaryTheme(themeFromInk(id));
   }
 
   function goNext() {
@@ -270,11 +291,13 @@ export default function NewOrderPage() {
     }
     setError(null);
     setStep(result.draft.step);
+    cycleSummaryTheme();
   }
 
   function goBack() {
     setError(null);
     setStep(goToPreviousOrderStep(draft).step);
+    cycleSummaryTheme();
   }
 
   async function submit() {
@@ -359,7 +382,7 @@ export default function NewOrderPage() {
         <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
         <h1 className="misregister-lg mt-3 max-w-4xl text-6xl font-black leading-[0.9] md:text-8xl">建立印單</h1>
         <p className="mt-4 max-w-xl">{STUDIO_TAGLINE}</p>
-        <StepIndicator current={step} />
+        <StepIndicator current={step} accent={summaryTheme.bg} />
         {step === 1 ? (
           <>
             <section className="order-option border-t-2 border-foreground py-8">
@@ -372,10 +395,13 @@ export default function NewOrderPage() {
                       key={item.size}
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setPaperSize(item.size)}
+                      onClick={() => {
+                        setPaperSize(item.size);
+                        cycleSummaryTheme();
+                      }}
                       className="order-option-item flex flex-col items-center gap-3 bg-transparent p-0 text-center"
                     >
-                      <RisoDrop active={selected} className="h-36 w-full sm:h-44" contentClassName="h-full">
+                      <RisoDrop active={selected} color={summaryTheme.bg} className="h-36 w-full sm:h-44" contentClassName="h-full">
                         <span className="relative block h-36 w-full sm:h-44">
                           <Image
                             src={item.src}
@@ -387,7 +413,10 @@ export default function NewOrderPage() {
                           />
                         </span>
                       </RisoDrop>
-                      <span className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2 border-primary text-primary" : "border-b-2 border-transparent"}`}>
+                      <span
+                        className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2" : "border-b-2 border-transparent"}`}
+                        style={selected ? { borderColor: summaryTheme.bg, color: summaryTheme.bg } : undefined}
+                      >
                         <span className="text-base font-black">{item.label}</span>
                         {item.mm ? (
                           <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span>
@@ -471,12 +500,15 @@ export default function NewOrderPage() {
                   const selected = copyQuantity === quantity;
                   const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
                   return (
-                    <RisoDrop key={quantity} active={selected}>
+                    <RisoDrop key={quantity} active={selected} color={summaryTheme.bg}>
                       <button
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setCopyQuantity(quantity)}
-                        className={`order-option-item flex min-h-[11rem] w-full flex-col items-start bg-card p-5 text-left ${selected ? "border-2 border-primary bg-primary text-primary-foreground" : "border-2 border-foreground"}`}
+                        onClick={() => {
+                          setCopyQuantity(quantity);
+                          cycleSummaryTheme();
+                        }}
+                        className={`order-option-item flex min-h-[11rem] w-full flex-col items-start bg-card p-5 text-left ${selected ? "border-4 border-foreground" : "border-2 border-foreground"}`}
                       >
                         <span className="flex items-baseline gap-2">
                           <span className="text-4xl font-black leading-none">{quantity}</span>
@@ -550,20 +582,36 @@ export default function NewOrderPage() {
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="交收" />
               <div className="flex flex-wrap gap-5">
-                <RisoDrop active={fulfillmentMethod === "pickup"}>
+                <RisoDrop active={fulfillmentMethod === "pickup"} color={summaryTheme.bg}>
                   <Button
                     type="button"
                     variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
-                    onClick={() => setFulfillmentMethod("pickup")}
+                    style={
+                      fulfillmentMethod === "pickup"
+                        ? { backgroundColor: summaryTheme.bg, borderColor: summaryTheme.bg, color: summaryTheme.fg }
+                        : undefined
+                    }
+                    onClick={() => {
+                      setFulfillmentMethod("pickup");
+                      cycleSummaryTheme();
+                    }}
                   >
                     到店自取
                   </Button>
                 </RisoDrop>
-                <RisoDrop active={fulfillmentMethod === "meetup"}>
+                <RisoDrop active={fulfillmentMethod === "meetup"} color={summaryTheme.bg}>
                   <Button
                     type="button"
                     variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
-                    onClick={() => setFulfillmentMethod("meetup")}
+                    style={
+                      fulfillmentMethod === "meetup"
+                        ? { backgroundColor: summaryTheme.bg, borderColor: summaryTheme.bg, color: summaryTheme.fg }
+                        : undefined
+                    }
+                    onClick={() => {
+                      setFulfillmentMethod("meetup");
+                      cycleSummaryTheme();
+                    }}
                   >
                     面交
                   </Button>
@@ -745,16 +793,32 @@ export default function NewOrderPage() {
                 <Button
                   type="button"
                   variant={method === "stripe" ? "default" : "outline"}
-                  className={method === "stripe" ? undefined : "border-current text-current hover:bg-current/10"}
-                  onClick={() => setMethod("stripe")}
+                  className={method === "stripe" ? "hover:opacity-90" : "border-current text-current hover:bg-current/10"}
+                  style={
+                    method === "stripe"
+                      ? { backgroundColor: summaryTheme.fg, borderColor: summaryTheme.fg, color: summaryTheme.bg }
+                      : undefined
+                  }
+                  onClick={() => {
+                    setMethod("stripe");
+                    cycleSummaryTheme();
+                  }}
                 >
                   Stripe
                 </Button>
                 <Button
                   type="button"
                   variant={method === "payme" ? "default" : "outline"}
-                  className={method === "payme" ? undefined : "border-current text-current hover:bg-current/10"}
-                  onClick={() => setMethod("payme")}
+                  className={method === "payme" ? "hover:opacity-90" : "border-current text-current hover:bg-current/10"}
+                  style={
+                    method === "payme"
+                      ? { backgroundColor: summaryTheme.fg, borderColor: summaryTheme.fg, color: summaryTheme.bg }
+                      : undefined
+                  }
+                  onClick={() => {
+                    setMethod("payme");
+                    cycleSummaryTheme();
+                  }}
                 >
                   {paymeReady ? "PayMe" : "PayMe 待設定"}
                 </Button>
@@ -773,13 +837,21 @@ export default function NewOrderPage() {
               </Button>
             ) : null}
             {step < 3 ? (
-              <Button type="button" disabled={loading || !canAdvance} onClick={goNext}>
+              <Button
+                type="button"
+                disabled={loading || !canAdvance}
+                onClick={goNext}
+                className="hover:opacity-90"
+                style={{ backgroundColor: summaryTheme.fg, borderColor: summaryTheme.fg, color: summaryTheme.bg }}
+              >
                 下一步
               </Button>
             ) : (
               <Button
                 disabled={submitting || loading || (method === "payme" && !paymeReady)}
                 onClick={() => void submit()}
+                className="hover:opacity-90"
+                style={{ backgroundColor: summaryTheme.fg, borderColor: summaryTheme.fg, color: summaryTheme.bg }}
               >
                 {submitLabel(submitting, method, paymeReady)}
               </Button>
@@ -791,7 +863,7 @@ export default function NewOrderPage() {
   );
 }
 
-function StepIndicator({ current }: { current: OrderStepId }) {
+function StepIndicator({ current, accent }: { current: OrderStepId; accent: string }) {
   return (
     <nav className="mt-8 mb-2" aria-label="下單步驟">
       <ol className="grid grid-cols-3 bg-foreground">
@@ -801,9 +873,15 @@ function StepIndicator({ current }: { current: OrderStepId }) {
             <li
               key={item.id}
               aria-current={currentStep ? "step" : undefined}
-              className={`border border-foreground bg-card px-3 py-4 sm:px-4 ${currentStep ? "border-4 border-primary" : ""}`}
+              className={`border border-foreground bg-card px-3 py-4 sm:px-4 ${currentStep ? "border-4" : ""}`}
+              style={currentStep ? { borderColor: accent } : undefined}
             >
-              <span className="block text-xs font-black tracking-[0.18em] text-primary">0{item.id}</span>
+              <span
+                className="block text-xs font-black tracking-[0.18em]"
+                style={{ color: currentStep ? accent : undefined }}
+              >
+                0{item.id}
+              </span>
               <span className="mt-2 block text-sm font-black sm:text-xl">{item.title}</span>
             </li>
           );
