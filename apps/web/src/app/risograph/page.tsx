@@ -11,6 +11,25 @@ export const metadata: Metadata = {
   description: "孔版印刷和數碼印刷不一樣。了解模版、專色、套印偏差，以及下單時需要準備的檔案。",
 };
 
+const INK_FRAMES = [
+  { src: "/studio/ink-bottles.webp", alt: "洋紅、青、黃墨水" },
+  { src: "/studio/drum-separation.webp", alt: "色鼓與分色" },
+] as const;
+
+const WIDE_PRINTS = [
+  { src: "/studio/print-surf.webp", alt: "粉紅太陽下的衝浪" },
+  { src: "/studio/print-palm-moon.webp", alt: "月亮與棕櫚" },
+  { src: "/studio/print-palm-night.webp", alt: "夜晚的棕櫚與月亮" },
+  { src: "/studio/print-beach.webp", alt: "陽光下的沙灘" },
+] as const;
+
+const FINISHED_PRINTS = [
+  { src: "/studio/print-cat.webp", alt: "窗台上的貓" },
+  { src: "/studio/print-flowers.webp", alt: "綠橙紫花卉" },
+  { src: "/studio/print-tram.webp", alt: "雨中的香港電車" },
+  { src: "/studio/print-party.webp", alt: "派對人潮" },
+] as const;
+
 function Section({ en, zh, children }: { en: string; zh: string; children: ReactNode }) {
   return (
     <section className="mt-32 md:mt-36">
@@ -67,12 +86,11 @@ export default function RisographIntroPage() {
         </Section>
       </article>
 
-      <PngFrame
-        bare
-        alt="孔版印刷機"
-        src="/studio/riso-machine.webp"
-        className="h-[min(70vh,40rem)] min-h-72 w-full"
-      />
+      <section className="grid w-full gap-2 py-2 md:grid-cols-2">
+        {INK_FRAMES.map((frame) => (
+          <PngFrame key={frame.src} bare alt={frame.alt} src={frame.src} className="aspect-[4/3] w-full" />
+        ))}
+      </section>
 
       <article className="riso-intro mx-auto w-full max-w-[980px] px-[clamp(1.75rem,8vw,5.5rem)] py-8 md:py-12">
         <Section en="Coloring" zh="疊色">
@@ -90,10 +108,15 @@ export default function RisographIntroPage() {
 
       <PngFrame
         bare
-        alt="孔版分色鼓"
-        src="/studio/drum-separation.webp"
+        alt="孔版印刷機"
+        src="/studio/riso-machine.webp"
         className="h-[min(70vh,40rem)] min-h-72 w-full"
       />
+
+      <section className="grid w-full md:grid-cols-2">
+        <PngFrame bare alt="成品與小誌" src="/studio/prints-table.webp" className="h-full min-h-80 w-full" />
+        <PngFrame bare alt="孔版印刷工作室" src="/studio/studio-workshop.webp" className="h-full min-h-80 w-full" />
+      </section>
 
       <article className="riso-intro mx-auto w-full max-w-[980px] px-[clamp(1.75rem,8vw,5.5rem)] py-8 md:py-12">
         <Section en="Output" zh="檔案">
@@ -114,8 +137,31 @@ export default function RisographIntroPage() {
             紙張靠滾輪送進機器。色塊濃、面積大時，紙面有時會留下滾輪經過的痕跡。這是孔版常見現象，設計時可以預留一點空間，或接受它作為印刷質感。
           </p>
         </Section>
+      </article>
 
-        <div className="mt-28 flex flex-col gap-6 pb-24 md:pb-32">
+      <section className="grid gap-8 py-14 md:py-16">
+        <div className="page-wrap flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+          <h2 className="text-4xl font-black leading-none md:text-6xl">印刷成品</h2>
+          <p className="max-w-sm text-sm leading-relaxed">這些是工作室現有的印件，可以看到專色、疊色和孔版的質感。</p>
+        </div>
+        <ul className="grid w-full gap-2">
+          {WIDE_PRINTS.map((frame) => (
+            <li key={frame.src}>
+              <PngFrame bare alt={frame.alt} src={frame.src} className="aspect-[2/1] w-full md:aspect-[21/8]" />
+            </li>
+          ))}
+        </ul>
+        <ul className="grid w-full grid-cols-2 gap-2 md:grid-cols-4">
+          {FINISHED_PRINTS.map((frame) => (
+            <li key={frame.src}>
+              <PngFrame bare alt={frame.alt} src={frame.src} className="aspect-square w-full" />
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="riso-intro mx-auto w-full max-w-[980px] px-[clamp(1.75rem,8vw,5.5rem)]">
+        <div className="mt-16 flex flex-col gap-6 pb-24 md:mt-20 md:pb-32">
           <p className="font-display text-sm tracking-[0.2em] uppercase">{STUDIO_NAME}</p>
           <div>
             <Button asChild>
@@ -123,7 +169,7 @@ export default function RisographIntroPage() {
             </Button>
           </div>
         </div>
-      </article>
+      </div>
     </main>
   );
 }
