@@ -15,12 +15,12 @@ export function InkSwatch({
 }) {
   return (
     <span
-      className={`grid aspect-square place-content-center text-center break-words ${compact ? "gap-0.5 border-2 p-1.5" : "gap-1 p-3"} ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
+      className={`grid aspect-square place-content-center text-center break-words ${compact ? "gap-0.5 border-2 p-1.5" : "gap-2 p-4"} ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
       style={{ backgroundColor: hex, color: label }}
     >
-      <span className={`font-black leading-tight ${compact ? "text-[11px]" : "text-base"}`}>{classic}</span>
-      <span className={`leading-tight ${compact ? "text-[9px]" : "text-[11px]"}`}>{name}</span>
-      <span className={`font-mono tracking-wide ${compact ? "text-[8px]" : "text-[10px]"}`}>{hex}</span>
+      <span className={`font-black leading-tight ${compact ? "text-[11px]" : "text-xl"}`}>{classic}</span>
+      <span className={`font-black leading-tight ${compact ? "text-[9px]" : "text-lg"}`}>{name}</span>
+      <span className={`font-mono tracking-wide ${compact ? "text-[8px]" : "text-xs"}`}>{hex}</span>
     </span>
   );
 }

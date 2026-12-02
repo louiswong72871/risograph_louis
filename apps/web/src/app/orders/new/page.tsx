@@ -328,7 +328,7 @@ export default function NewOrderPage() {
           <>
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="紙張" />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
                 {PAPER_OPTIONS.map((item) => {
                   const selected = paperSize === item.size;
                   return (
@@ -337,7 +337,7 @@ export default function NewOrderPage() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setPaperSize(item.size)}
-                      className={`order-option-item flex flex-col gap-2 bg-card p-2 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
+                      className="order-option-item flex flex-col items-center gap-3 bg-transparent p-0 text-center"
                     >
                       <span className="relative block h-36 w-full sm:h-44">
                         <Image
@@ -349,7 +349,10 @@ export default function NewOrderPage() {
                           className="object-contain"
                         />
                       </span>
-                      <span className="text-center text-sm font-black">{item.label}</span>
+                      <span className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2 border-primary text-primary" : "border-b-2 border-transparent"}`}>
+                        <span className="text-base font-black">{item.label}</span>
+                        {item.mm ? <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span> : null}
+                      </span>
                     </button>
                   );
                 })}
@@ -390,7 +393,7 @@ export default function NewOrderPage() {
             </section>
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="墨色" />
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-6 sm:grid-cols-4 lg:gap-8">
                 {INK_COLORS.map((color) => {
                   const selected = selectedColors.includes(color.id);
                   return (
@@ -590,7 +593,7 @@ export default function NewOrderPage() {
           </section>
         ) : null}
       </div>
-      <aside className="bg-secondary text-secondary-foreground lg:sticky lg:top-[var(--site-header,0px)] lg:self-start">
+      <aside className="bg-secondary text-secondary-foreground lg:mt-10 lg:sticky lg:top-[calc(var(--site-header,0px)+2.5rem)] lg:self-start">
         <div className="grid gap-6 px-6 py-8">
           <h2 className="text-2xl font-black">訂單摘要</h2>
           <dl className="grid gap-5">
