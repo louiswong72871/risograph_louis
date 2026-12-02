@@ -32,6 +32,7 @@ export type OrderWizardDraft = {
   inkColorCount: number;
   copyQuantity: number;
   file: OrderArtworkInput | null;
+  proofFile: OrderArtworkInput | null;
   signedIn: boolean;
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
@@ -52,19 +53,29 @@ export function paymentControlsVisible(step: OrderStepId): boolean {
 export function validatePrintConditions(
   input: Pick<
     OrderWizardDraft,
-    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "copyQuantity" | "file"
+    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "copyQuantity" | "file" | "proofFile"
   >,
 ): { ok: true } | { ok: false; error: string } {
   if (input.inkColorCount < 1 || input.inkColorCount > 3) {
     return { ok: false, error: "請選 1 到 3 色。" };
   }
-  if (!input.file) return { ok: false, error: "請選擇稿件。" };
+  if (!input.file) return { ok: false, error: "請選擇分色稿（PDF 或 AI）。" };
   const upload = validateUploadRequest({
     fileName: input.file.fileName,
     contentType: input.file.contentType,
     sizeBytes: input.file.sizeBytes,
   });
   if (!upload.ok) return upload;
+  if (!input.proofFile) return { ok: false, error: "請上傳完稿預覽 PNG，方便對照最終效果。" };
+  const proof = validateUploadRequest(
+    {
+      fileName: input.proofFile.fileName,
+      contentType: input.proofFile.contentType,
+      sizeBytes: input.proofFile.sizeBytes,
+    },
+    "proof",
+  );
+  if (!proof.ok) return proof;
   const quote = validateQuoteInput({
     paperSize: input.paperSize,
     inkColorCount: input.inkColorCount,

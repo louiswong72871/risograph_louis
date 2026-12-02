@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { InkSwatch } from "@/components/ink-swatch";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
+import { RisoDrop } from "@/components/riso-drop";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,7 +40,7 @@ import {
   validateQuoteInput,
   type QuoteInput,
 } from "@/lib/pricing";
-import { validateUploadRequest } from "@/lib/upload-validation";
+import { contentTypeForUpload, validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 if (typeof window !== "undefined") {
@@ -82,6 +83,36 @@ function pickSummaryTheme() {
   return SUMMARY_THEMES[Math.floor(Math.random() * SUMMARY_THEMES.length)];
 }
 
+
+async function presignAndUpload(file: File, kind: "artwork" | "proof") {
+  const contentType = contentTypeForUpload(file, kind);
+  const presignResponse = await fetch("/api/uploads/presign", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind }),
+  });
+  const presign = (await presignResponse.json()) as {
+    error?: string;
+    demo?: boolean;
+    uploadUrl?: string | null;
+    headers?: Record<string, string>;
+    objectKey?: string;
+    safeFileName?: string;
+  };
+  if (!presignResponse.ok || !presign.objectKey) {
+    throw new Error(presign.error ?? "無法準備上傳。");
+  }
+  if (presign.uploadUrl) {
+    const uploadResponse = await fetch(presign.uploadUrl, {
+      method: "PUT",
+      headers: presign.headers,
+      body: file,
+    });
+    if (!uploadResponse.ok) throw new Error(kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。");
+  }
+  return presign;
+}
+
 export default function NewOrderPage() {
   const { user, loading, config } = useStudio();
   const router = useRouter();
@@ -94,6 +125,7 @@ export default function NewOrderPage() {
   const [selectedColors, setSelectedColors] = useState<InkColorId[]>(["black"]);
   const [copyQuantity, setCopyQuantity] = useState(50);
   const [file, setFile] = useState<File | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [colorMessage, setColorMessage] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
@@ -131,7 +163,10 @@ export default function NewOrderPage() {
     inkColorCount: selectedColors.length,
     copyQuantity,
     file: file
-      ? { fileName: file.name, contentType: file.type, sizeBytes: file.size }
+      ? { fileName: file.name, contentType: contentTypeForUpload(file, "artwork"), sizeBytes: file.size }
+      : null,
+    proofFile: proofFile
+      ? { fileName: proofFile.name, contentType: contentTypeForUpload(proofFile, "proof"), sizeBytes: proofFile.size }
       : null,
     signedIn: Boolean(user),
     fulfillmentMethod,
@@ -154,14 +189,14 @@ export default function NewOrderPage() {
   }, []);
 
   useEffect(() => {
-    if (!file || (file.type !== "image/png" && file.type !== "image/jpeg")) {
+    if (!proofFile) {
       setPreviewUrl(null);
       return;
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(proofFile);
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [proofFile]);
 
   useEffect(() => {
     if (fulfillAddressEdited) return;
@@ -178,6 +213,7 @@ export default function NewOrderPage() {
     selectedColors,
     copyQuantity,
     file,
+    proofFile,
     fulfillmentMethod,
     fulfillAddress,
     guestName,
@@ -256,29 +292,9 @@ export default function NewOrderPage() {
     try {
       let orderId = createdOrderId;
       if (!orderId) {
-        const presignResponse = await fetch("/api/uploads/presign", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fileName: file.name, contentType: file.type, sizeBytes: file.size }),
-        });
-        const presign = (await presignResponse.json()) as {
-          error?: string;
-          demo?: boolean;
-          uploadUrl?: string | null;
-          headers?: Record<string, string>;
-          objectKey?: string;
-          safeFileName?: string;
-        };
-        if (!presignResponse.ok || !presign.objectKey) {
-          throw new Error(presign.error ?? "無法準備上傳。");
-        }
-        if (presign.uploadUrl) {
-          const uploadResponse = await fetch(presign.uploadUrl, {
-            method: "PUT",
-            headers: presign.headers,
-            body: file,
-          });
-          if (!uploadResponse.ok) throw new Error("檔案上傳失敗。");
+        const presign = await presignAndUpload(file, "artwork");
+        if (proofFile) {
+          await presignAndUpload(proofFile, "proof");
         }
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
@@ -291,7 +307,7 @@ export default function NewOrderPage() {
             inkColorIds: selectedColors,
             copyQuantity: parsedQuote.value.copyQuantity,
             fileName: file.name,
-            contentType: file.type,
+            contentType: contentTypeForUpload(file, "artwork"),
             sizeBytes: file.size,
             objectKey: presign.objectKey,
             fulfillmentMethod,
@@ -359,16 +375,18 @@ export default function NewOrderPage() {
                       onClick={() => setPaperSize(item.size)}
                       className="order-option-item flex flex-col items-center gap-3 bg-transparent p-0 text-center"
                     >
-                      <span className="relative block h-36 w-full sm:h-44">
-                        <Image
-                          src={item.src}
-                          alt={item.alt}
-                          fill
-                          unoptimized
-                          sizes="(min-width: 1024px) 16vw, 40vw"
-                          className="object-contain"
-                        />
-                      </span>
+                      <RisoDrop active={selected} className="h-36 w-full sm:h-44" contentClassName="h-full">
+                        <span className="relative block h-36 w-full sm:h-44">
+                          <Image
+                            src={item.src}
+                            alt={item.alt}
+                            fill
+                            unoptimized
+                            sizes="(min-width: 1024px) 16vw, 40vw"
+                            className="object-contain"
+                          />
+                        </span>
+                      </RisoDrop>
                       <span className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2 border-primary text-primary" : "border-b-2 border-transparent"}`}>
                         <span className="text-base font-black">{item.label}</span>
                         {item.mm ? <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span> : null}
@@ -431,6 +449,7 @@ export default function NewOrderPage() {
                         hex={color.hex}
                         label={color.label}
                         selected={selected}
+                        order={selected ? selectedColors.indexOf(color.id) + 1 : null}
                       />
                     </button>
                   );
@@ -440,29 +459,32 @@ export default function NewOrderPage() {
             </section>
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="印量" />
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-5 sm:grid-cols-3">
                 {COPY_QUANTITIES.map((quantity) => {
                   const selected = copyQuantity === quantity;
                   const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
                   return (
-                    <button
-                      key={quantity}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setCopyQuantity(quantity)}
-                      className={`order-option-item grid gap-2 bg-card p-5 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
-                    >
-                      <span className="text-4xl font-black">{quantity}</span>
-                      <span className="text-xs font-black">張</span>
-                      {priced ? (
-                        <>
-                          <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
-                          <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
-                        </>
-                      ) : (
-                        <span className="text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
-                      )}
-                    </button>
+                    <RisoDrop key={quantity} active={selected}>
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setCopyQuantity(quantity)}
+                        className={`order-option-item flex min-h-[11rem] w-full flex-col items-start bg-card p-5 text-left ${selected ? "border-2 border-primary bg-primary text-primary-foreground" : "border-2 border-foreground"}`}
+                      >
+                        <span className="flex items-baseline gap-2">
+                          <span className="text-4xl font-black leading-none">{quantity}</span>
+                          <span className="text-base font-black">張</span>
+                        </span>
+                        {priced ? (
+                          <span className="mt-auto grid gap-1 pt-6">
+                            <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                            <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
+                          </span>
+                        ) : (
+                          <span className="mt-auto pt-6 text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
+                        )}
+                      </button>
+                    </RisoDrop>
                   );
                 })}
               </div>
@@ -470,23 +492,48 @@ export default function NewOrderPage() {
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="稿件" />
               <div className="grid gap-4">
-                <Input
-                  className="order-option-item"
-                  type="file"
-                  accept="application/pdf,image/png,image/jpeg"
-                  onChange={(event) => {
-                    const next = event.target.files?.[0] ?? null;
-                    setFile(next);
-                    if (!next) return;
-                    const checked = validateUploadRequest({
-                      fileName: next.name,
-                      contentType: next.type,
-                      sizeBytes: next.size,
-                    });
-                    setError(checked.ok ? null : checked.error);
-                  }}
-                />
-                <PngFrame alt={artworkAlt(file?.name)} src={previewUrl} className="order-option-item aspect-[4/3] max-w-sm" />
+                <label className="order-option-item grid gap-3 border-2 border-foreground bg-card p-4">
+                  <span className="text-base font-black">分色稿（PDF / Adobe Illustrator）</span>
+                  <span className="text-sm font-medium">每個專色獨立一層。</span>
+                  <Input
+                    type="file"
+                    accept=".pdf,.ai,application/pdf,application/postscript,application/illustrator"
+                    onChange={(event) => {
+                      const next = event.target.files?.[0] ?? null;
+                      setFile(next);
+                      if (!next) return;
+                      const checked = validateUploadRequest({
+                        fileName: next.name,
+                        contentType: contentTypeForUpload(next, "artwork"),
+                        sizeBytes: next.size,
+                      });
+                      setError(checked.ok ? null : checked.error);
+                    }}
+                  />
+                </label>
+                <label className="order-option-item grid gap-3 border-2 border-foreground bg-card p-4">
+                  <span className="text-base font-black">完稿預覽（PNG）</span>
+                  <span className="text-sm font-medium">用作最終效果參考，可上傳 PNG 或 JPG。</span>
+                  <Input
+                    type="file"
+                    accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                    onChange={(event) => {
+                      const next = event.target.files?.[0] ?? null;
+                      setProofFile(next);
+                      if (!next) return;
+                      const checked = validateUploadRequest(
+                        {
+                          fileName: next.name,
+                          contentType: contentTypeForUpload(next, "proof"),
+                          sizeBytes: next.size,
+                        },
+                        "proof",
+                      );
+                      setError(checked.ok ? null : checked.error);
+                    }}
+                  />
+                </label>
+                {previewUrl ? <PngFrame alt={artworkAlt(proofFile?.name)} src={previewUrl} className="order-option-item aspect-[4/3] max-w-sm" /> : null}
               </div>
             </section>
           </>
@@ -495,21 +542,25 @@ export default function NewOrderPage() {
           <>
             <section className="order-option border-t-2 border-foreground py-8">
               <SectionHeading title="交收" />
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
-                  onClick={() => setFulfillmentMethod("pickup")}
-                >
-                  到店自取
-                </Button>
-                <Button
-                  type="button"
-                  variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
-                  onClick={() => setFulfillmentMethod("meetup")}
-                >
-                  面交
-                </Button>
+              <div className="flex flex-wrap gap-5">
+                <RisoDrop active={fulfillmentMethod === "pickup"}>
+                  <Button
+                    type="button"
+                    variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
+                    onClick={() => setFulfillmentMethod("pickup")}
+                  >
+                    到店自取
+                  </Button>
+                </RisoDrop>
+                <RisoDrop active={fulfillmentMethod === "meetup"}>
+                  <Button
+                    type="button"
+                    variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
+                    onClick={() => setFulfillmentMethod("meetup")}
+                  >
+                    面交
+                  </Button>
+                </RisoDrop>
               </div>
               {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
               {fulfillmentMethod === "meetup" ? (
@@ -577,7 +628,7 @@ export default function NewOrderPage() {
                 <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
                 <dd className="grid grid-cols-3 gap-2">
                   {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
-                  {pickedColors.map((color) => (
+                  {pickedColors.map((color, index) => (
                     <InkSwatch
                       key={color.id}
                       name={color.name}
@@ -585,12 +636,14 @@ export default function NewOrderPage() {
                       hex={color.hex}
                       label={color.label}
                       compact
+                      order={index + 1}
                     />
                   ))}
                 </dd>
               </div>
               <SummaryItem label="印量" value={`${copyQuantity} 張`} />
-              <SummaryItem label="稿件" value={file ? file.name : "未選稿件"} />
+              <SummaryItem label="分色稿" value={file ? file.name : "未選"} />
+              <SummaryItem label="完稿預覽" value={proofFile ? proofFile.name : "未選"} />
               <SummaryItem
                 label="交收"
                 value={
@@ -628,7 +681,7 @@ export default function NewOrderPage() {
               <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
               <dd className="grid grid-cols-3 gap-2">
                 {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
-                {pickedColors.map((color) => (
+                {pickedColors.map((color, index) => (
                   <InkSwatch
                     key={color.id}
                     name={color.name}
@@ -636,6 +689,7 @@ export default function NewOrderPage() {
                     hex={color.hex}
                     label={color.label}
                     compact
+                    order={index + 1}
                   />
                 ))}
               </dd>
@@ -656,8 +710,12 @@ export default function NewOrderPage() {
               </div>
             ) : null}
             <div className="grid gap-1 border-t border-current/40 pt-4">
-              <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
-              <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
+              <dt className="text-xs font-black tracking-[0.16em]">分色稿</dt>
+              <dd className="truncate text-base font-black">{file ? file.name : "未選"}</dd>
+            </div>
+            <div className="grid gap-1 border-t border-current/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">完稿預覽</dt>
+              <dd className="truncate text-base font-black">{proofFile ? proofFile.name : "未選"}</dd>
             </div>
             {step >= 2 ? (
               <div className="grid gap-1 border-t border-current/40 pt-4">

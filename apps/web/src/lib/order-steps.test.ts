@@ -18,6 +18,14 @@ function validArtwork() {
   };
 }
 
+function validProof() {
+  return {
+    fileName: "final-view.png",
+    contentType: "image/png",
+    sizeBytes: 8_000,
+  };
+}
+
 function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft {
   return {
     step: 1,
@@ -27,6 +35,7 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
     inkColorCount: 2,
     copyQuantity: 50,
     file: validArtwork(),
+    proofFile: validProof(),
     signedIn: false,
     fulfillmentMethod: "meetup",
     fulfillAddress: "某街 1 號",
@@ -47,7 +56,11 @@ describe("validatePrintConditions", () => {
     });
     expect(validatePrintConditions(baseDraft({ file: null }))).toEqual({
       ok: false,
-      error: "請選擇稿件。",
+      error: "請選擇分色稿（PDF 或 AI）。",
+    });
+    expect(validatePrintConditions(baseDraft({ proofFile: null }))).toEqual({
+      ok: false,
+      error: "請上傳完稿預覽 PNG，方便對照最終效果。",
     });
     expect(
       validatePrintConditions(

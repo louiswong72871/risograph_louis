@@ -37,7 +37,7 @@ import {
 } from "@/lib/guest-order";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
-import { buildObjectKey, contentTypeFromFileName, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
+import { buildObjectKey, contentTypeFromFileName, isUploadKind, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
   ok: false;
@@ -67,11 +67,15 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
   }> | ServiceError
 > {
   const record = asRecord(body);
-  const upload = validateUploadRequest({
-    fileName: record?.fileName,
-    contentType: record?.contentType,
-    sizeBytes: record?.sizeBytes,
-  });
+  const kind = isUploadKind(record?.kind) ? record.kind : "artwork";
+  const upload = validateUploadRequest(
+    {
+      fileName: record?.fileName,
+      contentType: record?.contentType,
+      sizeBytes: record?.sizeBytes,
+    },
+    kind,
+  );
   if (!upload.ok) return fail(400, upload.error);
 
   const ownerId = actor?.id ?? newGuestOwnerId();

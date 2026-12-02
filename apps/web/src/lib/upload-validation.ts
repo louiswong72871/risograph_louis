@@ -1,30 +1,73 @@
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
-const ALLOWED_TYPES: Record<string, readonly string[]> = {
+export type UploadKind = "artwork" | "proof";
+
+const ARTWORK_TYPES: Record<string, readonly string[]> = {
   "application/pdf": ["pdf"],
+  "application/postscript": ["ai"],
+  "application/illustrator": ["ai"],
+  "application/vnd.adobe.illustrator": ["ai"],
+};
+
+const PROOF_TYPES: Record<string, readonly string[]> = {
   "image/png": ["png"],
   "image/jpeg": ["jpg", "jpeg"],
 };
+
+const AI_CONTENT_TYPES = new Set([
+  "",
+  "application/octet-stream",
+  "application/zip",
+  "application/pdf",
+  "application/postscript",
+  "application/illustrator",
+  "application/vnd.adobe.illustrator",
+]);
 
 export type UploadValidation =
   | { ok: true; contentType: string; safeFileName: string }
   | { ok: false; error: string };
 
-export function validateUploadRequest(input: {
-  fileName: unknown;
-  contentType: unknown;
-  sizeBytes: unknown;
-}): UploadValidation {
+function typeTable(kind: UploadKind): Record<string, readonly string[]> {
+  return kind === "proof" ? PROOF_TYPES : ARTWORK_TYPES;
+}
+
+function resolveContentType(kind: UploadKind, contentType: string, extension: string): string | null {
+  const raw = contentType.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (kind === "artwork" && extension === "ai") {
+    if (!AI_CONTENT_TYPES.has(raw)) return null;
+    return raw === "application/pdf" ? "application/pdf" : "application/illustrator";
+  }
+  const allowed = typeTable(kind)[raw];
+  if (!allowed || !allowed.includes(extension)) return null;
+  return raw;
+}
+
+function kindError(kind: UploadKind): string {
+  return kind === "proof"
+    ? "完稿預覽只接受 PNG 或 JPG。"
+    : "分色稿只接受 PDF 或 Adobe Illustrator（.ai），請按專色分層。";
+}
+
+function extensionError(kind: UploadKind): string {
+  return kind === "proof"
+    ? "副檔名必須與檔案類型相符（png、jpg）。"
+    : "副檔名必須與檔案類型相符（pdf、ai）。";
+}
+
+export function validateUploadRequest(
+  input: {
+    fileName: unknown;
+    contentType: unknown;
+    sizeBytes: unknown;
+  },
+  kind: UploadKind = "artwork",
+): UploadValidation {
   if (typeof input.fileName !== "string" || input.fileName.trim() === "") {
     return { ok: false, error: "請提供檔名。" };
   }
   if (typeof input.contentType !== "string") {
     return { ok: false, error: "請提供檔案類型。" };
-  }
-  const contentType = input.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
-  const extensions = ALLOWED_TYPES[contentType];
-  if (!extensions) {
-    return { ok: false, error: "只接受 PDF、PNG 或 JPG。" };
   }
   if (typeof input.sizeBytes !== "number" || !Number.isInteger(input.sizeBytes) || input.sizeBytes <= 0) {
     return { ok: false, error: "檔案大小不正確。" };
@@ -39,9 +82,12 @@ export function validateUploadRequest(input: {
   }
   const dot = baseName.lastIndexOf(".");
   const extension = dot >= 0 ? baseName.slice(dot + 1).toLowerCase() : "";
-  if (!extensions.includes(extension)) {
-    return { ok: false, error: "副檔名必須與檔案類型相符（pdf、png、jpg）。" };
+  const contentType = resolveContentType(kind, input.contentType, extension);
+  if (!contentType) {
+    const raw = input.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
+    return { ok: false, error: typeTable(kind)[raw] ? extensionError(kind) : kindError(kind) };
   }
+
   const stem = baseName.slice(0, dot);
   const safeStem = stem
     .normalize("NFKC")
@@ -51,7 +97,7 @@ export function validateUploadRequest(input: {
   return {
     ok: true,
     contentType,
-    safeFileName: `${safeStem || "artwork"}.${extension}`,
+    safeFileName: `${safeStem || (kind === "proof" ? "proof" : "artwork")}.${extension}`,
   };
 }
 
@@ -82,6 +128,8 @@ export function contentTypeFromFileName(fileName: string | null | undefined): st
   switch (extension) {
     case "pdf":
       return "application/pdf";
+    case "ai":
+      return "application/illustrator";
     case "png":
       return "image/png";
     case "jpg":
@@ -90,4 +138,12 @@ export function contentTypeFromFileName(fileName: string | null | undefined): st
     default:
       return null;
   }
+}
+
+export function contentTypeForUpload(file: { name: string; type: string }, kind: UploadKind = "artwork"): string {
+  return file.type || contentTypeFromFileName(file.name) || (kind === "artwork" ? "application/illustrator" : "image/png");
+}
+
+export function isUploadKind(value: unknown): value is UploadKind {
+  return value === "artwork" || value === "proof";
 }
