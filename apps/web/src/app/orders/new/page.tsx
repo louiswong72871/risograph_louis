@@ -753,6 +753,7 @@ export default function NewOrderPage() {
                     label={color.label}
                     compact
                     order={index + 1}
+                    borderColor="#FFFFFF"
                   />
                 ))}
               </dd>

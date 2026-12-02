@@ -6,6 +6,7 @@ export function InkSwatch({
   selected = false,
   compact = false,
   order = null,
+  borderColor,
 }: {
   name: string;
   classic: string;
@@ -14,12 +15,15 @@ export function InkSwatch({
   selected?: boolean;
   compact?: boolean;
   order?: number | null;
+  borderColor?: string;
 }) {
   if (compact) {
     return (
       <span
-        className={`grid aspect-square place-content-center text-center break-words gap-0.5 border-2 p-1.5 ${selected ? "border-primary" : "border-foreground"}`}
-        style={{ backgroundColor: hex, color: label }}
+        className={`grid aspect-square place-content-center text-center break-words gap-0.5 border-2 p-1.5 ${
+          borderColor ? "" : selected ? "border-primary" : "border-foreground"
+        }`}
+        style={{ backgroundColor: hex, color: label, borderColor }}
       >
         {order ? <span className="text-[10px] font-black">{order}</span> : null}
         <span className="text-[11px] font-black leading-tight">{classic}</span>
