@@ -389,14 +389,21 @@ export default function NewOrderPage() {
                       </RisoDrop>
                       <span className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2 border-primary text-primary" : "border-b-2 border-transparent"}`}>
                         <span className="text-base font-black">{item.label}</span>
-                        {item.mm ? <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span> : null}
+                        {item.mm ? (
+                          <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span>
+                        ) : customWidth.trim() && customHeight.trim() ? (
+                          <span className="text-sm font-medium">{customWidth.trim()} × {customHeight.trim()} mm</span>
+                        ) : (
+                          <span className="text-sm font-medium">請輸入寬 × 高</span>
+                        )}
                       </span>
                     </button>
                   );
                 })}
               </div>
               {paperSize === "custom" ? (
-                <div className="mt-4 grid gap-3">
+                <div className="mt-6 grid max-w-xl gap-3">
+                  <p className="text-base font-black">請輸入寬和高（mm）</p>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
                       寬（mm）
@@ -476,9 +483,9 @@ export default function NewOrderPage() {
                           <span className="text-base font-black">張</span>
                         </span>
                         {priced ? (
-                          <span className="mt-auto grid gap-1 pt-6">
-                            <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                          <span className="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-6">
                             <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
+                            <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
                           </span>
                         ) : (
                           <span className="mt-auto pt-6 text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
@@ -661,7 +668,15 @@ export default function NewOrderPage() {
                   <SummaryItem label="電話" value={guestPhone.trim() || "未填"} />
                 </>
               ) : null}
-              {quote ? <SummaryItem label="合計" value={formatHkd(quote.revenueCents)} /> : null}
+              {quote && quoteInput ? (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t-2 border-foreground pt-4">
+                  <span>
+                    <span className="block text-xs font-black tracking-[0.16em]">合計</span>
+                    <span className="mt-1 block text-base font-black">{formatHkd(quote.revenueCents)}</span>
+                  </span>
+                  <span className="text-sm font-black">每張 {formatHkd(priceFor(quoteInput, copyQuantity).unitCents)}</span>
+                </div>
+              ) : null}
             </dl>
           </section>
         ) : null}
@@ -698,17 +713,6 @@ export default function NewOrderPage() {
               <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
               <dd className="text-base font-black">{copyQuantity} 張</dd>
             </div>
-            {quoteInput ? (
-              <div className="grid gap-1 border-t border-current/40 pt-4">
-                <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
-                <dd className="text-base font-black">
-                  {formatHkd(
-                    paperPricePerCopyCents(quoteInput) +
-                      quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-                  )}
-                </dd>
-              </div>
-            ) : null}
             <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">分色稿</dt>
               <dd className="truncate text-base font-black">{file ? file.name : "未選"}</dd>
@@ -727,8 +731,11 @@ export default function NewOrderPage() {
             ) : null}
           </dl>
           {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
-          {quote ? (
-            <p className="border-t border-current/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
+          {quote && quoteInput ? (
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-current/40 pt-4">
+              <span className="text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</span>
+              <span className="text-base font-black">每張 {formatHkd(priceFor(quoteInput, copyQuantity).unitCents)}</span>
+            </p>
           ) : null}
           {error ? <p className="text-sm font-bold">{error}</p> : null}
           {showPayment ? (
