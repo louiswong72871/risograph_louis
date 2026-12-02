@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { InkSwatch } from "@/components/ink-swatch";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
+import { RisoDrop } from "@/components/riso-drop";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,18 @@ import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod 
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
+  canStartCheckout,
+  COPY_QUANTITIES,
+  goToNextOrderStep,
+  goToPreviousOrderStep,
+  ORDER_STEPS,
+  paymentControlsVisible,
+  validateOrderDetails,
+  validatePrintConditions,
+  type OrderStepId,
+  type OrderWizardDraft,
+} from "@/lib/order-steps";
+import {
   CUSTOM_MIN_SIDE_MM,
   INK_PRICE_PER_COLOR_PER_COPY_CENTS,
   paperPricePerCopyCents,
@@ -27,7 +40,7 @@ import {
   validateQuoteInput,
   type QuoteInput,
 } from "@/lib/pricing";
-import { validateUploadRequest } from "@/lib/upload-validation";
+import { contentTypeForUpload, validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 if (typeof window !== "undefined") {
@@ -54,12 +67,57 @@ const PAPER_OPTIONS: {
   },
 ];
 const MAX_INK_COLORS = 3;
-const COPY_QUANTITIES = [10, 50, 100] as const;
+
+const SUMMARY_THEMES = [
+  { bg: "#FF3B92", fg: "#FEFAF1" },
+  { bg: "#1957D3", fg: "#FEFAF1" },
+  { bg: "#F8DF3F", fg: "#0A2163" },
+  { bg: "#43C2C6", fg: "#0A2163" },
+  { bg: "#FF6C2F", fg: "#FEFAF1" },
+  { bg: "#00A95C", fg: "#FEFAF1" },
+  { bg: "#765BA7", fg: "#FEFAF1" },
+  { bg: "#F15060", fg: "#FEFAF1" },
+] as const;
+
+function pickSummaryTheme() {
+  return SUMMARY_THEMES[Math.floor(Math.random() * SUMMARY_THEMES.length)];
+}
+
+
+async function presignAndUpload(file: File, kind: "artwork" | "proof") {
+  const contentType = contentTypeForUpload(file, kind);
+  const presignResponse = await fetch("/api/uploads/presign", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind }),
+  });
+  const presign = (await presignResponse.json()) as {
+    error?: string;
+    demo?: boolean;
+    uploadUrl?: string | null;
+    headers?: Record<string, string>;
+    objectKey?: string;
+    safeFileName?: string;
+  };
+  if (!presignResponse.ok || !presign.objectKey) {
+    throw new Error(presign.error ?? "無法準備上傳。");
+  }
+  if (presign.uploadUrl) {
+    const uploadResponse = await fetch(presign.uploadUrl, {
+      method: "PUT",
+      headers: presign.headers,
+      body: file,
+    });
+    if (!uploadResponse.ok) throw new Error(kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。");
+  }
+  return presign;
+}
 
 export default function NewOrderPage() {
   const { user, loading, config } = useStudio();
   const router = useRouter();
   const optionsRef = useRef<HTMLDivElement>(null);
+  const [step, setStep] = useState<OrderStepId>(1);
   const [method, setMethod] = useState<CheckoutMethod>("stripe");
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState("");
@@ -67,6 +125,7 @@ export default function NewOrderPage() {
   const [selectedColors, setSelectedColors] = useState<InkColorId[]>(["black"]);
   const [copyQuantity, setCopyQuantity] = useState(50);
   const [file, setFile] = useState<File | null>(null);
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [colorMessage, setColorMessage] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
@@ -76,6 +135,7 @@ export default function NewOrderPage() {
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [summaryTheme, setSummaryTheme] = useState<(typeof SUMMARY_THEMES)[number]>(SUMMARY_THEMES[1]);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const inkColorCount = toInkColorCount(selectedColors.length);
@@ -94,22 +154,72 @@ export default function NewOrderPage() {
     const color = INK_COLORS.find((item) => item.id === id);
     return color ? [color] : [];
   });
+  const paymeReady = Boolean(config?.integrations.payme);
+  const draft: OrderWizardDraft = {
+    step,
+    paperSize,
+    customWidth,
+    customHeight,
+    inkColorCount: selectedColors.length,
+    copyQuantity,
+    file: file
+      ? { fileName: file.name, contentType: contentTypeForUpload(file, "artwork"), sizeBytes: file.size }
+      : null,
+    proofFile: proofFile
+      ? { fileName: proofFile.name, contentType: contentTypeForUpload(proofFile, "proof"), sizeBytes: proofFile.size }
+      : null,
+    signedIn: Boolean(user),
+    fulfillmentMethod,
+    fulfillAddress,
+    guestName,
+    guestEmail,
+    guestPhone,
+    checkoutMethod: method,
+  };
+  const showPayment = paymentControlsVisible(step);
+  const canAdvance =
+    step === 1
+      ? validatePrintConditions(draft).ok
+      : step === 2
+        ? validatePrintConditions(draft).ok && validateOrderDetails(draft).ok
+        : false;
 
   useEffect(() => {
-    if (!file || (file.type !== "image/png" && file.type !== "image/jpeg")) {
+    setSummaryTheme(pickSummaryTheme());
+  }, []);
+
+  useEffect(() => {
+    if (!proofFile) {
       setPreviewUrl(null);
       return;
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(proofFile);
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [file]);
+  }, [proofFile]);
 
   useEffect(() => {
     if (fulfillAddressEdited) return;
     const stored = user?.address?.trim();
     if (stored) setFulfillAddress(stored);
   }, [user, fulfillAddressEdited]);
+
+  useEffect(() => {
+    setCreatedOrderId(null);
+  }, [
+    paperSize,
+    customWidth,
+    customHeight,
+    selectedColors,
+    copyQuantity,
+    file,
+    proofFile,
+    fulfillmentMethod,
+    fulfillAddress,
+    guestName,
+    guestEmail,
+    guestPhone,
+  ]);
 
   useGSAP(
     () => {
@@ -135,7 +245,7 @@ export default function NewOrderPage() {
       });
       return () => motion.revert();
     },
-    { scope: optionsRef },
+    { scope: optionsRef, dependencies: [step] },
   );
 
   function toggleColor(id: InkColorId) {
@@ -152,46 +262,29 @@ export default function NewOrderPage() {
     setSelectedColors([...selectedColors, id]);
   }
 
-  const paymeReady = Boolean(config?.integrations.payme);
+  function goNext() {
+    const result = goToNextOrderStep(draft);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setStep(result.draft.step);
+  }
+
+  function goBack() {
+    setError(null);
+    setStep(goToPreviousOrderStep(draft).step);
+  }
 
   async function submit() {
-    if (!inkColorCount) {
-      setError("請選 1 到 3 色。");
+    const checkoutReady = canStartCheckout(draft, paymeReady);
+    if (!checkoutReady.ok) {
+      setError(checkoutReady.error);
       return;
     }
-    if (!file) {
-      setError("請選擇稿件。");
-      return;
-    }
-    const uploadCheck = validateUploadRequest({
-      fileName: file.name,
-      contentType: file.type,
-      sizeBytes: file.size,
-    });
-    if (!uploadCheck.ok) {
-      setError(uploadCheck.error);
-      return;
-    }
-    if (!fulfillmentMethod) {
-      setError("請選擇交收方式。");
-      return;
-    }
-    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
-      setError("請填寫面交地址。");
-      return;
-    }
-    if (!user) {
-      if (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim()) {
-        setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
-        return;
-      }
-    }
-    if (!parsedQuote.ok) {
-      setError(parsedQuote.error);
-      return;
-    }
-    if (method === "payme" && !paymeReady) {
-      setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
+    if (!inkColorCount || !file || !fulfillmentMethod || !parsedQuote.ok) {
+      setError("請先完成前面的步驟，再到付款。");
       return;
     }
     setSubmitting(true);
@@ -199,29 +292,9 @@ export default function NewOrderPage() {
     try {
       let orderId = createdOrderId;
       if (!orderId) {
-        const presignResponse = await fetch("/api/uploads/presign", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ fileName: file.name, contentType: file.type, sizeBytes: file.size }),
-        });
-        const presign = (await presignResponse.json()) as {
-          error?: string;
-          demo?: boolean;
-          uploadUrl?: string | null;
-          headers?: Record<string, string>;
-          objectKey?: string;
-          safeFileName?: string;
-        };
-        if (!presignResponse.ok || !presign.objectKey) {
-          throw new Error(presign.error ?? "無法準備上傳。");
-        }
-        if (presign.uploadUrl) {
-          const uploadResponse = await fetch(presign.uploadUrl, {
-            method: "PUT",
-            headers: presign.headers,
-            body: file,
-          });
-          if (!uploadResponse.ok) throw new Error("檔案上傳失敗。");
+        const presign = await presignAndUpload(file, "artwork");
+        if (proofFile) {
+          await presignAndUpload(proofFile, "proof");
         }
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
@@ -234,7 +307,7 @@ export default function NewOrderPage() {
             inkColorIds: selectedColors,
             copyQuantity: parsedQuote.value.copyQuantity,
             fileName: file.name,
-            contentType: file.type,
+            contentType: contentTypeForUpload(file, "artwork"),
             sizeBytes: file.size,
             objectKey: presign.objectKey,
             fulfillmentMethod,
@@ -273,172 +346,357 @@ export default function NewOrderPage() {
     }
   }
 
+  const paperLabel =
+    paper.size === "custom"
+      ? quoteInput?.widthMm != null && quoteInput.heightMm != null
+        ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
+        : "自訂"
+      : `${paper.label} · ${paper.mm}`;
+
   return (
     <main className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-stretch">
       <div ref={optionsRef} className="page-pad pb-16 pt-10">
         <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
         <h1 className="misregister-lg mt-3 max-w-4xl text-6xl font-black leading-[0.9] md:text-8xl">建立印單</h1>
         <p className="mt-4 max-w-xl">{STUDIO_TAGLINE}</p>
-        <section className="order-option border-t-2 border-foreground py-8">
-          <SectionHeading index="01" title="紙張" />
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {PAPER_OPTIONS.map((item) => {
-              const selected = paperSize === item.size;
-              return (
-                <button
-                  key={item.size}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setPaperSize(item.size)}
-                  className={`order-option-item flex flex-col gap-2 bg-card p-2 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
-                >
-                  <span className="relative block h-36 w-full sm:h-44">
-                    <Image
-                      src={item.src}
-                      alt={item.alt}
-                      fill
-                      unoptimized
-                      sizes="(min-width: 1024px) 16vw, 40vw"
-                      className="object-contain"
-                    />
-                  </span>
-                  <span className="text-center text-sm font-black">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {paperSize === "custom" ? (
-            <div className="mt-4 grid gap-3">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
-                  寬（mm）
-                  <Input
-                    id="custom-width-mm"
-                    inputMode="numeric"
-                    min={CUSTOM_MIN_SIDE_MM}
-                    step={1}
-                    type="number"
-                    value={customWidth}
-                    onChange={(event) => setCustomWidth(event.target.value)}
-                  />
-                </label>
-                <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
-                  高（mm）
-                  <Input
-                    id="custom-height-mm"
-                    inputMode="numeric"
-                    min={CUSTOM_MIN_SIDE_MM}
-                    step={1}
-                    type="number"
-                    value={customHeight}
-                    onChange={(event) => setCustomHeight(event.target.value)}
-                  />
-                </label>
+        <StepIndicator current={step} />
+        {step === 1 ? (
+          <>
+            <section className="order-option border-t-2 border-foreground py-8">
+              <SectionHeading title="紙張" />
+              <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
+                {PAPER_OPTIONS.map((item) => {
+                  const selected = paperSize === item.size;
+                  return (
+                    <button
+                      key={item.size}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setPaperSize(item.size)}
+                      className="order-option-item flex flex-col items-center gap-3 bg-transparent p-0 text-center"
+                    >
+                      <RisoDrop active={selected} className="h-36 w-full sm:h-44" contentClassName="h-full">
+                        <span className="relative block h-36 w-full sm:h-44">
+                          <Image
+                            src={item.src}
+                            alt={item.alt}
+                            fill
+                            unoptimized
+                            sizes="(min-width: 1024px) 16vw, 40vw"
+                            className="object-contain"
+                          />
+                        </span>
+                      </RisoDrop>
+                      <span className={`flex flex-col items-center gap-0.5 pb-1 ${selected ? "border-b-2 border-primary text-primary" : "border-b-2 border-transparent"}`}>
+                        <span className="text-base font-black">{item.label}</span>
+                        {item.mm ? (
+                          <span className="text-sm font-medium">{item.mm.replace("×", " × ")} mm</span>
+                        ) : customWidth.trim() && customHeight.trim() ? (
+                          <span className="text-sm font-medium">{customWidth.trim()} × {customHeight.trim()} mm</span>
+                        ) : (
+                          <span className="text-sm font-medium">請輸入寬 × 高</span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              {quoteError && paperSize === "custom" ? (
-                <p className="text-sm font-black text-destructive">{quoteError}</p>
+              {paperSize === "custom" ? (
+                <div className="mt-6 grid max-w-xl gap-3">
+                  <p className="text-base font-black">請輸入寬和高（mm）</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
+                      寬（mm）
+                      <Input
+                        id="custom-width-mm"
+                        inputMode="numeric"
+                        min={CUSTOM_MIN_SIDE_MM}
+                        step={1}
+                        type="number"
+                        value={customWidth}
+                        onChange={(event) => setCustomWidth(event.target.value)}
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
+                      高（mm）
+                      <Input
+                        id="custom-height-mm"
+                        inputMode="numeric"
+                        min={CUSTOM_MIN_SIDE_MM}
+                        step={1}
+                        type="number"
+                        value={customHeight}
+                        onChange={(event) => setCustomHeight(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                  {quoteError && paperSize === "custom" ? (
+                    <p className="text-sm font-black text-destructive">{quoteError}</p>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-          ) : null}
-        </section>
-        <section className="order-option border-t-2 border-foreground py-8">
-          <SectionHeading index="02" title="墨色" />
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {INK_COLORS.map((color) => {
-              const selected = selectedColors.includes(color.id);
-              return (
-                <button
-                  key={color.id}
-                  type="button"
-                  aria-pressed={selected}
-                  aria-label={`${color.classic} ${color.name} ${color.hex}`}
-                  onClick={() => toggleColor(color.id)}
-                  className="order-option-item"
-                >
-                  <InkSwatch
-                    name={color.name}
-                    classic={color.classic}
-                    hex={color.hex}
-                    label={color.label}
-                    selected={selected}
+            </section>
+            <section className="order-option border-t-2 border-foreground py-8">
+              <SectionHeading title="墨色" />
+              <div className="grid grid-cols-2 gap-6 sm:grid-cols-4 lg:gap-8">
+                {INK_COLORS.map((color) => {
+                  const selected = selectedColors.includes(color.id);
+                  return (
+                    <button
+                      key={color.id}
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`${color.classic} ${color.name} ${color.hex}`}
+                      onClick={() => toggleColor(color.id)}
+                      className="order-option-item"
+                    >
+                      <InkSwatch
+                        name={color.name}
+                        classic={color.classic}
+                        hex={color.hex}
+                        label={color.label}
+                        selected={selected}
+                        order={selected ? selectedColors.indexOf(color.id) + 1 : null}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+              {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
+            </section>
+            <section className="order-option border-t-2 border-foreground py-8">
+              <SectionHeading title="印量" />
+              <div className="grid gap-5 sm:grid-cols-3">
+                {COPY_QUANTITIES.map((quantity) => {
+                  const selected = copyQuantity === quantity;
+                  const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
+                  return (
+                    <RisoDrop key={quantity} active={selected}>
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setCopyQuantity(quantity)}
+                        className={`order-option-item flex min-h-[11rem] w-full flex-col items-start bg-card p-5 text-left ${selected ? "border-2 border-primary bg-primary text-primary-foreground" : "border-2 border-foreground"}`}
+                      >
+                        <span className="flex items-baseline gap-2">
+                          <span className="text-4xl font-black leading-none">{quantity}</span>
+                          <span className="text-base font-black">張</span>
+                        </span>
+                        {priced ? (
+                          <span className="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-6">
+                            <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
+                            <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                          </span>
+                        ) : (
+                          <span className="mt-auto pt-6 text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
+                        )}
+                      </button>
+                    </RisoDrop>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="order-option border-t-2 border-foreground py-8">
+              <SectionHeading title="稿件" />
+              <div className="grid gap-4">
+                <label className="order-option-item grid gap-3 border-2 border-foreground bg-card p-4">
+                  <span className="text-base font-black">分色稿（PDF / Adobe Illustrator）</span>
+                  <span className="text-sm font-medium">每個專色獨立一層。</span>
+                  <Input
+                    type="file"
+                    accept=".pdf,.ai,application/pdf,application/postscript,application/illustrator"
+                    onChange={(event) => {
+                      const next = event.target.files?.[0] ?? null;
+                      setFile(next);
+                      if (!next) return;
+                      const checked = validateUploadRequest({
+                        fileName: next.name,
+                        contentType: contentTypeForUpload(next, "artwork"),
+                        sizeBytes: next.size,
+                      });
+                      setError(checked.ok ? null : checked.error);
+                    }}
                   />
-                </button>
-              );
-            })}
-          </div>
-          {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
-        </section>
-        <section className="order-option border-t-2 border-foreground py-8">
-          <SectionHeading index="03" title="印量" />
-          <div className="grid gap-3 sm:grid-cols-3">
-            {COPY_QUANTITIES.map((quantity) => {
-              const selected = copyQuantity === quantity;
-              const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
-              return (
-                <button
-                  key={quantity}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setCopyQuantity(quantity)}
-                  className={`order-option-item grid gap-2 bg-card p-5 text-left ${selected ? "border-4 border-primary" : "border-2 border-foreground"}`}
-                >
-                  <span className="text-4xl font-black">{quantity}</span>
-                  <span className="text-xs font-black">張</span>
-                  {priced ? (
-                    <>
-                      <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
-                      <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
-                    </>
-                  ) : (
-                    <span className="text-sm font-black">{inkColorCount ? "請先填尺寸" : "請先選墨色"}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-        <section className="order-option border-t-2 border-foreground py-8">
-          <SectionHeading index="04" title="稿件" />
-          <div className="grid gap-4">
-            <Input
-              className="order-option-item"
-              type="file"
-              accept="application/pdf,image/png,image/jpeg"
-              onChange={(event) => {
-                const next = event.target.files?.[0] ?? null;
-                setFile(next);
-                if (!next) return;
-                const checked = validateUploadRequest({
-                  fileName: next.name,
-                  contentType: next.type,
-                  sizeBytes: next.size,
-                });
-                setError(checked.ok ? null : checked.error);
-              }}
-            />
-            <PngFrame alt={artworkAlt(file?.name)} src={previewUrl} className="order-option-item aspect-[4/3] max-w-sm" />
-          </div>
-        </section>
+                </label>
+                <label className="order-option-item grid gap-3 border-2 border-foreground bg-card p-4">
+                  <span className="text-base font-black">完稿預覽（PNG）</span>
+                  <span className="text-sm font-medium">用作最終效果參考，可上傳 PNG 或 JPG。</span>
+                  <Input
+                    type="file"
+                    accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                    onChange={(event) => {
+                      const next = event.target.files?.[0] ?? null;
+                      setProofFile(next);
+                      if (!next) return;
+                      const checked = validateUploadRequest(
+                        {
+                          fileName: next.name,
+                          contentType: contentTypeForUpload(next, "proof"),
+                          sizeBytes: next.size,
+                        },
+                        "proof",
+                      );
+                      setError(checked.ok ? null : checked.error);
+                    }}
+                  />
+                </label>
+                {previewUrl ? <PngFrame alt={artworkAlt(proofFile?.name)} src={previewUrl} className="order-option-item aspect-[4/3] max-w-sm" /> : null}
+              </div>
+            </section>
+          </>
+        ) : null}
+        {step === 2 ? (
+          <>
+            <section className="order-option border-t-2 border-foreground py-8">
+              <SectionHeading title="交收" />
+              <div className="flex flex-wrap gap-5">
+                <RisoDrop active={fulfillmentMethod === "pickup"}>
+                  <Button
+                    type="button"
+                    variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
+                    onClick={() => setFulfillmentMethod("pickup")}
+                  >
+                    到店自取
+                  </Button>
+                </RisoDrop>
+                <RisoDrop active={fulfillmentMethod === "meetup"}>
+                  <Button
+                    type="button"
+                    variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
+                    onClick={() => setFulfillmentMethod("meetup")}
+                  >
+                    面交
+                  </Button>
+                </RisoDrop>
+              </div>
+              {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+              {fulfillmentMethod === "meetup" ? (
+                <label className="mt-4 grid gap-2 text-sm font-black" htmlFor="fulfill-address">
+                  面交地址
+                  <Input
+                    id="fulfill-address"
+                    value={fulfillAddress}
+                    onChange={(event) => {
+                      setFulfillAddressEdited(true);
+                      setFulfillAddress(event.target.value);
+                    }}
+                  />
+                </label>
+              ) : null}
+            </section>
+            {!user ? (
+              <section className="order-option border-t-2 border-foreground py-8">
+                <SectionHeading title="通知資料" />
+                <p className="mb-4 max-w-xl text-sm">
+                  還沒有帳號的話，建議先
+                  <Link href="/login?next=/orders/new" className="mx-1 underline">
+                    建立會員
+                  </Link>
+                  ，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
+                </p>
+                <div className="grid gap-4">
+                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-name">
+                    稱呼
+                    <Input
+                      id="guest-name"
+                      value={guestName}
+                      onChange={(event) => setGuestName(event.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-email">
+                    電郵
+                    <Input
+                      id="guest-email"
+                      type="email"
+                      value={guestEmail}
+                      onChange={(event) => setGuestEmail(event.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-phone">
+                    電話
+                    <Input
+                      id="guest-phone"
+                      type="tel"
+                      value={guestPhone}
+                      onChange={(event) => setGuestPhone(event.target.value)}
+                    />
+                  </label>
+                </div>
+              </section>
+            ) : null}
+          </>
+        ) : null}
+        {step === 3 ? (
+          <section className="order-option border-t-2 border-foreground py-8">
+            <SectionHeading title="訂單內容" />
+            <dl className="grid gap-5 max-w-xl">
+              <SummaryItem label="紙張" value={paperLabel} />
+              <div className="grid gap-2 border-t-2 border-foreground pt-4">
+                <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
+                <dd className="grid grid-cols-3 gap-2">
+                  {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
+                  {pickedColors.map((color, index) => (
+                    <InkSwatch
+                      key={color.id}
+                      name={color.name}
+                      classic={color.classic}
+                      hex={color.hex}
+                      label={color.label}
+                      compact
+                      order={index + 1}
+                    />
+                  ))}
+                </dd>
+              </div>
+              <SummaryItem label="印量" value={`${copyQuantity} 張`} />
+              <SummaryItem label="分色稿" value={file ? file.name : "未選"} />
+              <SummaryItem label="完稿預覽" value={proofFile ? proofFile.name : "未選"} />
+              <SummaryItem
+                label="交收"
+                value={
+                  fulfillmentMethod
+                    ? fulfillmentMethod === "meetup" && fulfillAddress.trim()
+                      ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
+                      : fulfillmentMethodLabel(fulfillmentMethod)
+                    : "未選"
+                }
+              />
+              {!user ? (
+                <>
+                  <SummaryItem label="稱呼" value={guestName.trim() || "未填"} />
+                  <SummaryItem label="電郵" value={guestEmail.trim() || "未填"} />
+                  <SummaryItem label="電話" value={guestPhone.trim() || "未填"} />
+                </>
+              ) : null}
+              {quote && quoteInput ? (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t-2 border-foreground pt-4">
+                  <span>
+                    <span className="block text-xs font-black tracking-[0.16em]">合計</span>
+                    <span className="mt-1 block text-base font-black">{formatHkd(quote.revenueCents)}</span>
+                  </span>
+                  <span className="text-sm font-black">每張 {formatHkd(priceFor(quoteInput, copyQuantity).unitCents)}</span>
+                </div>
+              ) : null}
+            </dl>
+          </section>
+        ) : null}
       </div>
-      <aside className="bg-secondary text-secondary-foreground lg:sticky lg:top-[var(--site-header,0px)] lg:self-start">
+      <aside
+        className="lg:mt-10 lg:sticky lg:top-[calc(var(--site-header,0px)+2.5rem)] lg:self-start"
+        style={{ backgroundColor: summaryTheme.bg, color: summaryTheme.fg }}
+      >
         <div className="grid gap-6 px-6 py-8">
           <h2 className="text-2xl font-black">訂單摘要</h2>
           <dl className="grid gap-5">
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">紙張</dt>
-              <dd className="text-base font-black">
-                {paper.size === "custom"
-                  ? quoteInput?.widthMm != null && quoteInput.heightMm != null
-                    ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
-                    : "自訂"
-                  : `${paper.label} · ${paper.mm}`}
-              </dd>
+              <dd className="text-base font-black">{paperLabel}</dd>
             </div>
-            <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-2 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
               <dd className="grid grid-cols-3 gap-2">
                 {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
-                {pickedColors.map((color) => (
+                {pickedColors.map((color, index) => (
                   <InkSwatch
                     key={color.id}
                     name={color.name}
@@ -446,157 +704,128 @@ export default function NewOrderPage() {
                     hex={color.hex}
                     label={color.label}
                     compact
+                    order={index + 1}
                   />
                 ))}
               </dd>
             </div>
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
               <dd className="text-base font-black">{copyQuantity} 張</dd>
             </div>
-            {quoteInput ? (
-              <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
-                <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
+            <div className="grid gap-1 border-t border-current/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">分色稿</dt>
+              <dd className="truncate text-base font-black">{file ? file.name : "未選"}</dd>
+            </div>
+            <div className="grid gap-1 border-t border-current/40 pt-4">
+              <dt className="text-xs font-black tracking-[0.16em]">完稿預覽</dt>
+              <dd className="truncate text-base font-black">{proofFile ? proofFile.name : "未選"}</dd>
+            </div>
+            {step >= 2 ? (
+              <div className="grid gap-1 border-t border-current/40 pt-4">
+                <dt className="text-xs font-black tracking-[0.16em]">交收</dt>
                 <dd className="text-base font-black">
-                  {formatHkd(
-                    paperPricePerCopyCents(quoteInput) +
-                      quoteInput.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-                  )}
+                  {fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : "未選"}
                 </dd>
               </div>
             ) : null}
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
-              <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
-              <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
-            </div>
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
-              <dt className="text-xs font-black tracking-[0.16em]">交收</dt>
-              <dd className="text-base font-black">
-                {fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : "未選"}
-              </dd>
-            </div>
           </dl>
-          {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
-          {quote ? (
-            <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
+          {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
+          {quote && quoteInput ? (
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-current/40 pt-4">
+              <span className="text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</span>
+              <span className="text-base font-black">每張 {formatHkd(priceFor(quoteInput, copyQuantity).unitCents)}</span>
+            </p>
           ) : null}
-          {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
-          <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
-            <p className="text-xs font-black tracking-[0.16em]">交收</p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant={fulfillmentMethod === "pickup" ? "default" : "outline"}
-                className={fulfillmentMethod === "pickup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
-                onClick={() => setFulfillmentMethod("pickup")}
-              >
-                到店自取
-              </Button>
-              <Button
-                type="button"
-                variant={fulfillmentMethod === "meetup" ? "default" : "outline"}
-                className={fulfillmentMethod === "meetup" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
-                onClick={() => setFulfillmentMethod("meetup")}
-              >
-                面交
-              </Button>
+          {error ? <p className="text-sm font-bold">{error}</p> : null}
+          {showPayment ? (
+            <div className="grid gap-2 border-t border-current/40 pt-4">
+              <p className="text-xs font-black tracking-[0.16em]">付款</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant={method === "stripe" ? "default" : "outline"}
+                  className={method === "stripe" ? undefined : "border-current text-current hover:bg-current/10"}
+                  onClick={() => setMethod("stripe")}
+                >
+                  Stripe
+                </Button>
+                <Button
+                  type="button"
+                  variant={method === "payme" ? "default" : "outline"}
+                  className={method === "payme" ? undefined : "border-current text-current hover:bg-current/10"}
+                  onClick={() => setMethod("payme")}
+                >
+                  {paymeReady ? "PayMe" : "PayMe 待設定"}
+                </Button>
+              </div>
             </div>
-            {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
-            {fulfillmentMethod === "meetup" ? (
-              <label className="grid gap-1 text-sm font-black" htmlFor="fulfill-address">
-                面交地址
-                <Input
-                  id="fulfill-address"
-                  className="bg-card text-foreground"
-                  value={fulfillAddress}
-                  onChange={(event) => {
-                    setFulfillAddressEdited(true);
-                    setFulfillAddress(event.target.value);
-                  }}
-                />
-              </label>
+          ) : null}
+          <div className="grid gap-2">
+            {step > 1 ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="border-current text-current hover:bg-current/10"
+                onClick={goBack}
+              >
+                上一步
+              </Button>
             ) : null}
-          </div>
-          {!user ? (
-            <div className="grid gap-3 border-t border-[#fefaf1]/40 pt-4">
-              <p className="text-xs font-black tracking-[0.16em]">通知資料</p>
-              <p className="text-sm">
-                還沒有帳號的話，建議先
-                <Link href="/login?next=/orders/new" className="mx-1 underline">
-                  建立會員
-                </Link>
-                ，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
-              </p>
-              <label className="grid gap-1 text-sm font-black" htmlFor="guest-name">
-                稱呼
-                <Input
-                  id="guest-name"
-                  className="bg-card text-foreground"
-                  value={guestName}
-                  onChange={(event) => setGuestName(event.target.value)}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-black" htmlFor="guest-email">
-                電郵
-                <Input
-                  id="guest-email"
-                  type="email"
-                  className="bg-card text-foreground"
-                  value={guestEmail}
-                  onChange={(event) => setGuestEmail(event.target.value)}
-                />
-              </label>
-              <label className="grid gap-1 text-sm font-black" htmlFor="guest-phone">
-                電話
-                <Input
-                  id="guest-phone"
-                  type="tel"
-                  className="bg-card text-foreground"
-                  value={guestPhone}
-                  onChange={(event) => setGuestPhone(event.target.value)}
-                />
-              </label>
-            </div>
-          ) : null}
-          <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
-            <p className="text-xs font-black tracking-[0.16em]">付款</p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant={method === "stripe" ? "default" : "outline"}
-                className={method === "stripe" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
-                onClick={() => setMethod("stripe")}
-              >
-                Stripe
+            {step < 3 ? (
+              <Button type="button" disabled={loading || !canAdvance} onClick={goNext}>
+                下一步
               </Button>
+            ) : (
               <Button
-                type="button"
-                variant={method === "payme" ? "default" : "outline"}
-                className={method === "payme" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
-                onClick={() => setMethod("payme")}
+                disabled={submitting || loading || (method === "payme" && !paymeReady)}
+                onClick={() => void submit()}
               >
-                {paymeReady ? "PayMe" : "PayMe 待設定"}
+                {submitLabel(submitting, method, paymeReady)}
               </Button>
-            </div>
+            )}
           </div>
-          <Button
-            disabled={submitting || loading || (method === "payme" && !paymeReady)}
-            onClick={() => void submit()}
-          >
-            {submitLabel(submitting, method, paymeReady)}
-          </Button>
         </div>
       </aside>
     </main>
   );
 }
 
-function SectionHeading({ index, title, note }: { index: string; title: string; note?: string }) {
+function StepIndicator({ current }: { current: OrderStepId }) {
+  return (
+    <nav className="mt-8 mb-2" aria-label="下單步驟">
+      <ol className="grid grid-cols-3 bg-foreground">
+        {ORDER_STEPS.map((item) => {
+          const currentStep = item.id === current;
+          return (
+            <li
+              key={item.id}
+              aria-current={currentStep ? "step" : undefined}
+              className={`border border-foreground bg-card px-3 py-4 sm:px-4 ${currentStep ? "border-4 border-primary" : ""}`}
+            >
+              <span className="block text-xs font-black tracking-[0.18em] text-primary">0{item.id}</span>
+              <span className="mt-2 block text-sm font-black sm:text-xl">{item.title}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function SectionHeading({ title }: { title: string }) {
   return (
     <div className="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <span className="font-display text-3xl text-primary">{index}</span>
       <h2 className="text-3xl font-black">{title}</h2>
-      {note ? <p className="text-sm">{note}</p> : null}
+    </div>
+  );
+}
+
+function SummaryItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="grid gap-1 border-t-2 border-foreground pt-4">
+      <dt className="text-xs font-black tracking-[0.16em]">{label}</dt>
+      <dd className="text-base font-black">{value}</dd>
     </div>
   );
 }
@@ -633,4 +862,3 @@ function submitLabel(submitting: boolean, method: CheckoutMethod, paymeReady: bo
     }
   }
 }
-
