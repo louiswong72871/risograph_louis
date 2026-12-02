@@ -67,6 +67,21 @@ const PAPER_OPTIONS: {
 ];
 const MAX_INK_COLORS = 3;
 
+const SUMMARY_THEMES = [
+  { bg: "#FF3B92", fg: "#FEFAF1" },
+  { bg: "#1957D3", fg: "#FEFAF1" },
+  { bg: "#F8DF3F", fg: "#0A2163" },
+  { bg: "#43C2C6", fg: "#0A2163" },
+  { bg: "#FF6C2F", fg: "#FEFAF1" },
+  { bg: "#00A95C", fg: "#FEFAF1" },
+  { bg: "#765BA7", fg: "#FEFAF1" },
+  { bg: "#F15060", fg: "#FEFAF1" },
+] as const;
+
+function pickSummaryTheme() {
+  return SUMMARY_THEMES[Math.floor(Math.random() * SUMMARY_THEMES.length)];
+}
+
 export default function NewOrderPage() {
   const { user, loading, config } = useStudio();
   const router = useRouter();
@@ -88,6 +103,7 @@ export default function NewOrderPage() {
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [summaryTheme, setSummaryTheme] = useState<(typeof SUMMARY_THEMES)[number]>(SUMMARY_THEMES[1]);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
   const inkColorCount = toInkColorCount(selectedColors.length);
@@ -132,6 +148,10 @@ export default function NewOrderPage() {
       : step === 2
         ? validatePrintConditions(draft).ok && validateOrderDetails(draft).ok
         : false;
+
+  useEffect(() => {
+    setSummaryTheme(pickSummaryTheme());
+  }, []);
 
   useEffect(() => {
     if (!file || (file.type !== "image/png" && file.type !== "image/jpeg")) {
@@ -593,15 +613,18 @@ export default function NewOrderPage() {
           </section>
         ) : null}
       </div>
-      <aside className="bg-secondary text-secondary-foreground lg:mt-10 lg:sticky lg:top-[calc(var(--site-header,0px)+2.5rem)] lg:self-start">
+      <aside
+        className="lg:mt-10 lg:sticky lg:top-[calc(var(--site-header,0px)+2.5rem)] lg:self-start"
+        style={{ backgroundColor: summaryTheme.bg, color: summaryTheme.fg }}
+      >
         <div className="grid gap-6 px-6 py-8">
           <h2 className="text-2xl font-black">訂單摘要</h2>
           <dl className="grid gap-5">
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">紙張</dt>
               <dd className="text-base font-black">{paperLabel}</dd>
             </div>
-            <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-2 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
               <dd className="grid grid-cols-3 gap-2">
                 {pickedColors.length === 0 ? <p className="col-span-3 text-sm font-black">未選墨色</p> : null}
@@ -617,12 +640,12 @@ export default function NewOrderPage() {
                 ))}
               </dd>
             </div>
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">印量</dt>
               <dd className="text-base font-black">{copyQuantity} 張</dd>
             </div>
             {quoteInput ? (
-              <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <div className="grid gap-1 border-t border-current/40 pt-4">
                 <dt className="text-xs font-black tracking-[0.16em]">每張</dt>
                 <dd className="text-base font-black">
                   {formatHkd(
@@ -632,12 +655,12 @@ export default function NewOrderPage() {
                 </dd>
               </div>
             ) : null}
-            <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-1 border-t border-current/40 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">稿件</dt>
               <dd className="truncate text-base font-black">{file ? file.name : "未選稿件"}</dd>
             </div>
             {step >= 2 ? (
-              <div className="grid gap-1 border-t border-[#fefaf1]/40 pt-4">
+              <div className="grid gap-1 border-t border-current/40 pt-4">
                 <dt className="text-xs font-black tracking-[0.16em]">交收</dt>
                 <dd className="text-base font-black">
                   {fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : "未選"}
@@ -645,19 +668,19 @@ export default function NewOrderPage() {
               </div>
             ) : null}
           </dl>
-          {quoteError ? <p className="text-sm font-black text-accent">{quoteError}</p> : null}
+          {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
           {quote ? (
-            <p className="border-t border-[#fefaf1]/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
+            <p className="border-t border-current/40 pt-4 text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</p>
           ) : null}
-          {error ? <p className="text-sm font-bold text-accent">{error}</p> : null}
+          {error ? <p className="text-sm font-bold">{error}</p> : null}
           {showPayment ? (
-            <div className="grid gap-2 border-t border-[#fefaf1]/40 pt-4">
+            <div className="grid gap-2 border-t border-current/40 pt-4">
               <p className="text-xs font-black tracking-[0.16em]">付款</p>
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant={method === "stripe" ? "default" : "outline"}
-                  className={method === "stripe" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                  className={method === "stripe" ? undefined : "border-current text-current hover:bg-current/10"}
                   onClick={() => setMethod("stripe")}
                 >
                   Stripe
@@ -665,7 +688,7 @@ export default function NewOrderPage() {
                 <Button
                   type="button"
                   variant={method === "payme" ? "default" : "outline"}
-                  className={method === "payme" ? undefined : "border-secondary-foreground text-secondary-foreground hover:bg-white/10"}
+                  className={method === "payme" ? undefined : "border-current text-current hover:bg-current/10"}
                   onClick={() => setMethod("payme")}
                 >
                   {paymeReady ? "PayMe" : "PayMe 待設定"}
@@ -678,7 +701,7 @@ export default function NewOrderPage() {
               <Button
                 type="button"
                 variant="outline"
-                className="border-secondary-foreground text-secondary-foreground hover:bg-white/10"
+                className="border-current text-current hover:bg-current/10"
                 onClick={goBack}
               >
                 上一步
