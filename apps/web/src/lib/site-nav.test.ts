@@ -43,15 +43,15 @@ describe("isOrdersListPath", () => {
 
 describe("getSiteNavItems", () => {
   it("lists public destinations plus login and the order button for a guest", () => {
-    expect(labels("/", null)).toEqual(["首頁", "關於", "訂單", "登入", "下單"]);
+    expect(labels("/", null)).toEqual(["首頁", "什麼是孔版", "關於", "訂單", "登入", "下單"]);
   });
 
   it("replaces login with the member name and logout when signed in", () => {
-    expect(labels("/member", member)).toEqual(["首頁", "關於", "訂單", "林同學", "登出", "下單"]);
+    expect(labels("/member", member)).toEqual(["首頁", "什麼是孔版", "關於", "訂單", "林同學", "登出", "下單"]);
   });
 
   it("adds the shop admin link only for admins", () => {
-    expect(labels("/admin", admin)).toEqual(["首頁", "關於", "訂單", "店務", "店長", "登出", "下單"]);
+    expect(labels("/admin", admin)).toEqual(["首頁", "什麼是孔版", "關於", "訂單", "店務", "店長", "登出", "下單"]);
   });
 
   it("marks the current page, and keeps 下單 distinct from the orders list", () => {
@@ -61,5 +61,7 @@ describe("getSiteNavItems", () => {
     expect(orderCta.active).toBe(true);
     expect(orderCta.emphasis).toBe(true);
     expect(link("/orders/abc", "/orders", member).active).toBe(true);
+    expect(link("/risograph", "/risograph").active).toBe(true);
+    expect(link("/", "/risograph").active).toBe(false);
   });
 });
