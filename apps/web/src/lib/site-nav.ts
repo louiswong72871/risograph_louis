@@ -24,7 +24,6 @@ export function getSiteNavItems(input: { pathname: string; user: Actor | null })
   const { pathname, user } = input;
   const items: SiteNavItem[] = [
     { kind: "link", href: "/", label: "首頁", active: pathname === "/" },
-    { kind: "link", href: "/guide", label: "印刷說明", active: pathname.startsWith("/guide") },
     { kind: "link", href: "/about", label: "關於", active: pathname.startsWith("/about") },
     { kind: "link", href: "/orders", label: "訂單", active: isOrdersListPath(pathname) },
   ];

@@ -4,6 +4,8 @@ export const SITE_CONTENT_KEYS = [
   "studio_name",
   "studio_tagline",
   "home_intro",
+  // Unused on public pages after the standalone 印刷說明 page was removed.
+  // Kept so existing CMS/DB rows still validate; not shown in the admin editor.
   "home_step_1_title",
   "home_step_1_body",
   "home_step_2_title",
@@ -48,13 +50,10 @@ export const SITE_CONTENT_FIELDS: { key: SiteContentKey; label: string; multilin
   { key: "studio_name", label: "工作室名稱", multiline: false },
   { key: "studio_tagline", label: "工作室標語", multiline: false },
   { key: "home_intro", label: "首頁介紹", multiline: true },
-  { key: "home_step_1_title", label: "首頁區塊 1 標題", multiline: false },
-  { key: "home_step_1_body", label: "首頁區塊 1 說明", multiline: true },
   { key: "home_step_2_title", label: "首頁區塊 2 標題", multiline: false },
   { key: "home_step_2_body", label: "首頁區塊 2 說明", multiline: true },
   { key: "home_step_3_title", label: "首頁區塊 3 標題", multiline: false },
   { key: "home_step_3_body", label: "首頁區塊 3 說明", multiline: true },
-  { key: "services_body", label: "印刷說明頁介紹", multiline: true },
 ];
 
 export function isSiteContentKey(value: unknown): value is SiteContentKey {
