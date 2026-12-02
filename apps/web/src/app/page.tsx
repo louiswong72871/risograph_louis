@@ -90,40 +90,53 @@ export default async function HomePage() {
         </div>
       </div>
 
-      <section className="grid w-full md:grid-cols-2">
-        <div className="page-pad flex flex-col justify-center gap-5 py-14 md:py-20">
-          <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">{copy.studio_tagline}</h2>
-          <p className="max-w-xl text-base leading-relaxed whitespace-pre-wrap">{copy.home_intro}</p>
-        </div>
-        <PngFrame bare alt="成品與小誌" src="/studio/prints-table.webp" className="h-full min-h-80 w-full" />
+      <section className="page-pad flex flex-col justify-center gap-6 py-24 md:py-32">
+        <h2 className="max-w-3xl text-4xl font-black leading-none md:text-6xl">{copy.studio_tagline}</h2>
+        <p className="max-w-2xl text-base leading-relaxed whitespace-pre-wrap">{copy.home_intro}</p>
       </section>
 
-      <section className="grid w-full md:grid-cols-2">
-        {BANDS.map((band) => (
-          <Link key={band.href} href={band.href} className={`page-pad flex flex-col gap-3 py-10 md:py-14 ${band.className}`}>
-            <span className="font-display text-sm tracking-[0.16em]">{band.index}</span>
-            <span className="text-3xl font-black leading-none md:text-4xl">{copy[band.titleKey]}</span>
-            <span className="max-w-sm text-sm leading-relaxed whitespace-pre-wrap">{copy[band.bodyKey]}</span>
-          </Link>
-        ))}
-      </section>
-
-      <section className="grid w-full md:grid-cols-2">
+      <section className="w-full">
+        <Link
+          href={BANDS[0].href}
+          className={`page-pad flex flex-col gap-5 py-20 md:py-28 ${BANDS[0].className}`}
+        >
+          <span className="font-display text-sm tracking-[0.16em]">{BANDS[0].index}</span>
+          <span className="text-3xl font-black leading-none md:text-5xl">{copy[BANDS[0].titleKey]}</span>
+          <span className="max-w-xl text-base leading-relaxed whitespace-pre-wrap">{copy[BANDS[0].bodyKey]}</span>
+        </Link>
         <PngFrame
           bare
           alt="孔版印刷工作室"
           src="/studio/studio-workshop.webp"
-          className="h-full min-h-[22rem] w-full"
+          className="aspect-square w-full md:aspect-[5/4]"
         />
-        <div className="page-pad flex flex-col justify-center gap-5 py-14 md:py-20">
-          <p className="text-xs font-black tracking-[0.2em] text-primary">工作室</p>
-          <h2 className="max-w-xl text-4xl font-black leading-none md:text-6xl">孔版機把印件一張張送出來。</h2>
-          <p className="max-w-md leading-relaxed">{copy.studio_tagline}。這裡做小量專色的孔版印刷。</p>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild>
-              <Link href="/orders/new">建立印單</Link>
-            </Button>
-          </div>
+      </section>
+
+      <section className="w-full">
+        <Link
+          href={BANDS[1].href}
+          className={`page-pad flex flex-col gap-5 py-20 md:py-28 ${BANDS[1].className}`}
+        >
+          <span className="font-display text-sm tracking-[0.16em]">{BANDS[1].index}</span>
+          <span className="text-3xl font-black leading-none md:text-5xl">{copy[BANDS[1].titleKey]}</span>
+          <span className="max-w-xl text-base leading-relaxed whitespace-pre-wrap">{copy[BANDS[1].bodyKey]}</span>
+        </Link>
+        <PngFrame
+          bare
+          alt="成品與小誌"
+          src="/studio/prints-table.webp"
+          className="aspect-square w-full md:aspect-[5/4]"
+        />
+      </section>
+
+      <section className="page-pad flex flex-col justify-center gap-6 py-24 md:py-32">
+        <p className="text-xs font-black tracking-[0.2em] text-primary">工作室</p>
+        <h2 className="max-w-3xl text-4xl font-black leading-none md:text-6xl">孔版機把印件一張張送出來。</h2>
+        <p className="max-w-2xl leading-relaxed">{copy.studio_tagline}。這裡做小量專色的孔版印刷。</p>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild>
+            <Link href="/orders/new">建立印單</Link>
+          </Button>
         </div>
       </section>
 
