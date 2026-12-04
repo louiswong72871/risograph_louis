@@ -449,9 +449,9 @@ export default function NewOrderPage() {
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
-          <div className="mt-8">
+          <div className="mt-8 flex min-h-0 flex-1 flex-col">
             <SectionHeading title="紙張。選擇尺寸。" />
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+            <div className="grid min-h-0 flex-1 grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
               {PAPER_OPTIONS.map((item) => {
                 const selected = paperSize === item.size;
                 return (
@@ -460,17 +460,17 @@ export default function NewOrderPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => choosePaper(item.size)}
-                    className="flex flex-col items-center gap-3 bg-transparent p-0 text-center"
+                    className="flex min-h-0 w-full flex-col items-center gap-3 bg-transparent p-0 text-center"
                   >
                     <span
-                      className={`relative block h-32 w-full sm:h-36 ${selected ? "border-2 border-primary" : "border-2 border-transparent"}`}
+                      className={`relative block w-full max-h-full min-h-36 aspect-[1600/1122] sm:min-h-44 ${selected ? "border-2 border-primary" : "border-2 border-transparent"}`}
                     >
                       <Image
                         src={item.src}
                         alt={item.alt}
                         fill
                         unoptimized
-                        sizes="(min-width: 1024px) 14vw, 40vw"
+                        sizes="(min-width: 1024px) 20vw, 45vw"
                         className="object-contain"
                       />
                     </span>
@@ -479,7 +479,7 @@ export default function NewOrderPage() {
                 );
               })}
             </div>
-            <div className="mt-6 grid max-w-xl gap-3">
+            <div className="mt-6 grid max-w-xl shrink-0 gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
                   寬
