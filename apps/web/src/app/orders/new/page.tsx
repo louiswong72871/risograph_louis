@@ -244,6 +244,20 @@ export default function NewOrderPage() {
     return () => observer.disconnect();
   }, [showDetails]);
 
+  function scrollToSection(section: ConfiguratorSectionId) {
+    const node = document.getElementById(`order-section-${section}`);
+    if (!node) return;
+    const reduced = prefersReducedMotion();
+    const scroller = scrollerRef.current;
+    const desktop = window.matchMedia("(min-width: 1024px)").matches;
+    if (desktop && scroller) {
+      const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+      return;
+    }
+    node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
+
   function maybeAdvance(
     section: ConfiguratorSectionId,
     isComplete: boolean,
@@ -259,8 +273,7 @@ export default function NewOrderPage() {
     if (!should) return;
     const next = nextConfiguratorSection(section, context ?? { signedIn: Boolean(user), fulfillmentMethod });
     if (!next) return;
-    const node = document.getElementById(`order-section-${next}`);
-    node?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+    scrollToSection(next);
   }
 
   function choosePaper(size: PaperChipSize) {
@@ -427,12 +440,12 @@ export default function NewOrderPage() {
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
       <div
         ref={scrollerRef}
-        className="min-w-0 flex-1 lg:overflow-y-auto lg:scroll-smooth lg:snap-y lg:snap-mandatory"
+        className="order-config-scroller min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:scroll-smooth lg:snap-y lg:snap-mandatory"
       >
         <section
           id="order-section-paper"
           data-order-section="paper"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
@@ -504,7 +517,7 @@ export default function NewOrderPage() {
         <section
           id="order-section-inks"
           data-order-section="inks"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="墨色。選擇專色。" />
           <div className="grid grid-cols-3 gap-3">
@@ -555,7 +568,7 @@ export default function NewOrderPage() {
         <section
           id="order-section-quantity"
           data-order-section="quantity"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="印量。選擇張數。" />
           <div className="grid gap-5 sm:grid-cols-3">
@@ -596,7 +609,7 @@ export default function NewOrderPage() {
         <section
           id="order-section-artwork"
           data-order-section="artwork"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="稿件。每色一份。" />
           {artworkSlots.length === 0 ? (
@@ -633,7 +646,7 @@ export default function NewOrderPage() {
         <section
           id="order-section-fulfillment"
           data-order-section="fulfillment"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="交收。選擇方式。" />
           <div className="grid gap-3 sm:grid-cols-2">
@@ -669,7 +682,7 @@ export default function NewOrderPage() {
           <section
             id="order-section-details"
             data-order-section="details"
-            className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+            className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
           >
             <SectionHeading title="訂購資料。" />
             <div className="grid max-w-xl gap-5">
