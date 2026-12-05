@@ -1,4 +1,4 @@
-/** Fallback studio name. Public pages can be overridden from /admin/content without a deploy. */
+/** Fallback studio name used when published site copy is unset or cannot be read. */
 export const STUDIO_NAME = "孔版印務社";
 
 export const STUDIO_TAGLINE = "小量專色，孔版印刷";
