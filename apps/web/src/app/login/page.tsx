@@ -9,6 +9,12 @@ import { PngFrame } from "@/components/png-frame";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import {
+  MEMBER_DATA_NOTICE,
+  MEMBER_DATA_NOTICE_CONFIRMATION,
+  canStartLogin,
+} from "@/lib/login-data-notice";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
 export default function LoginPage() {
@@ -25,8 +31,11 @@ function LoginForm() {
   const search = useSearchParams();
   const [error, setError] = useState<string | null>(search.get("error") === "google" ? "Google 用戶端密碼不正確" : null);
   const [pending, setPending] = useState(false);
+  const [noticeAccepted, setNoticeAccepted] = useState(false);
+  const canSignIn = canStartLogin(noticeAccepted);
 
   async function chooseDemo(role: "customer" | "admin") {
+    if (!canStartLogin(noticeAccepted)) return;
     setPending(true);
     setError(null);
     try {
@@ -50,6 +59,7 @@ function LoginForm() {
   }
 
   async function signInWithGoogle() {
+    if (!canStartLogin(noticeAccepted)) return;
     setError(null);
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -86,17 +96,32 @@ function LoginForm() {
             </Link>
             ，不註冊也能下單。
           </p>
+          <p className="text-sm leading-6">{MEMBER_DATA_NOTICE}</p>
+          <div className="flex items-start gap-2">
+            <input
+              id="login-data-notice"
+              type="checkbox"
+              className="mt-1 size-4 accent-foreground"
+              checked={noticeAccepted}
+              onChange={(event) => setNoticeAccepted(event.target.checked)}
+            />
+            <Label htmlFor="login-data-notice" className="leading-6">
+              {MEMBER_DATA_NOTICE_CONFIRMATION}
+            </Label>
+          </div>
           {config?.demoMode ? (
             <>
-              <Button disabled={pending} onClick={() => void chooseDemo("customer")}>
+              <Button disabled={pending || !canSignIn} onClick={() => void chooseDemo("customer")}>
                 顧客
               </Button>
-              <Button disabled={pending} variant="secondary" onClick={() => void chooseDemo("admin")}>
+              <Button disabled={pending || !canSignIn} variant="secondary" onClick={() => void chooseDemo("admin")}>
                 店務
               </Button>
             </>
           ) : (
-            <Button onClick={() => void signInWithGoogle()}>使用 Google 建立或登入</Button>
+            <Button disabled={!canSignIn} onClick={() => void signInWithGoogle()}>
+              使用 Google 建立或登入
+            </Button>
           )}
           {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
         </CardContent>
