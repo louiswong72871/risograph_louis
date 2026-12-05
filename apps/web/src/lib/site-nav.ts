@@ -63,7 +63,6 @@ export function getAdminNavItems(input: { pathname: string; user: Actor | null }
     { kind: "link", href: "/admin/ink", label: "油墨庫存", active: pathname.startsWith("/admin/ink") },
     { kind: "link", href: "/admin/paper", label: "紙張庫存", active: pathname.startsWith("/admin/paper") },
     { kind: "link", href: "/admin/orders", label: "全部訂單", active: pathname.startsWith("/admin/orders") },
-    { kind: "link", href: "/admin/content", label: "網站內容", active: pathname.startsWith("/admin/content") },
     { kind: "link", href: "/admin/customers", label: "顧客", active: pathname.startsWith("/admin/customers") },
   ];
 
