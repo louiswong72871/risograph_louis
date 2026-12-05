@@ -31,6 +31,7 @@ function validArtwork(fileName = "poster.pdf") {
 function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft {
   return {
     paperSize: "A4",
+    paperStockId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
     customWidth: "210",
     customHeight: "297",
     inkColorCount: 2,
@@ -108,6 +109,7 @@ describe("validateOrderDetails", () => {
 describe("canStartCheckout", () => {
   it("gates pay on print conditions and order details, not on a wizard step", () => {
     expect(canStartCheckout(baseDraft(), true).ok).toBe(true);
+    expect(canStartCheckout(baseDraft({ paperStockId: "" }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true).ok).toBe(false);
@@ -160,12 +162,11 @@ describe("ink count limits and artwork slots", () => {
 });
 
 describe("auto-advance conditions", () => {
-  it("completes paper only when an A3–A6 chip is chosen, not from custom millimetres alone", () => {
-    expect(isPaperSectionComplete("A3")).toBe(true);
-    expect(isPaperSectionComplete("A4")).toBe(true);
-    expect(isPaperSectionComplete("A5")).toBe(true);
-    expect(isPaperSectionComplete("A6")).toBe(true);
-    expect(isPaperSectionComplete("custom")).toBe(false);
+  it("completes paper only when a selectable paper stock is chosen", () => {
+    expect(isPaperSectionComplete("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2")).toBe(true);
+    expect(isPaperSectionComplete("")).toBe(false);
+    expect(isPaperSectionComplete(null)).toBe(false);
+    expect(isPaperSectionComplete(undefined)).toBe(false);
     expect(paperSizeForDimensions("210", "297")).toBe("A4");
     expect(paperSizeForDimensions("211", "297")).toBe("custom");
   });

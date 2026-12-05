@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { DemoOrderRepository } from "@/lib/demo-store";
 import { integrationStatus, type IntegrationStatus } from "@/lib/env";
+import { listPublicPaperOptions, type PublicPaperOption } from "@/lib/paper-catalog";
 import { examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { parseUnitPriceCents } from "@/lib/usage-cost";
 import { getOrderRepository } from "@/lib/orders-repo";
@@ -98,6 +99,12 @@ export async function listPaperInventory(
   repo: PaperInventoryRepository = getPaperInventoryRepository(),
 ): Promise<PaperStockView[]> {
   return toPaperStockViews(await repo.listPaperStock());
+}
+
+export async function listPublicPaperCatalog(
+  repo: PaperInventoryRepository = getPaperInventoryRepository(),
+): Promise<PublicPaperOption[]> {
+  return listPublicPaperOptions(await repo.listPaperStock());
 }
 
 export async function listPaperAllocations(
