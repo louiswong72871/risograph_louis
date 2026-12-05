@@ -9,8 +9,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const { id } = await context.params;
   const guestToken = guestTokenFromRequest(request, id);
   const download = request.nextUrl.searchParams.get("download") === "1";
+  const colorId = request.nextUrl.searchParams.get("color");
   try {
-    const result = await fileContentFor(actor, id, undefined, {}, guestToken);
+    const result = await fileContentFor(actor, id, undefined, {}, guestToken, colorId);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return fileResponse(result.data.bytes, {
       contentType: result.data.contentType,

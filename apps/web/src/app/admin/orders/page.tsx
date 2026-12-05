@@ -21,6 +21,7 @@ import {
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
+import { OrderInkPlates } from "@/components/order-ink-plates";
 import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
@@ -79,9 +80,10 @@ function AdminOrders() {
     router.replace(query ? `/admin/orders?${query}` : "/admin/orders", { scroll: false });
   }
 
-  async function download(id: string) {
+  async function download(id: string, colorId?: string) {
     setFileNote(null);
-    const response = await fetch(`/api/orders/${id}/file`);
+    const query = colorId ? `?color=${encodeURIComponent(colorId)}` : "";
+    const response = await fetch(`/api/orders/${id}/file${query}`);
     const body = (await response.json()) as {
       error?: string;
       contentPath?: string | null;
@@ -93,7 +95,7 @@ function AdminOrders() {
       return;
     }
     if (body.hasStoredFile && body.contentPath) {
-      window.open(`${body.contentPath}?download=1`, "_blank", "noopener,noreferrer");
+      window.open(`${body.contentPath}${body.contentPath.includes("?") ? "&" : "?"}download=1`, "_blank", "noopener,noreferrer");
       return;
     }
     setFileNote(body.message ?? "目前沒有可開啟的檔案。");
@@ -206,6 +208,7 @@ function AdminOrders() {
             </CardHeader>
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
+              <OrderInkPlates orderId={order.id} plates={order.inkPlates} showDownloads />
               <p className="text-sm leading-6">
                 {order.customerEmail}
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
@@ -248,7 +251,7 @@ function AdminOrders() {
                 </div>
               ) : null}
               <Button variant="outline" size="sm" onClick={() => void download(order.id)}>
-                授權下載連結
+                授權下載第一色
               </Button>
               <OrderFinanceForm
                 order={order}

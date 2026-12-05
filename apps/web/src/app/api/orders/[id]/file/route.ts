@@ -8,8 +8,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const actor = await getActor(request);
   const { id } = await context.params;
   const guestToken = guestTokenFromRequest(request, id);
+  const colorId = request.nextUrl.searchParams.get("color");
   try {
-    const result = await downloadFor(actor, id, undefined, {}, guestToken);
+    const result = await downloadFor(actor, id, undefined, {}, guestToken, colorId);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(result.data, 200, request);
   } catch (error) {
