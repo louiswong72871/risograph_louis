@@ -91,6 +91,12 @@ function repo(found: Order | null): OrderRepository {
     async markPaidIfUnpaid() {
       return null;
     },
+    async markCancelledIfUnpaid() {
+      return null;
+    },
+    async cancelExpiredUnpaid() {
+      return 0;
+    },
     async listProfiles() {
       return [];
     },

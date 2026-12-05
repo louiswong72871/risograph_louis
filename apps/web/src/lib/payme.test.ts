@@ -81,12 +81,25 @@ describe("PayMe checkout plan", () => {
     expect(isRealizedPayment("awaiting_payme")).toBe(false);
     expect(isUnsettledPayment("awaiting_payme")).toBe(true);
     expect(isUnsettledPayment("paid")).toBe(false);
+    expect(isRealizedPayment("cancelled")).toBe(false);
+    expect(isUnsettledPayment("cancelled")).toBe(false);
     for (const status of PAYMENT_STATUSES) {
       expect((UNSETTLED_PAYMENT_STATUSES as readonly string[]).includes(status)).toBe(
         isUnsettledPayment(status),
       );
-      expect(isRealizedPayment(status)).toBe(!isUnsettledPayment(status));
+      if (status === "cancelled") {
+        expect(isRealizedPayment(status)).toBe(false);
+        expect(isUnsettledPayment(status)).toBe(false);
+      } else {
+        expect(isRealizedPayment(status)).toBe(!isUnsettledPayment(status));
+      }
     }
+  });
+
+  it("does not redirect checkout for a cancelled order", () => {
+    expect(planPaymeCheckout({ configured: true, paymentStatus: "cancelled" })).toEqual({
+      action: "cancelled",
+    });
   });
 });
 

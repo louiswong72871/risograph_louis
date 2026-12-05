@@ -72,6 +72,12 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
     async markPaidIfUnpaid() {
       return null;
     },
+    async markCancelledIfUnpaid() {
+      return null;
+    },
+    async cancelExpiredUnpaid() {
+      return 0;
+    },
     async listProfiles() {
       return [];
     },
@@ -172,6 +178,10 @@ describe("admin order list filters", () => {
   it("parses payment filters and matches keywords by name, email, filename, or id prefix", () => {
     expect(parseAdminPaymentFilter(null)).toBe("all");
     expect(parseAdminPaymentFilter("awaiting_payme")).toBe("awaiting_payme");
+    expect(parseAdminPaymentFilter("cancelled")).toBe("cancelled");
+    expect(adminPaymentFilterLabel("cancelled")).toBe("已取消");
+    expect(matchesPaymentFilter("cancelled", "cancelled")).toBe(true);
+    expect(matchesPaymentFilter("cancelled", "unpaid")).toBe(false);
     expect(adminPaymentFilterLabel("all")).toBe("全部");
     expect(adminPaymentFilterLabel("awaiting_payme")).toBe("PayMe 待確認");
     expect(matchesPaymentFilter("awaiting_payme", "all")).toBe(true);
