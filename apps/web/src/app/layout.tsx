@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Archivo_Black, Noto_Sans_TC } from "next/font/google";
 
-import Link from "next/link";
-
 import { DemoBanner } from "@/components/demo-banner";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { StudioProvider } from "@/components/studio-provider";
 import { readPublishedSiteCopy } from "@/lib/site-content";
@@ -45,15 +44,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <SiteHeader studioName={copy.studio_name} />
           <DemoBanner />
           <div className="flex-1">{children}</div>
-          <footer className="bg-secondary text-secondary-foreground">
-            <div className="page-pad flex w-full flex-wrap items-center justify-between gap-4 py-6 text-sm font-black">
-              <span>{copy.studio_name}</span>
-              <span className="max-w-md text-xs font-medium">
-                實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe。
-              </span>
-              <Link href="/orders/new">建立印單 →</Link>
-            </div>
-          </footer>
+          <SiteFooter studioName={copy.studio_name} />
         </StudioProvider>
       </body>
     </html>

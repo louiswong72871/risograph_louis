@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useStudio } from "@/components/studio-provider";
 import { STUDIO_EN, STUDIO_NAME } from "@/lib/brand";
 import { ORDER_STEP_FLOW_LABEL } from "@/lib/order-steps";
-import { getSiteNavItems, type SiteNavItem } from "@/lib/site-nav";
+import { getAdminNavItems, getSiteNavItems, isAdminPath, type SiteNavItem } from "@/lib/site-nav";
 import { cn } from "@/lib/utils";
 
 const FOCUSABLE =
@@ -34,7 +34,9 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
     setMenuPath(pathname);
     setMenuOpen(false);
   }
-  const items = getSiteNavItems({ pathname, user });
+  const admin = isAdminPath(pathname);
+  const items = admin ? getAdminNavItems({ pathname, user }) : getSiteNavItems({ pathname, user });
+  const logoHref = admin ? "/admin" : "/";
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -104,11 +106,11 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
   return (
     <header ref={headerRef} className="sticky top-0 z-20 border-b-2 border-foreground bg-background">
       <div className="page-pad flex items-center justify-between gap-4 py-4">
-        <Link href="/" className="min-w-0 text-primary">
+        <Link href={logoHref} className="min-w-0 text-primary">
           <span className="font-display block text-[11px] tracking-[0.18em] uppercase">{STUDIO_EN}</span>
           <span className="block truncate text-lg font-black sm:text-xl">{studioName}</span>
         </Link>
-        <nav className="hidden flex-wrap items-center justify-end gap-x-1 gap-y-2 text-xs font-black tracking-wide md:flex" aria-label="主要導覽">
+        <nav className="hidden flex-wrap items-center justify-end gap-x-1 gap-y-2 text-xs font-black tracking-wide md:flex" aria-label={admin ? "店務導覽" : "主要導覽"}>
           <NavItems items={items} logout={logout} />
         </nav>
         <Button
@@ -145,7 +147,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
             id={menuId}
             role="dialog"
             aria-modal="true"
-            aria-label="網站選單"
+            aria-label={admin ? "店務選單" : "網站選單"}
             className="fixed inset-y-0 right-0 z-40 flex w-[min(20rem,88vw)] flex-col border-l-2 border-foreground bg-background motion-safe:animate-[nav-drawer-in_180ms_ease-out]"
           >
             <div className="flex items-center justify-between gap-3 border-b-2 border-foreground px-4 py-4">
@@ -154,7 +156,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
                 關閉
               </Button>
             </div>
-            <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-4 text-sm font-black tracking-wide" aria-label="主要導覽">
+            <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-4 text-sm font-black tracking-wide" aria-label={admin ? "店務導覽" : "主要導覽"}>
               <NavItems items={items} logout={logout} stacked onNavigate={closeMenu} />
             </nav>
           </div>
