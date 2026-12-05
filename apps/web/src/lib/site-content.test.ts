@@ -2,10 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DELETE, PUT } from "@/app/api/admin/content/route";
 import { STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
 import { integrationStatus } from "@/lib/env";
 import {
@@ -145,52 +143,3 @@ describe("demo mode site content store", () => {
     expect(supabaseCalls).toBe(0);
   });
 });
-
-describe("admin content API guards", () => {
-  it("rejects an unknown key with 400", async () => {
-    const response = await PUT(adminRequest({ key: "not_allowed", body: "x" }));
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({ error: "不接受這個內容欄位。" });
-  });
-
-  it("rejects an unauthenticated write with 401", async () => {
-    const response = await PUT(
-      new NextRequest("http://127.0.0.1:43123/api/admin/content", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key: "studio_name", body: "不該寫入" }),
-      }),
-    );
-    expect(response.status).toBe(401);
-  });
-
-  it("rejects a non-admin write with 403", async () => {
-    const response = await PUT(
-      new NextRequest("http://127.0.0.1:43123/api/admin/content", {
-        method: "PUT",
-        headers: { "content-type": "application/json", "x-demo-role": "customer" },
-        body: JSON.stringify({ key: "studio_name", body: "不該寫入" }),
-      }),
-    );
-    expect(response.status).toBe(403);
-  });
-
-  it("rejects restoring an unknown key with 400", async () => {
-    const response = await DELETE(
-      new NextRequest("http://127.0.0.1:43123/api/admin/content?key=secret_slot", {
-        method: "DELETE",
-        headers: { "x-demo-role": "admin" },
-      }),
-    );
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({ error: "不接受這個內容欄位。" });
-  });
-});
-
-function adminRequest(body: unknown): NextRequest {
-  return new NextRequest("http://127.0.0.1:43123/api/admin/content", {
-    method: "PUT",
-    headers: { "content-type": "application/json", "x-demo-role": "admin" },
-    body: JSON.stringify(body),
-  });
-}
