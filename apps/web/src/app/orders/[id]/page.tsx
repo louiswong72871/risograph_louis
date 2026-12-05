@@ -18,6 +18,7 @@ import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
 import { guestOrderHeaders, rememberGuestOrderToken } from "@/lib/guest-access-client";
+import type { PaperAllocationView } from "@/lib/paper-inventory";
 import type { Order, OrderFileAccess } from "@/lib/types";
 
 export default function OrderDetailPage() {
@@ -33,6 +34,7 @@ function OrderDetail() {
   const search = useSearchParams();
   const { user, loading } = useStudio();
   const [order, setOrder] = useState<Order | null>(null);
+  const [paperAllocation, setPaperAllocation] = useState<PaperAllocationView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileMessage, setFileMessage] = useState<string | null>(null);
   const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
@@ -55,10 +57,15 @@ function OrderDetail() {
       }
       try {
         const response = await fetch(`/api/orders/${params.id}`, { headers });
-        const body = (await response.json()) as { order?: Order; error?: string };
+        const body = (await response.json()) as {
+          order?: Order;
+          paperAllocation?: PaperAllocationView | null;
+          error?: string;
+        };
         if (!response.ok || !body.order) throw new Error(body.error ?? "讀取訂單失敗。");
         if (cancelled) return;
         setOrder(body.order);
+        if ("paperAllocation" in body) setPaperAllocation(body.paperAllocation ?? null);
         setError(null);
         if (force) {
           const fileResponse = await fetch(`/api/orders/${params.id}/file`, { headers });
@@ -160,7 +167,8 @@ function OrderDetail() {
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
             )}
             <p>
-              {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+              {paperSizeLabel(order.paperSize, order)}
+              {paperAllocation ? ` · 選紙 ${paperAllocation.label}` : ""} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
             </p>
             {order.customerName || order.customerEmail || order.customerPhone ? (
@@ -205,7 +213,16 @@ function OrderDetail() {
             {user?.role === "admin" ? (
               <div className="mt-2 border-t-2 border-foreground pt-4">
                 <p className="mb-3 font-black">毛利 {formatHkd(grossProfitCents(order))}</p>
-                <OrderFinanceForm order={order} onUpdated={setOrder} />
+                <OrderFinanceForm
+                  order={order}
+                  paperAllocation={paperAllocation}
+                  onUpdated={(updated, extras) => {
+                    setOrder(updated);
+                    if (extras && "paperAllocation" in extras) {
+                      setPaperAllocation(extras.paperAllocation ?? null);
+                    }
+                  }}
+                />
               </div>
             ) : null}
           </CardContent>

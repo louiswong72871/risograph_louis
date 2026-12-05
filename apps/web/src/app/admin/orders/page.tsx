@@ -24,9 +24,13 @@ import { OrderInkColors } from "@/components/order-ink-colors";
 import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
+import type { PaperAllocationView } from "@/lib/paper-inventory";
 import type { Order } from "@/lib/types";
 
-type ListedOrder = Order & { grossProfitCents: number };
+type ListedOrder = Order & {
+  grossProfitCents: number;
+  paperAllocation?: PaperAllocationView | null;
+};
 
 export default function AdminOrdersPage() {
   return (
@@ -211,7 +215,8 @@ function AdminOrders() {
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
                 {order.userId ? "" : " · 未註冊訪客"}
                 {" · "}
-                {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
+                {order.fileName} · {paperSizeLabel(order.paperSize, order)}
+                {order.paperAllocation ? ` · 選紙 ${order.paperAllocation.label}` : ""} · {order.inkColorCount} 色（
                 <OrderInkColors colorIds={order.inkColorIds} />） ·{" "}
                 {order.copyQuantity} 張
                 <br />
@@ -252,7 +257,8 @@ function AdminOrders() {
               </Button>
               <OrderFinanceForm
                 order={order}
-                onUpdated={(updated) => {
+                paperAllocation={order.paperAllocation}
+                onUpdated={(updated, extras) => {
                   setOrders(
                     (current) =>
                       current?.map((item) =>
@@ -264,6 +270,10 @@ function AdminOrders() {
                                 updated.inkCostCents -
                                 updated.paperCostCents -
                                 updated.otherCostCents,
+                              paperAllocation:
+                                extras && "paperAllocation" in extras
+                                  ? extras.paperAllocation
+                                  : item.paperAllocation,
                             }
                           : item,
                       ) ?? null,

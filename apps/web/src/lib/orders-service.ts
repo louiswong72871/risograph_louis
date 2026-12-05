@@ -5,10 +5,12 @@ import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/
 import {
   deductPaperForOrder,
   getPaperAllocation,
+  getPaperInventoryRepository,
   listPaperInventory,
   resolveAndAssignPaper,
   type PaperDeductionResult,
 } from "@/lib/paper-inventory-store";
+import { isSelectablePaperStock, SELECT_PAPER_REQUIRED_MESSAGE } from "@/lib/paper-catalog";
 import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory";
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
@@ -126,6 +128,15 @@ export async function createOrder(
   const inkColors = parseInkColorIds(record?.inkColorIds, quoteInput.value.inkColorCount);
   if (!inkColors.ok) return fail(400, inkColors.error);
 
+  const paperStockId = typeof record?.paperStockId === "string" ? record.paperStockId.trim() : "";
+  if (!paperStockId) return fail(400, SELECT_PAPER_REQUIRED_MESSAGE);
+  const paperRepo = getPaperInventoryRepository();
+  const paperStocks = await paperRepo.listPaperStock();
+  const chosenPaper = paperStocks.find((item) => item.id === paperStockId);
+  if (!chosenPaper || !isSelectablePaperStock(chosenPaper)) {
+    return fail(400, SELECT_PAPER_REQUIRED_MESSAGE);
+  }
+
   const upload = validateUploadRequest({
     fileName: record?.fileName,
     contentType: record?.contentType,
@@ -224,6 +235,13 @@ export async function createOrder(
         paperCostSource: "pending",
       })) ?? { ...inserted, inkCostCents: 0, paperCostCents: 0, otherCostCents: 0, inkCostSource: "pending", paperCostSource: "pending" })
     : inserted;
+  await paperRepo.assignPaperToOrder({
+    orderId: order.id,
+    paperStockId: chosenPaper.id,
+    wasteSheets: 0,
+    sourceNote: null,
+    chosenAt: now,
+  });
   return {
     ok: true,
     data: {

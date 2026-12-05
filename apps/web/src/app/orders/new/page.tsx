@@ -16,6 +16,11 @@ import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod 
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
+  NO_SELECTABLE_PAPER_MESSAGE,
+  quoteFieldsFromPaperStock,
+  type PublicPaperOption,
+} from "@/lib/paper-catalog";
+import {
   CONFIGURATOR_SECTIONS,
   COPY_QUANTITIES,
   INK_COLOR_COUNTS,
@@ -121,6 +126,9 @@ export default function NewOrderPage() {
   const completedRef = useRef<Partial<Record<ConfiguratorSectionId, boolean>>>({});
   const [currentSection, setCurrentSection] = useState<ConfiguratorSectionId>("paper");
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
+  const [paperStockId, setPaperStockId] = useState("");
+  const [paperOptions, setPaperOptions] = useState<PublicPaperOption[] | null>(null);
+  const [paperCatalogError, setPaperCatalogError] = useState<string | null>(null);
   const [customWidth, setCustomWidth] = useState(String(DEFAULT_PAPER.width));
   const [customHeight, setCustomHeight] = useState(String(DEFAULT_PAPER.height));
   const [inkColorCount, setInkColorCount] = useState<InkColorCount>(2);
@@ -158,6 +166,7 @@ export default function NewOrderPage() {
   const showDetails = needsOrderDetailsSection({ signedIn: Boolean(user), fulfillmentMethod });
   const draft: OrderWizardDraft = {
     paperSize,
+    paperStockId,
     customWidth,
     customHeight,
     inkColorCount,
@@ -172,8 +181,13 @@ export default function NewOrderPage() {
     guestPhone,
     checkoutMethod: "stripe",
   };
-  const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
-  const paymeCheckoutReady = canStartCheckout({ ...draft, checkoutMethod: "payme" }, paymeReady);
+  const hasSelectablePaper = Boolean(paperOptions && paperOptions.length > 0);
+  const stripeReady = !hasSelectablePaper
+    ? { ok: false as const, error: paperCatalogError ?? NO_SELECTABLE_PAPER_MESSAGE }
+    : canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
+  const paymeCheckoutReady = !hasSelectablePaper
+    ? { ok: false as const, error: paperCatalogError ?? NO_SELECTABLE_PAPER_MESSAGE }
+    : canStartCheckout({ ...draft, checkoutMethod: "payme" }, paymeReady);
 
   useEffect(() => {
     currentSectionRef.current = currentSection;
@@ -200,10 +214,34 @@ export default function NewOrderPage() {
     if (stored) setFulfillAddress(stored);
   }, [user, fulfillAddressEdited]);
 
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/paper")
+      .then(async (response) => {
+        const body = (await response.json()) as { papers?: PublicPaperOption[]; error?: string };
+        if (!response.ok) throw new Error(body.error ?? "無法讀取可選紙種。");
+        if (!cancelled) {
+          setPaperOptions(body.papers ?? []);
+          setPaperCatalogError(null);
+        }
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setPaperOptions([]);
+          setPaperCatalogError(caught instanceof Error ? caught.message : "無法讀取可選紙種。");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     setCreatedOrderId(null);
   }, [
     paperSize,
+    paperStockId,
     customWidth,
     customHeight,
     inkColorCount,
@@ -281,6 +319,20 @@ export default function NewOrderPage() {
     setPaperSize(size);
     setCustomWidth(String(mm.width));
     setCustomHeight(String(mm.height));
+    setPaperStockId((current) => {
+      const selected = (paperOptions ?? []).find((item) => item.id === current);
+      return selected && selected.size === size ? current : "";
+    });
+    setError(null);
+    maybeAdvance("paper", false);
+  }
+
+  function choosePaperStock(option: PublicPaperOption) {
+    const fields = quoteFieldsFromPaperStock(option);
+    setPaperStockId(option.id);
+    setPaperSize(fields.paperSize);
+    if (fields.widthMm) setCustomWidth(fields.widthMm);
+    if (fields.heightMm) setCustomHeight(fields.heightMm);
     setError(null);
     maybeAdvance("paper", true);
   }
@@ -290,7 +342,16 @@ export default function NewOrderPage() {
     const height = field === "height" ? value : customHeight;
     if (field === "width") setCustomWidth(value);
     else setCustomHeight(value);
-    setPaperSize(paperSizeForDimensions(width, height));
+    const nextSize = paperSizeForDimensions(width, height);
+    setPaperSize(nextSize);
+    setPaperStockId((current) => {
+      const selected = (paperOptions ?? []).find((item) => item.id === current);
+      if (!selected) return "";
+      if (selected.size === "custom") return current;
+      if (nextSize === selected.size) return current;
+      if (nextSize === "custom" && (selected.size === "B4" || selected.size === "B5")) return current;
+      return "";
+    });
   }
 
   function changeInkCount(count: InkColorCount) {
@@ -332,6 +393,10 @@ export default function NewOrderPage() {
   }
 
   async function submit(checkoutMethod: CheckoutMethod) {
+    if (!paperOptions || paperOptions.length === 0) {
+      setError(paperCatalogError ?? NO_SELECTABLE_PAPER_MESSAGE);
+      return;
+    }
     const checkoutReady = canStartCheckout({ ...draft, checkoutMethod }, paymeReady);
     if (!checkoutReady.ok) {
       setError(checkoutReady.error);
@@ -367,6 +432,7 @@ export default function NewOrderPage() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             paperSize: parsedQuote.value.paperSize,
+            paperStockId,
             widthMm: parsedQuote.value.widthMm,
             heightMm: parsedQuote.value.heightMm,
             inkColorCount: parsedQuote.value.inkColorCount,
@@ -412,7 +478,8 @@ export default function NewOrderPage() {
     }
   }
 
-  const paperLabel =
+  const selectedPaper = (paperOptions ?? []).find((item) => item.id === paperStockId) ?? null;
+  const sizeLabel =
     paperSize === "custom"
       ? quoteInput?.widthMm != null && quoteInput.heightMm != null
         ? `自訂 · ${quoteInput.widthMm}×${quoteInput.heightMm} mm`
@@ -422,6 +489,7 @@ export default function NewOrderPage() {
       : paper
         ? `${paper.label} · ${paper.mm}`
         : "未選";
+  const paperLabel = selectedPaper ? `${selectedPaper.label} · ${sizeLabel}` : sizeLabel;
 
   const artworkSummary =
     artworkSlots.length === 0
@@ -450,66 +518,105 @@ export default function NewOrderPage() {
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
           <div className="mt-8 flex min-h-0 flex-1 flex-col">
-            <SectionHeading title="紙張。選擇尺寸。" />
-            <div className="grid min-h-0 flex-1 grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
-              {PAPER_OPTIONS.map((item) => {
-                const selected = paperSize === item.size;
-                return (
-                  <button
-                    key={item.size}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => choosePaper(item.size)}
-                    className="flex min-h-0 w-full flex-col items-center gap-3 bg-transparent p-0 text-center"
-                  >
-                    <span
-                      className={`relative block w-full max-h-full min-h-36 aspect-[1600/1122] sm:min-h-44 ${selected ? "border-2 border-primary" : "border-2 border-transparent"}`}
-                    >
-                      <Image
-                        src={item.src}
-                        alt={item.alt}
-                        fill
-                        unoptimized
-                        sizes="(min-width: 1024px) 20vw, 45vw"
-                        className="object-contain"
-                      />
-                    </span>
-                    <span className={`text-base font-black ${selected ? "text-primary" : ""}`}>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-6 grid max-w-xl shrink-0 gap-3">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
-                  寬
-                  <Input
-                    id="custom-width-mm"
-                    inputMode="numeric"
-                    min={CUSTOM_MIN_SIDE_MM}
-                    step={1}
-                    type="number"
-                    value={customWidth}
-                    onChange={(event) => changeDimension("width", event.target.value)}
-                  />
-                </label>
-                <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
-                  高
-                  <Input
-                    id="custom-height-mm"
-                    inputMode="numeric"
-                    min={CUSTOM_MIN_SIDE_MM}
-                    step={1}
-                    type="number"
-                    value={customHeight}
-                    onChange={(event) => changeDimension("height", event.target.value)}
-                  />
-                </label>
+            <SectionHeading title="紙張。選擇紙種與尺寸。" />
+            <div className="grid gap-4">
+              <div>
+                <p className="text-sm font-black">可選紙種</p>
+                {paperOptions === null && !paperCatalogError ? (
+                  <p className="mt-2 text-sm font-medium">正在讀取可選紙種…</p>
+                ) : null}
+                {paperCatalogError ? (
+                  <p className="mt-2 text-sm font-black text-destructive">{paperCatalogError}</p>
+                ) : null}
+                {paperOptions && paperOptions.length === 0 ? (
+                  <p className="mt-2 text-sm font-black text-destructive">{NO_SELECTABLE_PAPER_MESSAGE}</p>
+                ) : null}
+                {paperOptions && paperOptions.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {paperOptions.map((item) => {
+                      const selected = paperStockId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => choosePaperStock(item)}
+                          className={`min-h-11 border-2 px-3 py-2 text-sm font-black ${
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-foreground bg-card"
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
-              <p className="text-sm font-medium">單位：mm。選紙種會帶入，也可自行輸入。</p>
-              {quoteError && paperSize === "custom" ? (
-                <p className="text-sm font-black text-destructive">{quoteError}</p>
-              ) : null}
+              <div className="grid min-h-0 grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
+                {PAPER_OPTIONS.map((item) => {
+                  const selected = paperSize === item.size;
+                  return (
+                    <button
+                      key={item.size}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => choosePaper(item.size)}
+                      className="flex min-h-0 w-full flex-col items-center gap-3 bg-transparent p-0 text-center"
+                    >
+                      <span
+                        className={`relative block w-full max-h-full min-h-36 aspect-[1600/1122] sm:min-h-44 ${selected ? "border-2 border-primary" : "border-2 border-transparent"}`}
+                      >
+                        <Image
+                          src={item.src}
+                          alt={item.alt}
+                          fill
+                          unoptimized
+                          sizes="(min-width: 1024px) 20vw, 45vw"
+                          className="object-contain"
+                        />
+                      </span>
+                      <span className={`text-base font-black ${selected ? "text-primary" : ""}`}>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid max-w-xl shrink-0 gap-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
+                    寬
+                    <Input
+                      id="custom-width-mm"
+                      inputMode="numeric"
+                      min={CUSTOM_MIN_SIDE_MM}
+                      step={1}
+                      type="number"
+                      value={customWidth}
+                      onChange={(event) => changeDimension("width", event.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
+                    高
+                    <Input
+                      id="custom-height-mm"
+                      inputMode="numeric"
+                      min={CUSTOM_MIN_SIDE_MM}
+                      step={1}
+                      type="number"
+                      value={customHeight}
+                      onChange={(event) => changeDimension("height", event.target.value)}
+                    />
+                  </label>
+                </div>
+                <p className="text-sm font-medium">單位：mm。選紙種會帶入，也可自行輸入。結帳前必須選可選紙種。</p>
+                {!paperStockId && paperOptions && paperOptions.length > 0 ? (
+                  <p className="text-sm font-black text-destructive">請選擇可選的紙種。</p>
+                ) : null}
+                {quoteError && paperSize === "custom" ? (
+                  <p className="text-sm font-black text-destructive">{quoteError}</p>
+                ) : null}
+              </div>
             </div>
           </div>
         </section>

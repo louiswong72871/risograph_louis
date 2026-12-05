@@ -260,7 +260,7 @@ export function OrderFinanceForm({
                 {match?.kind === "unique" && !allocation
                   ? `此尺寸只有一種庫存，將扣「${match.stock.size === "custom" ? "自訂" : match.stock.size} ${match.stock.gsm} gsm ${match.stock.colorType}」。可改選或記入過版張數。`
                   : order.paperSize === "custom"
-                    ? "自訂尺寸請選擇要扣的庫存，並可註記從哪一種大紙裁切。公開下單不必選紙種。"
+                    ? "自訂尺寸請選擇要扣的庫存，並可註記從哪一種大紙裁切。顧客下單時已選的紙種會預填在這裡。"
                     : "同一尺寸若有多種紙，請在出庫前選好。可同時記入過版／對位張數。"}
                 {` 印量 ${order.copyQuantity} 張。`}
               </p>

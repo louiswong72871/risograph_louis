@@ -1,3 +1,4 @@
+import { SELECT_PAPER_REQUIRED_MESSAGE } from "@/lib/paper-catalog";
 import { parseFulfillmentChoice, type FulfillmentMethod } from "@/lib/fulfill-choice";
 import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
@@ -43,7 +44,7 @@ export const CONFIGURATOR_SECTION_IDS = [
 export type ConfiguratorSectionId = (typeof CONFIGURATOR_SECTION_IDS)[number];
 
 export const CONFIGURATOR_SECTIONS = [
-  { id: "paper", title: "紙張。選擇尺寸。" },
+  { id: "paper", title: "紙張。選擇紙種與尺寸。" },
   { id: "inks", title: "墨色。選擇專色。" },
   { id: "quantity", title: "印量。選擇張數。" },
   { id: "artwork", title: "稿件。每色一份。" },
@@ -59,6 +60,7 @@ export type OrderArtworkInput = {
 
 export type OrderWizardDraft = {
   paperSize: OrderablePaperSize;
+  paperStockId: string;
   customWidth: string;
   customHeight: string;
   inkColorCount: number;
@@ -138,8 +140,8 @@ export function artworkSlotsForColors(colorIds: readonly InkColorId[]): { id: In
   });
 }
 
-export function isPaperSectionComplete(paperSize: OrderablePaperSize): boolean {
-  return isPaperChipSize(paperSize);
+export function isPaperSectionComplete(paperStockId: string | null | undefined): boolean {
+  return typeof paperStockId === "string" && paperStockId.trim().length > 0;
 }
 
 export function isInkSectionComplete(inkColorCount: number, inkColorIds: readonly InkColorId[]): boolean {
@@ -197,9 +199,19 @@ export function shouldAutoAdvanceSection(input: {
 export function validatePrintConditions(
   input: Pick<
     OrderWizardDraft,
-    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "inkColorIds" | "copyQuantity" | "artworkByColor"
+    | "paperSize"
+    | "paperStockId"
+    | "customWidth"
+    | "customHeight"
+    | "inkColorCount"
+    | "inkColorIds"
+    | "copyQuantity"
+    | "artworkByColor"
   >,
 ): { ok: true } | { ok: false; error: string } {
+  if (!isPaperSectionComplete(input.paperStockId)) {
+    return { ok: false, error: SELECT_PAPER_REQUIRED_MESSAGE };
+  }
   if (input.inkColorCount < 1 || input.inkColorCount > 3) {
     return { ok: false, error: "請選 1 到 3 色。" };
   }

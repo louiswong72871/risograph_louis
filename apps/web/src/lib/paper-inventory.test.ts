@@ -19,6 +19,7 @@ import {
   createPaperStockItem,
   deductPaperForOrder,
   listPaperInventory,
+  listPublicPaperCatalog,
   receivePaperInbound,
   resolveAndAssignPaper,
   toPaperStockViews,
@@ -307,3 +308,14 @@ function remaining(stock: { id: string; remainingSheets: number }[], id: string)
   if (!item) throw new Error(`missing ${id}`);
   return item.remainingSheets;
 }
+
+describe("public paper catalog", () => {
+  it("lists only selectable stock and omits admin-only fields", async () => {
+    const papers = await listPublicPaperCatalog(tempRepo());
+    expect(papers.some((item) => item.id === DEMO_PAPER_STOCK_IDS.a4White120)).toBe(false);
+    expect(papers.some((item) => item.id === DEMO_PAPER_STOCK_IDS.a4White80)).toBe(true);
+    for (const paper of papers) {
+      expect(Object.keys(paper).sort()).toEqual(["colorType", "gsm", "id", "label", "size"]);
+    }
+  });
+});
