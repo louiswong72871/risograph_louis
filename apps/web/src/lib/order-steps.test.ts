@@ -1,41 +1,45 @@
 import { describe, expect, it } from "vitest";
 
+import type { InkColorId } from "@/lib/ink-colors";
 import {
+  artworkSlotsForColors,
   canStartCheckout,
-  goToNextOrderStep,
-  goToPreviousOrderStep,
-  paymentControlsVisible,
+  isArtworkSectionComplete,
+  isFulfillmentSectionComplete,
+  isInkSectionComplete,
+  isPaperSectionComplete,
+  isQuantitySectionComplete,
+  limitSelectedInks,
+  needsOrderDetailsSection,
+  nextConfiguratorSection,
+  paperSizeForDimensions,
+  shouldAutoAdvanceSection,
+  toggleSelectedInk,
   validateOrderDetails,
   validatePrintConditions,
   type OrderWizardDraft,
 } from "@/lib/order-steps";
 
-function validArtwork() {
+function validArtwork(fileName = "poster.pdf") {
   return {
-    fileName: "poster.pdf",
+    fileName,
     contentType: "application/pdf",
     sizeBytes: 12_000,
   };
 }
 
-function validProof() {
-  return {
-    fileName: "final-view.png",
-    contentType: "image/png",
-    sizeBytes: 8_000,
-  };
-}
-
 function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft {
   return {
-    step: 1,
     paperSize: "A4",
-    customWidth: "",
-    customHeight: "",
+    customWidth: "210",
+    customHeight: "297",
     inkColorCount: 2,
+    inkColorIds: ["black", "pink"],
     copyQuantity: 50,
-    file: validArtwork(),
-    proofFile: validProof(),
+    artworkByColor: {
+      black: validArtwork("black.pdf"),
+      pink: validArtwork("pink.pdf"),
+    },
     signedIn: false,
     fulfillmentMethod: "meetup",
     fulfillAddress: "某街 1 號",
@@ -48,19 +52,25 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
 }
 
 describe("validatePrintConditions", () => {
-  it("requires ink, artwork, and a valid custom size, and does not widen quantity choices", () => {
+  it("requires ink count, matching inks, a file for each colour, and a valid custom size, and does not widen quantity choices", () => {
     expect(validatePrintConditions(baseDraft()).ok).toBe(true);
     expect(validatePrintConditions(baseDraft({ inkColorCount: 0 }))).toEqual({
       ok: false,
       error: "請選 1 到 3 色。",
     });
-    expect(validatePrintConditions(baseDraft({ file: null }))).toEqual({
+    expect(validatePrintConditions(baseDraft({ inkColorIds: ["black"], artworkByColor: { black: validArtwork() } }))).toEqual({
       ok: false,
-      error: "請選擇分色稿（PDF 或 AI）。",
+      error: "所選墨色數量必須與色數相同。",
     });
-    expect(validatePrintConditions(baseDraft({ proofFile: null }))).toEqual({
+    expect(
+      validatePrintConditions(
+        baseDraft({
+          artworkByColor: { black: validArtwork("black.pdf"), pink: null },
+        }),
+      ),
+    ).toEqual({
       ok: false,
-      error: "請上傳完稿預覽 PNG，方便對照最終效果。",
+      error: "請為每個專色上傳稿件（PDF 或 AI）。",
     });
     expect(
       validatePrintConditions(
@@ -95,66 +105,154 @@ describe("validateOrderDetails", () => {
   });
 });
 
-describe("order step navigation", () => {
-  it("hides payment until step 3 and refuses checkout before then", () => {
-    expect(paymentControlsVisible(1)).toBe(false);
-    expect(paymentControlsVisible(2)).toBe(false);
-    expect(paymentControlsVisible(3)).toBe(true);
-
-    const step1 = baseDraft({ step: 1 });
-    expect(canStartCheckout(step1, true)).toEqual({
-      ok: false,
-      error: "請先完成前面的步驟，再到付款。",
-    });
-    const step2 = baseDraft({ step: 2 });
-    expect(canStartCheckout(step2, true)).toEqual({
-      ok: false,
-      error: "請先完成前面的步驟，再到付款。",
-    });
-    expect(canStartCheckout(baseDraft({ step: 3 }), true).ok).toBe(true);
-    expect(canStartCheckout(baseDraft({ step: 3, checkoutMethod: "payme" }), false)).toEqual({
+describe("canStartCheckout", () => {
+  it("gates pay on print conditions and order details, not on a wizard step", () => {
+    expect(canStartCheckout(baseDraft(), true).ok).toBe(true);
+    expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
+    expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
+    expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true).ok).toBe(false);
+    expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), false)).toEqual({
       ok: false,
       error: "PayMe 尚未設定。不會把這張訂單標成已付款。",
     });
+    expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), true).ok).toBe(true);
+  });
+});
+
+describe("ink count limits and artwork slots", () => {
+  it("limits how many inks can be selected and trims extras when the count drops", () => {
+    const picked: InkColorId[] = ["black", "pink"];
+    const blocked = toggleSelectedInk(picked, "blue", 2);
+    expect(blocked.selected).toEqual(["black", "pink"]);
+    expect(blocked.error).toBe("最多 2 色。");
+
+    const added = toggleSelectedInk(picked, "blue", 3);
+    expect(added.selected).toEqual(["black", "pink", "blue"]);
+    expect(added.error).toBeUndefined();
+
+    expect(limitSelectedInks(["black", "pink", "blue"], 2)).toEqual(["black", "pink"]);
+    expect(limitSelectedInks(["black", "pink"], 1)).toEqual(["black"]);
+    expect(isInkSectionComplete(2, ["black"])).toBe(false);
+    expect(isInkSectionComplete(2, ["black", "pink"])).toBe(true);
+    expect(isInkSectionComplete(2, [])).toBe(false);
   });
 
-  it("blocks next until the current step is valid, and keeps entered values when going back", () => {
-    const blocked = goToNextOrderStep(baseDraft({ step: 1, file: null }));
-    expect(blocked.ok).toBe(false);
-    expect(paymentControlsVisible(1)).toBe(false);
+  it("builds one artwork slot per selected ink", () => {
+    expect(artworkSlotsForColors([])).toEqual([]);
+    expect(artworkSlotsForColors(["black", "pink"])).toEqual([
+      { id: "black", name: "黑" },
+      { id: "pink", name: "螢光粉" },
+    ]);
+    expect(artworkSlotsForColors(["yellow"]).map((slot) => slot.id)).toEqual(["yellow"]);
+    expect(
+      isArtworkSectionComplete(["black", "pink"], {
+        black: validArtwork("black.pdf"),
+        pink: validArtwork("pink.pdf"),
+      }),
+    ).toBe(true);
+    expect(
+      isArtworkSectionComplete(["black", "pink"], {
+        black: validArtwork("black.pdf"),
+      }),
+    ).toBe(false);
+    expect(isArtworkSectionComplete([], {})).toBe(false);
+  });
+});
 
-    const afterPrint = goToNextOrderStep(baseDraft({ step: 1, checkoutMethod: "payme" }));
-    expect(afterPrint.ok).toBe(true);
-    if (!afterPrint.ok) throw new Error("expected to advance");
-    expect(afterPrint.draft.step).toBe(2);
-    expect(afterPrint.draft.file?.fileName).toBe("poster.pdf");
-    expect(afterPrint.draft.guestName).toBe("林同學");
-    expect(afterPrint.draft.checkoutMethod).toBe("payme");
-    expect(paymentControlsVisible(afterPrint.draft.step)).toBe(false);
+describe("auto-advance conditions", () => {
+  it("completes paper only when an A3–A6 chip is chosen, not from custom millimetres alone", () => {
+    expect(isPaperSectionComplete("A3")).toBe(true);
+    expect(isPaperSectionComplete("A4")).toBe(true);
+    expect(isPaperSectionComplete("A5")).toBe(true);
+    expect(isPaperSectionComplete("A6")).toBe(true);
+    expect(isPaperSectionComplete("custom")).toBe(false);
+    expect(paperSizeForDimensions("210", "297")).toBe("A4");
+    expect(paperSizeForDimensions("211", "297")).toBe("custom");
+  });
 
-    const blockedDetails = goToNextOrderStep({ ...afterPrint.draft, fulfillmentMethod: null });
-    expect(blockedDetails.ok).toBe(false);
+  it("does not treat choosing 1/2/3 colours as completing the ink section", () => {
+    expect(isInkSectionComplete(1, [])).toBe(false);
+    expect(isInkSectionComplete(2, ["black"])).toBe(false);
+    expect(isInkSectionComplete(3, ["black", "pink"])).toBe(false);
+    expect(isInkSectionComplete(1, ["black"])).toBe(true);
+  });
 
-    const afterDetails = goToNextOrderStep(afterPrint.draft);
-    expect(afterDetails.ok).toBe(true);
-    if (!afterDetails.ok) throw new Error("expected to reach payment");
-    expect(afterDetails.draft.step).toBe(3);
-    expect(paymentControlsVisible(afterDetails.draft.step)).toBe(true);
-    expect(canStartCheckout(afterDetails.draft, true).ok).toBe(true);
+  it("completes quantity only on the existing 10 / 50 / 100 options", () => {
+    expect(isQuantitySectionComplete(10)).toBe(true);
+    expect(isQuantitySectionComplete(50)).toBe(true);
+    expect(isQuantitySectionComplete(100)).toBe(true);
+    expect(isQuantitySectionComplete(49)).toBe(false);
+  });
 
-    const backToDetails = goToPreviousOrderStep(afterDetails.draft);
-    expect(backToDetails.step).toBe(2);
-    expect(backToDetails.guestName).toBe("林同學");
-    expect(backToDetails.fulfillAddress).toBe("某街 1 號");
-    expect(backToDetails.checkoutMethod).toBe("payme");
-    expect(backToDetails.file?.fileName).toBe("poster.pdf");
-    expect(paymentControlsVisible(backToDetails.step)).toBe(false);
-    expect(canStartCheckout(backToDetails, true).ok).toBe(false);
+  it("advances only when the current section becomes complete, and not when editing an already complete one", () => {
+    expect(
+      shouldAutoAdvanceSection({
+        section: "paper",
+        currentSection: "paper",
+        wasComplete: false,
+        isComplete: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldAutoAdvanceSection({
+        section: "paper",
+        currentSection: "paper",
+        wasComplete: true,
+        isComplete: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoAdvanceSection({
+        section: "inks",
+        currentSection: "paper",
+        wasComplete: false,
+        isComplete: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoAdvanceSection({
+        section: "quantity",
+        currentSection: "quantity",
+        wasComplete: false,
+        isComplete: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoAdvanceSection({
+        section: "inks",
+        currentSection: "inks",
+        wasComplete: true,
+        isComplete: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoAdvanceSection({
+        section: "artwork",
+        currentSection: "artwork",
+        wasComplete: false,
+        isComplete: true,
+      }),
+    ).toBe(true);
+  });
 
-    const backToPrint = goToPreviousOrderStep(backToDetails);
-    expect(backToPrint.step).toBe(1);
-    expect(backToPrint.copyQuantity).toBe(50);
-    expect(backToPrint.guestName).toBe("林同學");
-    expect(paymentControlsVisible(backToPrint.step)).toBe(false);
+  it("moves from fulfillment into order details only when contact or address fields are still required", () => {
+    expect(isFulfillmentSectionComplete(null)).toBe(false);
+    expect(isFulfillmentSectionComplete("pickup")).toBe(true);
+    expect(isFulfillmentSectionComplete("meetup")).toBe(true);
+    expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "pickup" })).toBe(true);
+    expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "meetup" })).toBe(true);
+    expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "pickup" })).toBe(false);
+    expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "meetup" })).toBe(true);
+    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(null);
+    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "meetup" })).toBe(
+      "details",
+    );
+    expect(nextConfiguratorSection("fulfillment", { signedIn: false, fulfillmentMethod: "pickup" })).toBe(
+      "details",
+    );
+    expect(nextConfiguratorSection("details", { signedIn: false, fulfillmentMethod: "meetup" })).toBe(null);
+    expect(nextConfiguratorSection("artwork", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(
+      "fulfillment",
+    );
   });
 });
