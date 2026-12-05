@@ -107,7 +107,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 
 ## 還沒做、需要你的帳號或裝置
 
-- Supabase：前綴資料表已經在共用專案上。打開 Google 登入，用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。
+- Supabase：前綴資料表已經在共用專案上。打開 Email（電郵密碼）與 Google 登入；建立帳號後需先到信箱確認才能登入。重設密碼信與確認信先用 Supabase 內建寄信。用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。已用 Google 登入的同一個電郵，這一版還不能再設密碼，請繼續用 Google。
 - Cloudflare R2：在 Worker `risograph-studio` 綁定私人桶 `risograph-prints`（綁定名稱 `R2_DOCUMENTS`）。瀏覽器與 App 只對已登入的 Worker 上傳或下載，不要填 S3 API token，也不要把桶設成公開。
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
 - PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
