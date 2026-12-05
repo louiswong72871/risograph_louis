@@ -121,26 +121,7 @@ export function fulfillmentMethodLabel(method: FulfillmentMethod): string {
   }
 }
 
-export function formatHongKongDateTime(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const instant = new Date(iso);
-  if (Number.isNaN(instant.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Hong_Kong",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(instant);
-  const values: Record<string, string> = {};
-  for (const part of parts) {
-    if (part.type !== "literal") values[part.type] = part.value;
-  }
-  if (!values.year || !values.month || !values.day || !values.hour || !values.minute) return null;
-  return `${values.year}年${values.month}月${values.day}日 ${values.hour}:${values.minute}`;
-}
+export { formatHongKongDateTime } from "@/lib/fulfill-time";
 
 export function formatHkd(cents: number): string {
   const sign = cents < 0 ? "-" : "";
