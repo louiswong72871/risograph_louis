@@ -2,26 +2,42 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { integrationStatus } from "@/lib/env";
+import { authCallbackFailureCode } from "@/lib/login-auth-errors";
 import { sameOriginPath } from "@/lib/same-origin-path";
+
+function redirectLoginError(
+  appUrl: string,
+  code: ReturnType<typeof authCallbackFailureCode>,
+): NextResponse {
+  const login = new URL("/login", appUrl);
+  login.searchParams.set("error", code);
+  return NextResponse.redirect(login);
+}
 
 export async function GET(request: NextRequest) {
   const status = integrationStatus();
   const oauthError = request.nextUrl.searchParams.get("error");
+  const type = request.nextUrl.searchParams.get("type");
+  const nextRaw = request.nextUrl.searchParams.get("next");
+  const nextPath = sameOriginPath(nextRaw, status.appUrl);
+
   if (oauthError) {
-    const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
-    return NextResponse.redirect(login);
-  }
-  const nextPath = sameOriginPath(request.nextUrl.searchParams.get("next"), status.appUrl);
-  const redirectUrl = new URL(nextPath, status.appUrl);
-  const response = NextResponse.redirect(redirectUrl);
-  const code = request.nextUrl.searchParams.get("code");
-  if (!code || !status.supabaseUrl || !status.supabaseAnonKey) {
-    const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
-    return NextResponse.redirect(login);
+    return redirectLoginError(
+      status.appUrl,
+      authCallbackFailureCode({ oauthError, type, nextPath }),
+    );
   }
 
+  const code = request.nextUrl.searchParams.get("code");
+  if (!code || !status.supabaseUrl || !status.supabaseAnonKey) {
+    return redirectLoginError(
+      status.appUrl,
+      authCallbackFailureCode({ oauthError: null, type, nextPath }),
+    );
+  }
+
+  const redirectUrl = new URL(nextPath, status.appUrl);
+  const response = NextResponse.redirect(redirectUrl);
   const supabase = createServerClient(status.supabaseUrl, status.supabaseAnonKey, {
     cookies: {
       getAll() {
@@ -36,9 +52,10 @@ export async function GET(request: NextRequest) {
   });
   const exchanged = await supabase.auth.exchangeCodeForSession(code);
   if (exchanged.error) {
-    const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
-    return NextResponse.redirect(login);
+    return redirectLoginError(
+      status.appUrl,
+      authCallbackFailureCode({ oauthError: null, type, nextPath }),
+    );
   }
   return response;
 }

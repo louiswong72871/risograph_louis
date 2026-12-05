@@ -75,7 +75,7 @@ RLS 讓顧客只能讀寫自己的 `rs_orders`，不能改成本或狀態。管�
 
 這些步驟需要你的帳號，這一版沒有代你建立：
 
-- Supabase：前綴 migration 已經套在 louiswong72871's Project，不要重跑。接著打開 Google 登入，用顧客與管理員兩個帳號確認顧客看不到別人的 `rs_orders`。既有使用者要先登入一次，後端才會補上 `rs_profiles`。
+- Supabase：前綴 migration 已經套在 louiswong72871's Project，不要重跑。接著打開 Email（電郵密碼）與 Google 登入，用顧客與管理員兩個帳號確認顧客看不到別人的 `rs_orders`。既有使用者要先登入一次，後端才會補上 `rs_profiles`。
 - Cloudflare R2 桶、API token、CORS，然後真的上傳一個 PDF。
 - Stripe 測試模式（或獨立 sandbox）與 Stripe CLI 轉發 webhook。
 - 把 n8n 流程匯入並保持停用，直到 Header Auth 建好。
