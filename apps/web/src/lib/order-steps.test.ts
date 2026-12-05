@@ -43,6 +43,7 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
     signedIn: false,
     fulfillmentMethod: "meetup",
     fulfillAddress: "某街 1 號",
+    fulfillAt: "2099-01-15T10:00:00.000Z",
     guestName: "林同學",
     guestEmail: "lin@example.com",
     guestPhone: "91234567",
@@ -82,11 +83,19 @@ describe("validatePrintConditions", () => {
 });
 
 describe("validateOrderDetails", () => {
-  it("keeps guest and member XOR and existing fulfillment rules", () => {
+  it("keeps guest and member XOR and existing fulfillment rules, and requires a handover time", () => {
     expect(validateOrderDetails(baseDraft({ fulfillmentMethod: null })).ok).toBe(false);
     expect(validateOrderDetails(baseDraft({ fulfillmentMethod: "meetup", fulfillAddress: "" })).ok).toBe(
       false,
     );
+    expect(validateOrderDetails(baseDraft({ fulfillAt: "" }))).toEqual({
+      ok: false,
+      error: "請選擇交收時間。",
+    });
+    expect(validateOrderDetails(baseDraft({ fulfillAt: "2020-01-01T00:00:00.000Z" }))).toEqual({
+      ok: false,
+      error: "請選擇尚未過去的交收時間。",
+    });
     expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" })).ok).toBe(
       false,
     );
@@ -110,6 +119,7 @@ describe("canStartCheckout", () => {
     expect(canStartCheckout(baseDraft(), true).ok).toBe(true);
     expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
+    expect(canStartCheckout(baseDraft({ fulfillAt: "" }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), false)).toEqual({
       ok: false,
@@ -236,9 +246,11 @@ describe("auto-advance conditions", () => {
   });
 
   it("moves from fulfillment into order details only when contact or address fields are still required", () => {
-    expect(isFulfillmentSectionComplete(null)).toBe(false);
-    expect(isFulfillmentSectionComplete("pickup")).toBe(true);
-    expect(isFulfillmentSectionComplete("meetup")).toBe(true);
+    expect(isFulfillmentSectionComplete(null, "2099-01-15T10:00:00.000Z")).toBe(false);
+    expect(isFulfillmentSectionComplete("pickup", "")).toBe(false);
+    expect(isFulfillmentSectionComplete("pickup", "2020-01-01T00:00:00.000Z")).toBe(false);
+    expect(isFulfillmentSectionComplete("pickup", "2099-01-15T10:00:00.000Z")).toBe(true);
+    expect(isFulfillmentSectionComplete("meetup", "2099-01-15T10:00:00.000Z")).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "pickup" })).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "meetup" })).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "pickup" })).toBe(false);

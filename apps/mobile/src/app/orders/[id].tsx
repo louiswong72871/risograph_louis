@@ -12,6 +12,7 @@ import { authHeaders, useSession } from "@/lib/session";
 import {
   formatHkd,
   fulfillmentMethodLabel,
+  formatHongKongDateTime,
   hasArtworkName,
   isImageArtwork,
   orderFileName,
@@ -219,10 +220,12 @@ export default function OrderScreen() {
           <Text>
             {paperSizeLabel(order)} · {inkColorNames(order.inkColorIds, order.inkColorCount)} · {order.copyQuantity} 張
           </Text>
-          {order.fulfillmentMethod ? (
+          {order.fulfillmentMethod || order.fulfillAt ? (
             <Text>
-              交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
+              交收
+              {order.fulfillmentMethod ? ` ${fulfillmentMethodLabel(order.fulfillmentMethod)}` : ""}
               {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+              {formatHongKongDateTime(order.fulfillAt) ? ` · ${formatHongKongDateTime(order.fulfillAt)}` : ""}
             </Text>
           ) : null}
           <InkSwatches colorIds={order.inkColorIds} />

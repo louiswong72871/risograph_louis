@@ -37,6 +37,7 @@ export type Order = {
   guestAccessTokenHash?: string | null;
   fulfillmentMethod?: FulfillmentMethod | null;
   fulfillAddress?: string | null;
+  fulfillAt?: string | null;
   paperSize: PaperSize;
   widthMm: number | null;
   heightMm: number | null;
