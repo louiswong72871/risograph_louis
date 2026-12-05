@@ -110,7 +110,7 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 - Supabase：前綴資料表已經在共用專案上。打開 Email（電郵密碼）與 Google 登入；建立帳號後需先到信箱確認才能登入。重設密碼信與確認信先用 Supabase 內建寄信。用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。已用 Google 登入的同一個電郵，這一版還不能再設密碼，請繼續用 Google。
 - Cloudflare R2：在 Worker `risograph-studio` 綁定私人桶 `risograph-prints`（綁定名稱 `R2_DOCUMENTS`）。瀏覽器與 App 只對已登入的 Worker 上傳或下載，不要填 S3 API token，也不要把桶設成公開。
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
-- PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
+- PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。 未付款超過 30 分鐘會自動改成 `cancelled`（已取消）；要先在共用專案執行 `supabase/migrations/20261205140000_rs_orders_payment_cancelled.sql`，並部署含 cron 的 Worker 後才會在線上生效。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
 - 紙張：在共用專案執行 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql` 一次，才接受 A5、A6、自訂，並寫入 `width_mm` / `height_mm`。這次的網頁會讀這兩個欄位，套用前不要部署。已經用 B4 或 B5 下的單仍可讀。新表單不再提供 B4、B5。
 - 網站內容：在共用專案執行 `supabase/migrations/20261130190000_rs_site_content.sql` 一次，正式環境的公開文案才會存進 `rs_site_content`。尚未套用前，示範模式仍可把文案寫在本機 `apps/web/.data/site-content.json`；讀取失敗時公開頁會使用程式預設。這次還沒有在共用專案套用此 migration。
 - n8n：匯入 `automation/order-status-notification.json`，保持停用，直到你在 n8n 裡建好 Header Auth。

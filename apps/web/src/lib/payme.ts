@@ -5,6 +5,7 @@ export type CheckoutMethod = "stripe" | "payme";
 export type PaymeCheckoutPlan =
   | { action: "unavailable" }
   | { action: "settled" }
+  | { action: "cancelled" }
   | { action: "redirect"; markAwaiting: boolean };
 
 const CONTROL_OR_SPACE = /[\u0000-\u0020]/;
@@ -53,6 +54,8 @@ export function planPaymeCheckout(input: {
     case "paid":
     case "demo":
       return { action: "settled" };
+    case "cancelled":
+      return { action: "cancelled" };
     case "awaiting_payme":
       return input.configured ? { action: "redirect", markAwaiting: false } : { action: "unavailable" };
     case "unpaid":

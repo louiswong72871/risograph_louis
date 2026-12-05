@@ -21,6 +21,7 @@ Worker 名稱是 `risograph-studio`，帳號是 Louis72871@gmail.com 的帳戶�
 ## 設定
 
 - 真正的部署設定在 `cloudflare.config.ts`。`wrangler.example.jsonc` 只是範本。
+- Worker entry 是 `worker/index.ts`（轉呼叫 vinext，並處理每 5 分鐘的未付款逾期取消）。`triggers.scheduled` 也寫在同一個設定檔。
 - `compatibility_date` 用 `2026-11-29`。`observability.enabled` 與 `observability.traces.enabled` 都要打開。
 - Vite 建置預設讀 `apps/web/env-demo/`，不會讀 `.env.local`。
 - 遷移時用的 vinext 選項是：`--cdn-cache=none --data-cache=none --image-optimization=none --no-prerender`。公開圖檔已在 `public/`。

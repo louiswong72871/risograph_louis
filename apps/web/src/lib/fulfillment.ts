@@ -107,6 +107,7 @@ export function decideStripeFulfillment(input: {
       return { action: "ignore", reason: "already_fulfilled" };
     case "unpaid":
     case "awaiting_payme":
+    case "cancelled":
       break;
     default: {
       const exhaustive: never = input.order.paymentStatus;

@@ -1,4 +1,4 @@
-import { bindings, defineConfig, defineWorker } from "cf/config";
+import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
 
 /** Public demo origin only. Never put secrets or payment links in this file. */
 const DEMO_APP_URL = "https://risograph-studio.louis72871.workers.dev";
@@ -7,7 +7,8 @@ export default defineConfig({
   accountId: "ac15bc3ca2ccfea35c335e3e1b51d818",
   worker: defineWorker({
     name: "risograph-studio",
-    entrypoint: "vinext/server/fetch-handler",
+    entrypoint: "./worker/index.ts",
+    triggers: [triggers.scheduled({ schedule: "*/5 * * * *" })],
     compatibilityDate: "2026-11-29",
     compatibilityFlags: ["nodejs_compat"],
     observability: {

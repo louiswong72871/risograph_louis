@@ -25,7 +25,8 @@ import {
   type PaperStockRecord,
 } from "@/lib/paper-inventory";
 import type { PaperSize } from "@/lib/types";
-import { isUnsettledPayment } from "@/lib/profit";
+import { unpaidCancelCutoffIso } from "@/lib/payment-expiry";
+import { canMarkPaidFrom } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
 
 type DemoDatabase = {
@@ -100,12 +101,39 @@ export class DemoOrderRepository {
   markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null> {
     return this.run(() => {
       const order = this.db.orders.find((item) => item.id === id);
-      if (!order || !isUnsettledPayment(order.paymentStatus)) return null;
+      if (!order || !canMarkPaidFrom(order.paymentStatus)) return null;
       order.paymentStatus = "paid";
       order.stripeSessionId = sessionId;
       order.updatedAt = new Date().toISOString();
       this.persist();
       return { ...order };
+    });
+  }
+
+  markCancelledIfUnpaid(id: string): Promise<Order | null> {
+    return this.run(() => {
+      const order = this.db.orders.find((item) => item.id === id);
+      if (!order || order.paymentStatus !== "unpaid" || order.status !== "pending") return null;
+      order.paymentStatus = "cancelled";
+      order.updatedAt = new Date().toISOString();
+      this.persist();
+      return { ...order };
+    });
+  }
+
+  cancelExpiredUnpaid(now: Date = new Date()): Promise<number> {
+    return this.run(() => {
+      const cutoff = unpaidCancelCutoffIso(now);
+      let count = 0;
+      for (const order of this.db.orders) {
+        if (order.paymentStatus !== "unpaid" || order.status !== "pending") continue;
+        if (order.createdAt > cutoff) continue;
+        order.paymentStatus = "cancelled";
+        order.updatedAt = now.toISOString();
+        count += 1;
+      }
+      if (count > 0) this.persist();
+      return count;
     });
   }
 

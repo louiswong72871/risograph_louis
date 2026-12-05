@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { integrationStatus } from "@/lib/env";
-import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
+import { unpaidCancelCutoffIso } from "@/lib/payment-expiry";
+import { PAYMENT_STATUSES_MARKABLE_PAID } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
@@ -164,11 +165,43 @@ export class SupabaseOrderRepository {
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
-      .in("payment_status", [...UNSETTLED_PAYMENT_STATUSES])
+      .in("payment_status", [...PAYMENT_STATUSES_MARKABLE_PAID])
       .select("id");
     if (error) throw new Error(error.message);
     if (!data || data.length === 0) return null;
     return this.get(id);
+  }
+
+  async markCancelledIfUnpaid(id: string): Promise<Order | null> {
+    const { data, error } = await serviceClient()
+      .from("rs_orders")
+      .update({
+        payment_status: "cancelled",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .eq("payment_status", "unpaid")
+      .eq("status", "pending")
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) return null;
+    return this.get(id);
+  }
+
+  async cancelExpiredUnpaid(now: Date = new Date()): Promise<number> {
+    const cutoff = unpaidCancelCutoffIso(now);
+    const { data, error } = await serviceClient()
+      .from("rs_orders")
+      .update({
+        payment_status: "cancelled",
+        updated_at: now.toISOString(),
+      })
+      .eq("payment_status", "unpaid")
+      .eq("status", "pending")
+      .lte("created_at", cutoff)
+      .select("id");
+    if (error) throw new Error(error.message);
+    return data?.length ?? 0;
   }
 
   async listProfiles(): Promise<Profile[]> {
