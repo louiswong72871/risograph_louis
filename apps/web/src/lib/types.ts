@@ -28,6 +28,13 @@ export type Actor = {
 export const COST_SOURCES = ["pending", "usage", "manual"] as const;
 export type CostSource = (typeof COST_SOURCES)[number];
 
+export type OrderInkPlate = {
+  colorId: InkColorId;
+  position: number;
+  r2ObjectKey: string | null;
+  fileName: string | null;
+};
+
 export type Order = {
   id: string;
   userId: string | null;
@@ -42,6 +49,8 @@ export type Order = {
   heightMm: number | null;
   inkColorCount: InkColorCount;
   inkColorIds: InkColorId[];
+  /** Per-color plate artwork. Primary/first plate also mirrored on r2ObjectKey + fileName. */
+  inkPlates?: OrderInkPlate[];
   copyQuantity: number;
   r2ObjectKey: string | null;
   fileName: string | null;
