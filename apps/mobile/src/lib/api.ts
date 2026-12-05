@@ -24,7 +24,7 @@ export async function api<T>(
 ): Promise<T> {
   const base = apiBaseUrl();
   if (!base) {
-    throw new ApiError("尚未設定 EXPO_PUBLIC_API_URL。請填電腦的區網 IP，不要用 localhost。");
+    throw new ApiError("尚未設定 EXPO_PUBLIC_API_URL。請填已部署的 Worker 網址，或本機開發時填電腦的區網 IP，不要用 localhost。");
   }
   const headers: Record<string, string> = {
     accept: "application/json",
@@ -42,7 +42,7 @@ export async function api<T>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError("連不到後端。確認 apps/web 已啟動，且手機與電腦在同一個網路。");
+    throw new ApiError("連不到後端。若指向公開 Worker，請確認網址是 https://risograph-studio.louis72871.workers.dev。本機開發時，確認 apps/web 已啟動，且手機與電腦在同一個網路。");
   }
 
   const text = await response.text();

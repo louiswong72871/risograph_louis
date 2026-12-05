@@ -42,18 +42,24 @@ npm run dev
 
 ## 啟動手機
 
+要用 Expo Go 看正式網站時，不必啟動本機 `apps/web`。把 API 指到已部署的 Worker，再用與網頁相同的真實帳號登入。不是 EAS，也不上架 App Store。
+
 另開一個終端機：
 
 ```bash
+git pull origin main
 cd apps/mobile
 cp .env.example .env
 npm install
 npm run start
 ```
 
-`.env` 裡的 `EXPO_PUBLIC_API_URL` 要改成你電腦的區網 IP，例如 `http://192.168.1.20:43123`。不要寫 `localhost`：手機上的 localhost 是手機自己。
+`apps/mobile/.env` 請這樣填（這個檔已被 git 忽略，不要提交）：
 
-看 IP 的方式：
+- `EXPO_PUBLIC_API_URL=https://risograph-studio.louis72871.workers.dev`
+- `EXPO_PUBLIC_SUPABASE_URL` 與 `EXPO_PUBLIC_SUPABASE_ANON_KEY`：填與網頁相同、可公開的專案網址和 anon key。若你已經有這兩個值，沿用即可。**不要**放 service role。
+
+若要改連本機 `apps/web`，才把 API 改成電腦的區網 IP，例如 `http://192.168.1.20:43123`。不要寫 `localhost`：手機上的 localhost 是手機自己。看 IP 的方式：
 
 - macOS：系統設定 → 網路，或在終端機跑 `ipconfig getifaddr en0`
 - Windows：`ipconfig`，看無線網路的 IPv4
@@ -61,22 +67,24 @@ npm run start
 
 預覽方式：
 
-- **Expo Go**：終端機的 QR code 用手機相機或 Expo Go 掃描。
-- **模擬器**：在 Expo 終端機按 `i`（iOS，需要 Mac）或 `a`（Android 模擬器）。模擬器有時可以用 `http://10.0.2.2:43123`（Android）或電腦 IP。
+- **Expo Go**：終端機的 QR code 用手機相機或 Expo Go 掃描，再用真實帳號（與網頁相同的 Google 登入）登入。
+- **模擬器**：在 Expo 終端機按 `i`（iOS，需要 Mac）或 `a`（Android 模擬器）。
 - 改完 `.env` 要停掉 Expo 再啟動。公開的 `EXPO_PUBLIC_` 變數是在啟動時讀的。
 
-手機這一版只有顧客流程，與網站的手機版畫面不是同一件事。店務看板、油墨與紙張庫存在網頁。若網頁已在 `43123` 埠運行，不要再開第二個。
+Google 登入要在 Supabase Authentication 的 Redirect URLs 加上 App 的回跳網址。Expo Go 通常是 `exp://<電腦區網IP>:8081/--/auth/callback`（以 Expo 啟動時顯示的位址為準），另外也可加上 `risograph://auth/callback`。
 
-App 會讀公開的 `/api/content` 與 `/api/config`。後端連得上時，店務在網頁改的工作室名稱與標語會出現在 App，不必為改文案而重建。付款會在系統瀏覽器打開後端回傳的結帳網址；App 不會存放 PayMe 連結或 Stripe 密鑰。
+手機這一版只有顧客流程，與網站的手機版畫面不是同一件事。店務看板、油墨與紙張庫存在網頁。連正式 Worker 時不必再開本機網頁開發伺服器；若你改連本機且 `43123` 埠已在跑，不要開第二個。
 
-顧客可在網頁訂單頁或手機 App 查看、下載自己上傳的稿件。授權只給該張訂單的顧客，以及店務管理員；檔案不會用任何人都能打開的公開網址。示範模式下，如果下單時有把檔案傳到後端，稿件會存在本機 `apps/web/.data/uploads/`（已被 git 忽略，不要提交）。較早只留下檔名、沒有實際檔案內容的示範訂單，畫面會明白寫出無法開啟，不會假裝下載。要在實體手機試，需要一個手機打得開的後端網址；若 `http://127.0.0.1:43123` 已經在跑 `apps/web`，不要再開第二個開發伺服器。
+App 會讀公開的 `/api/content` 與 `/api/config`。後端連得上時，店務在網頁改的工作室名稱與標語會出現在 App，不必為改文案而重建。付款會在系統瀏覽器打開後端回傳的結帳網址；App 不會存放 PayMe 連結或 Stripe 密鑰。稿件上傳與下載走已登入的 Worker 代傳，不會使用公開或預簽的檔案網址。
+
+Expo Go（手機上的原生 App）呼叫 API 不走瀏覽器 CORS，所以公開 Worker 不必為 Expo Go 設定 `CORS_ORIGINS`。只有在瀏覽器跑 Expo web 時，才可能需要把例如 `http://localhost:8081` 加進 Worker 的 `CORS_ORIGINS`。
 
 ## 環境變數放哪裡
 
 | 檔案 | 你要做的事 |
 | --- | --- |
 | `apps/web/.env.example` | 複製成 `apps/web/.env.local`，再填值 |
-| `apps/mobile/.env.example` | 複製成 `apps/mobile/.env`，再填 API 網址 |
+| `apps/mobile/.env.example` | 複製成 `apps/mobile/.env`，填 Worker API 網址，以及可公開的 Supabase URL 與 anon key |
 | `apps/web/.dev.vars.example` | 以後部署 Workers 才用，現在保持空白 |
 
 這些複製出來的檔案已經被 git 忽略。範例檔裡沒有真實金鑰。

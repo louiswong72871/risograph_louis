@@ -63,7 +63,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     if (!apiBaseUrl()) {
       setConfig(null);
-      setConfigError("尚未設定 EXPO_PUBLIC_API_URL。實體手機請用電腦的區網 IP，例如 http://192.168.1.20:43123。");
+      setConfigError("尚未設定 EXPO_PUBLIC_API_URL。要用正式網站時請填 https://risograph-studio.louis72871.workers.dev。本機開發時，實體手機請用電腦的區網 IP，不要用 localhost。");
       setContent({ studio_name: STUDIO_NAME, studio_tagline: STUDIO_TAGLINE, home_intro: "" });
       setReady(true);
       return;
