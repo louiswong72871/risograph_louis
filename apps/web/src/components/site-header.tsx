@@ -126,9 +126,11 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
           選單
         </Button>
       </div>
-      <p className="page-pad border-t border-foreground/15 bg-muted py-1.5 text-center text-[10px] font-bold tracking-[0.28em]">
-        {ORDER_STEP_FLOW_LABEL}
-      </p>
+      {pathname.startsWith("/orders/new") ? (
+        <p className="page-pad border-t border-foreground/15 bg-muted py-1.5 text-center text-[10px] font-bold tracking-[0.28em]">
+          {ORDER_STEP_FLOW_LABEL}
+        </p>
+      ) : null}
       {menuOpen ? (
         <div className="md:hidden">
           <button

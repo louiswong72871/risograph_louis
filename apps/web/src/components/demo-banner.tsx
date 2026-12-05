@@ -1,5 +1,7 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+
 import { useStudio } from "@/components/studio-provider";
 
 const LABELS = [
@@ -10,8 +12,12 @@ const LABELS = [
   ["payme", "PayMe"],
 ] as const;
 
+const PUBLIC_INTRO_PATHS = new Set(["/", "/about", "/risograph"]);
+
 export function DemoBanner() {
+  const pathname = usePathname();
   const { config, loading } = useStudio();
+  if (PUBLIC_INTRO_PATHS.has(pathname)) return null;
   if (loading || !config) return null;
   const missing = LABELS.filter(([key]) => !config.integrations[key]);
   if (missing.length === 0 && !config.demoMode) return null;
