@@ -57,6 +57,8 @@ export function planPaymeCheckout(input: {
       return input.configured ? { action: "redirect", markAwaiting: false } : { action: "unavailable" };
     case "unpaid":
       return input.configured ? { action: "redirect", markAwaiting: true } : { action: "unavailable" };
+    case "cancelled":
+      return { action: "unavailable" };
     default: {
       const exhaustive: never = input.paymentStatus;
       return exhaustive;

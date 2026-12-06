@@ -71,3 +71,31 @@ describe("Hong Kong display helpers", () => {
     expect(formatHongKongDateTime(null)).toBe(null);
   });
 });
+
+describe("parseFulfillAt with original order time", () => {
+  it("measures the 5-working-day minimum from orderedAt, not from now", () => {
+    const orderedAt = saturday; // Sat 5 Dec
+    const now = new Date("2026-12-08T01:00:00.000Z"); // Mon 9:00 HK, a few days later
+    // Fri 11 Dec is earliest from Sat 5 Dec; still valid when editing on Monday
+    expect(parseFulfillAt("2026-12-11T17:09", { now, orderedAt }).ok).toBe(true);
+    // Wed 9 Dec is only 3 weekdays after order — still too early even though now is Monday
+    expect(parseFulfillAt("2026-12-09T17:09", { now, orderedAt })).toEqual({
+      ok: false,
+      error: "交收時間須至少在 5 個工作天之後。",
+    });
+  });
+
+  it("still rejects times that are already past relative to now", () => {
+    const orderedAt = new Date("2026-11-01T01:00:00.000Z");
+    const now = saturday;
+    expect(parseFulfillAt("2026-12-05T17:00", { now, orderedAt })).toEqual({
+      ok: false,
+      error: "請選擇尚未過去的交收時間。",
+    });
+  });
+
+  it("floors datetime-local min to now when the order-based earliest is already past", () => {
+    const orderedAt = new Date("2026-11-01T01:00:00.000Z");
+    expect(hongKongDateTimeLocalMin(orderedAt, saturday)).toBe("2026-12-05T17:09");
+  });
+});

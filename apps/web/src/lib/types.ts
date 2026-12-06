@@ -3,7 +3,7 @@ import type { InkColorId } from "@/lib/ink-colors";
 export const PAPER_SIZES = ["A3", "A4", "A5", "A6", "B4", "B5", "custom"] as const;
 export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const;
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
-export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme"] as const;
+export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme", "cancelled"] as const;
 export const ROLES = ["customer", "admin"] as const;
 export const FULFILLMENT_METHODS = ["pickup", "meetup", "mail"] as const;
 
@@ -73,6 +73,9 @@ export type OrderPatch = {
   otherCostCents?: number;
   inkCostSource?: CostSource;
   paperCostSource?: CostSource;
+  fulfillmentMethod?: FulfillmentMethod | null;
+  fulfillAddress?: string | null;
+  fulfillAt?: string | null;
 };
 
 export type Profile = {

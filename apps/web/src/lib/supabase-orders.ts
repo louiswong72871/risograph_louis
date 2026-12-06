@@ -136,6 +136,9 @@ export class SupabaseOrderRepository {
     if (patch.otherCostCents !== undefined) row.other_cost_cents = patch.otherCostCents;
     if (patch.inkCostSource !== undefined) row.ink_cost_source = patch.inkCostSource;
     if (patch.paperCostSource !== undefined) row.paper_cost_source = patch.paperCostSource;
+    if (patch.fulfillmentMethod !== undefined) row.fulfillment_method = patch.fulfillmentMethod;
+    if (patch.fulfillAddress !== undefined) row.fulfill_address = patch.fulfillAddress;
+    if (patch.fulfillAt !== undefined) row.fulfill_at = patch.fulfillAt;
     const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
     if (error) throw new Error(error.message);
     return this.get(id);

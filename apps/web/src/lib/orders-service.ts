@@ -18,6 +18,7 @@ import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, read
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
 import { defaultFulfillAtOneWeek, parseFulfillAt } from "@/lib/fulfill-time";
+import { customerEditBlockedReason, resolveFulfillmentEdit } from "@/lib/unpaid-order-edit";
 import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
@@ -279,6 +280,9 @@ export async function startCheckout(
   const order = await repo.get(orderId);
   if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
     return fail(404, "找不到這張訂單。");
+  }
+  if (order.paymentStatus === "cancelled") {
+    return fail(400, "這張訂單已取消，不能再付款。");
   }
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
@@ -563,6 +567,55 @@ function orderReturnUrl(appUrl: string, orderId: string, checkout: string, guest
   return url.toString();
 }
 
+
+export async function cancelUnpaidOrder(
+  actor: Actor | null,
+  orderId: string,
+  guestToken?: string | null,
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const repo = getOrderRepository();
+  const order = await repo.get(orderId);
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
+  const blocked = customerEditBlockedReason(order);
+  if (blocked) return fail(400, blocked);
+  const updated = await repo.update(orderId, { paymentStatus: "cancelled" });
+  if (!updated) return fail(500, "無法取消訂單。");
+  return { ok: true, data: { order: updated } };
+}
+
+export async function updateUnpaidFulfillment(
+  actor: Actor | null,
+  orderId: string,
+  body: unknown,
+  guestToken?: string | null,
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供交收資料。");
+  const repo = getOrderRepository();
+  const order = await repo.get(orderId);
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
+  const blocked = customerEditBlockedReason(order);
+  if (blocked) return fail(400, blocked);
+  const resolved = resolveFulfillmentEdit({
+    order,
+    method: record.fulfillmentMethod ?? record.method,
+    address: record.fulfillAddress ?? record.address,
+    fulfillAt: record.fulfillAt,
+  });
+  if (!resolved.ok) return fail(400, resolved.error);
+  const updated = await repo.update(orderId, {
+    fulfillmentMethod: resolved.method,
+    fulfillAddress: resolved.address,
+    fulfillAt: resolved.fulfillAt,
+  });
+  if (!updated) return fail(500, "無法更新交收資料。");
+  return { ok: true, data: { order: updated } };
+}
+
 export { hasOrderAccess, toClientOrder };
 
 function artworkName(order: Order): string | null {
@@ -742,6 +795,7 @@ export async function adminSummary(repo: OrderRepository, filter: SummaryFilter 
         break;
       case "paid":
       case "demo":
+      case "cancelled":
         break;
       default: {
         const exhaustive: never = order.paymentStatus;

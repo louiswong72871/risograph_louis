@@ -21,10 +21,13 @@ type HongKongParts = {
  * Parse a customer-chosen handover time into an absolute ISO instant.
  * Timezone-less `datetime-local` values are interpreted as Asia/Hong_Kong,
  * never as the runtime's local zone. Instants with Z or an offset are kept as-is.
- * Pickup / meetup must be at least 5 working days (Mon–Fri) after `now`,
- * and not in the past.
+ * Pickup / meetup must be at least 5 working days (Mon–Fri) after `orderedAt`
+ * (defaults to `now` for new orders), and not in the past relative to `now`.
  */
-export function parseFulfillAt(value: unknown, options?: { now?: Date }): FulfillAtResult {
+export function parseFulfillAt(
+  value: unknown,
+  options?: { now?: Date; orderedAt?: Date },
+): FulfillAtResult {
   if (value == null || (typeof value === "string" && value.trim() === "")) {
     return { ok: false, error: "請選擇交收時間。" };
   }
@@ -38,7 +41,7 @@ export function parseFulfillAt(value: unknown, options?: { now?: Date }): Fulfil
   if (instant.getTime() < now.getTime() - 60_000) {
     return { ok: false, error: "請選擇尚未過去的交收時間。" };
   }
-  const earliest = earliestSelectableFulfillAt(now);
+  const earliest = earliestSelectableFulfillAt(options?.orderedAt ?? now);
   if (instant.getTime() < earliest.getTime() - 60_000) {
     return { ok: false, error: "交收時間須至少在 5 個工作天之後。" };
   }
@@ -170,9 +173,14 @@ function toHongKongDateTimeLocalFromDate(instant: Date): string | null {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
-/** `min` for datetime-local: 5 working days after now in Asia/Hong_Kong. */
-export function hongKongDateTimeLocalMin(now = new Date()): string {
-  return toHongKongDateTimeLocalFromDate(earliestSelectableFulfillAt(now)) ?? "";
+/**
+ * `min` for datetime-local: 5 working days after `from` (order createdAt on edit,
+ * or now on create), floored to `now` so the picker never sits in the past.
+ */
+export function hongKongDateTimeLocalMin(from = new Date(), now = new Date()): string {
+  const earliest = earliestSelectableFulfillAt(from);
+  const floor = earliest.getTime() > now.getTime() ? earliest : now;
+  return toHongKongDateTimeLocalFromDate(floor) ?? "";
 }
 
 /** Default picker value: 1 calendar week after now in Asia/Hong_Kong. */

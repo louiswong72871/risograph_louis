@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { OrderFinanceForm } from "@/components/order-finance-form";
+import { UnpaidOrderActions } from "@/components/unpaid-order-actions";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
 import { useStudio } from "@/components/studio-provider";
@@ -198,6 +199,7 @@ function OrderDetail() {
                 </Button>
               </div>
             ) : null}
+            <UnpaidOrderActions order={order} access={access} onUpdated={setOrder} />
             {user?.role === "admin" ? <p>物件鍵：{order.r2ObjectKey ?? "無"}</p> : null}
             {contentPath ? (
               <div className="flex flex-wrap gap-2">
