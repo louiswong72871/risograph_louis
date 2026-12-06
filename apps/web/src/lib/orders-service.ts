@@ -17,6 +17,7 @@ import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/label
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
+import { parseFulfillAt } from "@/lib/fulfill-time";
 import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
@@ -166,6 +167,8 @@ export async function createOrder(
     address: record?.fulfillAddress,
   });
   if (!fulfillment.ok) return fail(400, fulfillment.error);
+  const fulfillAt = parseFulfillAt(record?.fulfillAt);
+  if (!fulfillAt.ok) return fail(400, fulfillAt.error);
 
   let guestAccessToken: string | undefined;
   let guestContact: { name: string; email: string; phone: string } | null = null;
@@ -191,6 +194,7 @@ export async function createOrder(
     guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
     fulfillmentMethod: fulfillment.method,
     fulfillAddress: fulfillment.address,
+    fulfillAt: fulfillAt.iso,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,

@@ -6,11 +6,14 @@ import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { api, requestAuthHeaders, resolveCheckoutBrowserUrl, resolveUploadUrl } from "@/lib/api";
+import { FulfillAtPicker } from "@/lib/fulfill-at-picker";
+import { formatHongKongDateTime, parseFulfillAt } from "@/lib/fulfill-time";
 import { rememberGuestOrderToken } from "@/lib/guest-access";
 import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
 import {
   formatHkd,
+  fulfillmentMethodLabel,
   PICKUP_EXAMPLE_ADDRESS,
   type CheckoutMethod,
   type CheckoutResponse,
@@ -53,10 +56,12 @@ export default function NewOrderScreen() {
   const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
+  const [fulfillAtLocal, setFulfillAtLocal] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const signedIn = Boolean(session.accessToken || session.demoRole);
   const paymeReady = Boolean(session.config?.integrations.payme);
+  const parsedFulfillAt = parseFulfillAt(fulfillAtLocal);
 
   useEffect(() => {
     if (!signedIn || fulfillAddressEdited) return;
@@ -146,6 +151,11 @@ export default function NewOrderScreen() {
       setError("請填寫面交地址。");
       return;
     }
+    const fulfillAt = parseFulfillAt(fulfillAtLocal);
+    if (!fulfillAt.ok) {
+      setError(fulfillAt.error);
+      return;
+    }
     if (!signedIn && (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim())) {
       setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
       return;
@@ -190,6 +200,7 @@ export default function NewOrderScreen() {
           objectKey: presign.objectKey,
           fulfillmentMethod,
           fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+          fulfillAt: fulfillAt.iso,
           ...(signedIn
             ? {}
             : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
@@ -332,6 +343,7 @@ export default function NewOrderScreen() {
           />
         </View>
       ) : null}
+      <FulfillAtPicker valueLocal={fulfillAtLocal} onChangeLocal={setFulfillAtLocal} />
       <Text style={styles.label}>付款方式</Text>
       <View style={styles.row}>
         <Pressable
@@ -350,6 +362,14 @@ export default function NewOrderScreen() {
           </Text>
         </Pressable>
       </View>
+      <Text>
+        交收
+        {fulfillmentMethod ? ` ${fulfillmentMethodLabel(fulfillmentMethod)}` : " 未選"}
+        {fulfillmentMethod === "meetup" && fulfillAddress.trim() ? ` · ${fulfillAddress.trim()}` : ""}
+        {parsedFulfillAt.ok && formatHongKongDateTime(parsedFulfillAt.iso)
+          ? ` · ${formatHongKongDateTime(parsedFulfillAt.iso)}`
+          : " · 未選時間"}
+      </Text>
       <Text style={styles.price}>{price ? `應付 ${price}` : quoteError ? "" : "正在詢價…"}</Text>
       {quoteError ? <Text style={styles.error}>{quoteError}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}

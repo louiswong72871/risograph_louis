@@ -40,6 +40,7 @@ export type Order = {
   r2ObjectKey: string | null;
   fulfillmentMethod?: FulfillmentMethod | null;
   fulfillAddress?: string | null;
+  fulfillAt?: string | null;
 };
 
 export type CheckoutResponse = {
@@ -119,6 +120,8 @@ export function fulfillmentMethodLabel(method: FulfillmentMethod): string {
     }
   }
 }
+
+export { formatHongKongDateTime } from "@/lib/fulfill-time";
 
 export function formatHkd(cents: number): string {
   const sign = cents < 0 ? "-" : "";

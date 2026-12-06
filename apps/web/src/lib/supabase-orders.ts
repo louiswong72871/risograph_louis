@@ -40,11 +40,12 @@ type OrderRow = {
   guest_access_token_hash: string | null;
   fulfillment_method: FulfillmentMethod | null;
   fulfill_address: string | null;
+  fulfill_at: string | null;
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
+  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, fulfill_at, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -111,6 +112,7 @@ export class SupabaseOrderRepository {
       guest_access_token_hash: guest ? (order.guestAccessTokenHash ?? null) : null,
       fulfillment_method: order.fulfillmentMethod ?? null,
       fulfill_address: order.fulfillAddress ?? null,
+      fulfill_at: order.fulfillAt ?? null,
     });
     if (error) throw new Error(error.message);
     await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
@@ -265,6 +267,7 @@ function mapOrder(row: OrderRow): Order {
     guestAccessTokenHash: row.guest_access_token_hash,
     fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" ? row.fulfillment_method : null,
     fulfillAddress: typeof row.fulfill_address === "string" ? row.fulfill_address : null,
+    fulfillAt: typeof row.fulfill_at === "string" ? row.fulfill_at : null,
     paperSize: row.paper_size,
     widthMm: mapMillimeters(row.width_mm),
     heightMm: mapMillimeters(row.height_mm),
