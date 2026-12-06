@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { exampleInkUnitPriceCents, examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { INK_COLOR_IDS, readInkColorIds, type InkColorId } from "@/lib/ink-colors";
+import { normalizeInkPlates } from "@/lib/order-plates";
 import {
   demoSeedInkStock,
   emptyInkStock,
@@ -588,12 +589,23 @@ function normalizeOrder(value: Order): Order {
       : hongKongOrderYear(createdAt);
   const orderSeq =
     typeof value.orderSeq === "number" && Number.isInteger(value.orderSeq) && value.orderSeq >= 1 ? value.orderSeq : 0;
+  const inkColorIds = readInkColorIds(value.inkColorIds);
   return {
     ...value,
     createdAt,
     orderYear,
     orderSeq,
-    inkColorIds: readInkColorIds(value.inkColorIds),
+    inkColorIds,
+    inkPlates: normalizeInkPlates(value.inkPlates, inkColorIds).map((plate, index) => {
+      if (index === 0 && !plate.r2ObjectKey && value.r2ObjectKey) {
+        return {
+          ...plate,
+          r2ObjectKey: value.r2ObjectKey,
+          fileName: plate.fileName ?? value.fileName,
+        };
+      }
+      return plate;
+    }),
     customerPhone: value.customerPhone ?? null,
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
     fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" || value.fulfillmentMethod === "mail" ? value.fulfillmentMethod : null,

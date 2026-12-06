@@ -21,6 +21,7 @@ import {
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
+import { OrderInkPlates } from "@/components/order-ink-plates";
 import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
 import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
@@ -209,6 +210,7 @@ function AdminOrders() {
             </CardHeader>
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
+              <OrderInkPlates orderId={order.id} plates={order.inkPlates} showDownloads />
               <p className="text-sm leading-6">
                 訂單編號 {orderDisplayRef(order)}
                 <br />

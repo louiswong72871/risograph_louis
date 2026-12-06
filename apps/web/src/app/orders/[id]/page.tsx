@@ -12,6 +12,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderInkColors } from "@/components/order-ink-colors";
+import { OrderInkPlates } from "@/components/order-ink-plates";
 import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
 import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
@@ -152,7 +153,15 @@ function OrderDetail() {
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
             <p>訂單編號 {orderDisplayRef(order)}</p>
-            <p>{order.fileName?.trim() ? `檔名：${order.fileName}` : "這張訂單沒有稿件。"}</p>
+            <div className="grid gap-2">
+              <p className="font-bold">各色稿件</p>
+              <OrderInkPlates
+                orderId={order.id}
+                plates={order.inkPlates}
+                showDownloads={Boolean(contentPath) || Boolean(order.inkPlates?.some((plate) => plate.fileName || plate.r2ObjectKey))}
+                accessToken={access}
+              />
+            </div>
             {imagePreview ? (
               <PngFrame alt={artworkAlt(order.fileName)} src={contentPath} className="aspect-[4/3] max-w-xs" />
             ) : pdfPreview ? (
@@ -161,9 +170,9 @@ function OrderDetail() {
                 src={contentPath ?? undefined}
                 className="aspect-[4/3] max-w-xs w-full border-2 border-foreground bg-card"
               />
-            ) : (
+            ) : order.fileName ? (
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
-            )}
+            ) : null}
             <p>
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
@@ -205,11 +214,11 @@ function OrderDetail() {
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline">
                   <a href={contentPath} target="_blank" rel="noopener noreferrer">
-                    查看稿件
+                    查看第一色稿件
                   </a>
                 </Button>
                 <Button asChild variant="outline">
-                  <a href={`${contentPath}?download=1`}>下載稿件</a>
+                  <a href={`${contentPath}?download=1`}>下載第一色稿件</a>
                 </Button>
               </div>
             ) : null}

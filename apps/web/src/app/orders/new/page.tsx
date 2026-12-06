@@ -409,10 +409,11 @@ export default function NewOrderPage() {
       if (!orderId) {
         const uploaded = [];
         for (const plate of plates) {
-          uploaded.push(await presignAndUpload(plate.file, "artwork"));
+          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork") });
         }
-        const presign = uploaded[0];
-        if (!presign?.objectKey) throw new Error("無法準備上傳。");
+        const primaryUpload = uploaded[0];
+        if (!primaryUpload?.presign.objectKey) throw new Error("無法準備上傳。");
+        if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -426,7 +427,14 @@ export default function NewOrderPage() {
             fileName: primary.file.name,
             contentType: contentTypeForUpload(primary.file, "artwork"),
             sizeBytes: primary.file.size,
-            objectKey: presign.objectKey,
+            objectKey: primaryUpload.presign.objectKey,
+            plates: uploaded.map((item) => ({
+              colorId: item.id,
+              fileName: item.file.name,
+              contentType: contentTypeForUpload(item.file, "artwork"),
+              sizeBytes: item.file.size,
+              objectKey: item.presign.objectKey,
+            })),
             fulfillmentMethod,
             fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
             fulfillAt: fulfillAtIso,

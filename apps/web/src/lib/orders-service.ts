@@ -1,6 +1,7 @@
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
+import { contentPathForPlate, inkPlatesFromColors, parseOrderArtwork, plateForColor } from "@/lib/order-plates";
 import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/lib/ink-inventory-store";
 import {
   deductPaperForOrder,
@@ -129,39 +130,47 @@ export async function createOrder(
   const inkColors = parseInkColorIds(record?.inkColorIds, quoteInput.value.inkColorCount);
   if (!inkColors.ok) return fail(400, inkColors.error);
 
-  const upload = validateUploadRequest({
+  const artwork = parseOrderArtwork({
+    inkColorIds: inkColors.value,
+    plates: record?.plates,
     fileName: record?.fileName,
     contentType: record?.contentType,
     sizeBytes: record?.sizeBytes,
+    objectKey: record?.objectKey,
   });
-  if (!upload.ok) return fail(400, upload.error);
-  if (typeof record?.objectKey !== "string") {
-    return fail(400, "檔案路徑不屬於這位使用者。");
-  }
-  const objectOwner = ownerIdFromObjectKey(record.objectKey);
-  if (!objectOwner || !objectKeyBelongsToUser(record.objectKey, objectOwner)) {
-    return fail(400, "檔案路徑不屬於這位使用者。");
-  }
-  if (actor) {
-    if (objectOwner !== actor.id || isGuestOwnerId(objectOwner)) {
+  if (!artwork.ok) return fail(400, artwork.error);
+
+  let objectOwner: string | null = null;
+  for (const plate of artwork.value.plates) {
+    const owner = ownerIdFromObjectKey(plate.objectKey);
+    if (!owner || !objectKeyBelongsToUser(plate.objectKey, owner)) {
       return fail(400, "檔案路徑不屬於這位使用者。");
     }
-  } else if (!isGuestObjectKey(record.objectKey)) {
-    return fail(400, "檔案路徑不屬於這位使用者。");
+    if (objectOwner && objectOwner !== owner) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
+    objectOwner = owner;
+    if (actor) {
+      if (owner !== actor.id || isGuestOwnerId(owner)) {
+        return fail(400, "檔案路徑不屬於這位使用者。");
+      }
+    } else if (!isGuestObjectKey(plate.objectKey)) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
   }
-  if (!record.objectKey.endsWith(upload.safeFileName)) {
-    return fail(400, "檔案路徑與檔名不符。");
-  }
+  if (!objectOwner) return fail(400, "檔案路徑不屬於這位使用者。");
 
   const status = integrationStatus();
   if (!status.demoMode) {
     if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法建立需要檔案的訂單。");
-    const stored = await assertUploadedObject({
-      objectKey: record.objectKey,
-      contentType: upload.contentType,
-      sizeBytes: Number(record.sizeBytes),
-    });
-    if (!stored.ok) return fail(400, stored.error);
+    for (const plate of artwork.value.plates) {
+      const stored = await assertUploadedObject({
+        objectKey: plate.objectKey,
+        contentType: plate.contentType,
+        sizeBytes: plate.sizeBytes,
+      });
+      if (!stored.ok) return fail(400, stored.error);
+    }
   }
 
   const fulfillment = parseFulfillmentChoice({
@@ -211,9 +220,10 @@ export async function createOrder(
     heightMm: quoteInput.value.heightMm,
     inkColorCount: quoteInput.value.inkColorCount,
     inkColorIds: inkColors.value,
+    inkPlates: inkPlatesFromColors(inkColors.value, artwork.value),
     copyQuantity: quoteInput.value.copyQuantity,
-    r2ObjectKey: record.objectKey,
-    fileName: upload.safeFileName,
+    r2ObjectKey: artwork.value.primary.objectKey,
+    fileName: artwork.value.primary.safeFileName,
     status: "pending",
     paymentStatus: "unpaid",
     stripeSessionId: null,
@@ -618,15 +628,18 @@ export async function updateUnpaidFulfillment(
 
 export { hasOrderAccess, toClientOrder };
 
-function artworkName(order: Order): string | null {
-  const name = order.fileName?.trim();
+function artworkName(order: Order, colorId?: string | null): string | null {
+  const plate = plateForColor(order, colorId);
+  const name = plate?.fileName?.trim() || (!colorId ? order.fileName?.trim() : null);
   return name ? name : null;
 }
 
-function usableObjectKey(order: Order): string | null {
+function usableObjectKey(order: Order, colorId?: string | null): string | null {
   const ownerId = artworkOwnerId(order);
-  if (!order.r2ObjectKey || !ownerId || !objectKeyBelongsToUser(order.r2ObjectKey, ownerId)) return null;
-  return order.r2ObjectKey;
+  const plate = plateForColor(order, colorId);
+  const objectKey = plate?.r2ObjectKey ?? (!colorId ? order.r2ObjectKey : null);
+  if (!objectKey || !ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return null;
+  return objectKey;
 }
 
 export async function storeR2UploadFor(
@@ -687,16 +700,19 @@ export async function downloadFor(
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
   guestToken?: string | null,
+  colorId?: string | null,
 ): Promise<ServiceOk<OrderFileAccess> | ServiceError> {
   const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
-  const fileName = artworkName(order);
-  const objectKey = usableObjectKey(order);
+  if (colorId && !plateForColor(order, colorId)) return fail(404, "這張訂單沒有這個專色的稿件。");
+  const fileName = artworkName(order, colorId);
+  const objectKey = usableObjectKey(order, colorId);
   if (!fileName && !objectKey) return fail(404, "這張訂單沒有稿件。");
 
   const contentType = contentTypeFromFileName(fileName ?? objectKey);
-  const contentPath = `/api/orders/${order.id}/file/content`;
+  // Per-color downloads pass colorId explicitly and get ?color= on the path.
+  const contentPath = contentPathForPlate(order.id, colorId ? plateForColor(order, colorId)?.colorId ?? null : null);
   const status = fileMode(options);
 
   if (status.demoMode) {
@@ -752,12 +768,14 @@ export async function fileContentFor(
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
   guestToken?: string | null,
+  colorId?: string | null,
 ): Promise<ServiceOk<{ bytes: Uint8Array; contentType: string; fileName: string }> | ServiceError> {
   const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
-  const objectKey = usableObjectKey(order);
-  const fileName = artworkName(order) ?? "artwork";
+  if (colorId && !plateForColor(order, colorId)) return fail(404, "這張訂單沒有這個專色的稿件。");
+  const objectKey = usableObjectKey(order, colorId);
+  const fileName = artworkName(order, colorId) ?? "artwork";
   const status = fileMode(options);
 
   if (status.demoMode) {
