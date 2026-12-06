@@ -13,6 +13,7 @@ import { STUDIO_EN } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatHkd } from "@/lib/money";
 import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod } from "@/lib/fulfill-choice";
+import { formatHongKongDateTime, hongKongDateTimeLocalMin, parseFulfillAt } from "@/lib/fulfill-time";
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
@@ -24,6 +25,7 @@ import {
   artworkSlotsForColors,
   canStartCheckout,
   isArtworkSectionComplete,
+  isFulfillmentSectionComplete,
   isInkSectionComplete,
   isQuantitySectionComplete,
   limitSelectedInks,
@@ -134,6 +136,7 @@ export default function NewOrderPage() {
   const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
+  const [fulfillAtLocal, setFulfillAtLocal] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
@@ -156,6 +159,8 @@ export default function NewOrderPage() {
   const artworkSlots = artworkSlotsForColors(selectedColors);
   const paymeReady = Boolean(config?.integrations.payme);
   const showDetails = needsOrderDetailsSection({ signedIn: Boolean(user), fulfillmentMethod });
+  const parsedFulfillAt = parseFulfillAt(fulfillAtLocal);
+  const fulfillAtIso = parsedFulfillAt.ok ? parsedFulfillAt.iso : "";
   const draft: OrderWizardDraft = {
     paperSize,
     customWidth,
@@ -167,6 +172,7 @@ export default function NewOrderPage() {
     signedIn: Boolean(user),
     fulfillmentMethod,
     fulfillAddress,
+    fulfillAt: fulfillAtIso,
     guestName,
     guestEmail,
     guestPhone,
@@ -212,6 +218,7 @@ export default function NewOrderPage() {
     artworkFiles,
     fulfillmentMethod,
     fulfillAddress,
+    fulfillAtLocal,
     guestName,
     guestEmail,
     guestPhone,
@@ -328,7 +335,21 @@ export default function NewOrderPage() {
   function chooseFulfillment(method: FulfillmentMethod) {
     setFulfillmentMethod(method);
     setError(null);
-    maybeAdvance("fulfillment", true, { signedIn: Boolean(user), fulfillmentMethod: method });
+    const parsed = parseFulfillAt(fulfillAtLocal);
+    maybeAdvance("fulfillment", isFulfillmentSectionComplete(method, parsed.ok ? parsed.iso : fulfillAtLocal), {
+      signedIn: Boolean(user),
+      fulfillmentMethod: method,
+    });
+  }
+
+  function changeFulfillAt(value: string) {
+    setFulfillAtLocal(value);
+    const parsed = parseFulfillAt(value);
+    setError(parsed.ok || value === "" ? null : parsed.error);
+    maybeAdvance("fulfillment", isFulfillmentSectionComplete(fulfillmentMethod, parsed.ok ? parsed.iso : value), {
+      signedIn: Boolean(user),
+      fulfillmentMethod,
+    });
   }
 
   async function submit(checkoutMethod: CheckoutMethod) {
@@ -378,6 +399,7 @@ export default function NewOrderPage() {
             objectKey: presign.objectKey,
             fulfillmentMethod,
             fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+            fulfillAt: fulfillAtIso,
             ...(user
               ? {}
               : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
@@ -430,11 +452,17 @@ export default function NewOrderPage() {
         ? `${artworkSlots.map((slot) => slot.name).join("、")} 各一份`
         : artworkSlots.map((slot) => `${slot.name}${artworkFiles[slot.id] ? " 已選" : " 未選"}`).join("、");
 
+  const fulfillAtSummary = parsedFulfillAt.ok ? formatHongKongDateTime(parsedFulfillAt.iso) : null;
   const fulfillmentSummary = fulfillmentMethod
-    ? fulfillmentMethod === "meetup" && fulfillAddress.trim()
-      ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
-      : fulfillmentMethodLabel(fulfillmentMethod)
-    : "未選";
+    ? [
+        fulfillmentMethod === "meetup" && fulfillAddress.trim()
+          ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
+          : fulfillmentMethodLabel(fulfillmentMethod),
+        fulfillAtSummary,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : fulfillAtSummary ?? "未選";
 
   return (
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
@@ -648,7 +676,7 @@ export default function NewOrderPage() {
           data-order-section="fulfillment"
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
-          <SectionHeading title="交收。選擇方式。" />
+          <SectionHeading title="交收。選擇方式和時間。" />
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -676,6 +704,17 @@ export default function NewOrderPage() {
             </button>
           </div>
           {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+          <label className="mt-5 grid max-w-xl gap-2 text-sm font-black" htmlFor="fulfill-at">
+            交收時間
+            <Input
+              id="fulfill-at"
+              type="datetime-local"
+              required
+              min={hongKongDateTimeLocalMin()}
+              value={fulfillAtLocal}
+              onChange={(event) => changeFulfillAt(event.target.value)}
+            />
+          </label>
         </section>
 
         {showDetails ? (

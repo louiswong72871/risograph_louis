@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderInkColors } from "@/components/order-ink-colors";
 import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { orderDisplayRef } from "@/lib/order-ref";
@@ -173,10 +174,12 @@ function OrderDetail() {
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
               </p>
             ) : null}
-            {order.fulfillmentMethod ? (
+            {order.fulfillmentMethod || order.fulfillAt ? (
               <p>
-                交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
+                交收
+                {order.fulfillmentMethod ? ` ${fulfillmentMethodLabel(order.fulfillmentMethod)}` : ""}
                 {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+                {formatHongKongDateTime(order.fulfillAt) ? ` · ${formatHongKongDateTime(order.fulfillAt)}` : ""}
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>

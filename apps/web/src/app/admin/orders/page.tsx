@@ -22,6 +22,7 @@ import {
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
 import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { orderDisplayRef } from "@/lib/order-ref";
@@ -220,8 +221,10 @@ function AdminOrders() {
                 {order.copyQuantity} 張
                 <br />
                 {order.fulfillmentMethod
-                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}`
-                  : "交收未填"}
+                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}${formatHongKongDateTime(order.fulfillAt) ? ` · ${formatHongKongDateTime(order.fulfillAt)}` : ""}`
+                  : formatHongKongDateTime(order.fulfillAt)
+                    ? `交收時間 ${formatHongKongDateTime(order.fulfillAt)}`
+                    : "交收未填"}
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatHkd(order.grossProfitCents)}
                 {order.paymentStatus === "awaiting_payme"

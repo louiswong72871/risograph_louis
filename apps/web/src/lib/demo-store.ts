@@ -598,6 +598,7 @@ function normalizeOrder(value: Order): Order {
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
     fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
     fulfillAddress: value.fulfillAddress ?? null,
+    fulfillAt: typeof value.fulfillAt === "string" && value.fulfillAt ? value.fulfillAt : null,
     inkCostSource: readCostSource(value.inkCostSource),
     paperCostSource: readCostSource(value.paperCostSource),
   };
