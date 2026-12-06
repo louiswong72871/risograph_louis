@@ -3,7 +3,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import { normalizeInkPlates } from "@/lib/order-plates";
+import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderInkPlate, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -113,7 +114,7 @@ export class SupabaseOrderRepository {
       fulfill_address: order.fulfillAddress ?? null,
     });
     if (error) throw new Error(error.message);
-    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
+    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? [], order.inkPlates ?? []);
     const stored = await this.get(order.id);
     if (!stored) throw new Error("寫入訂單後讀不到資料。");
     return stored;
@@ -270,6 +271,7 @@ function mapOrder(row: OrderRow): Order {
     heightMm: mapMillimeters(row.height_mm),
     inkColorCount,
     inkColorIds: [],
+    inkPlates: [],
     copyQuantity: row.copy_quantity,
     r2ObjectKey: row.r2_object_key,
     fileName: row.file_name,
@@ -287,16 +289,27 @@ function mapOrder(row: OrderRow): Order {
   };
 }
 
-async function replaceOrderInkColors(client: SupabaseClient, orderId: string, colorIds: InkColorId[]): Promise<void> {
+async function replaceOrderInkColors(
+  client: SupabaseClient,
+  orderId: string,
+  colorIds: InkColorId[],
+  plates: OrderInkPlate[],
+): Promise<void> {
   const { error: deleted } = await client.from("rs_order_ink_colors").delete().eq("order_id", orderId);
   if (deleted) throw new Error(deleted.message);
   if (colorIds.length === 0) return;
+  const plateByColor = new Map(plates.map((plate) => [plate.colorId, plate]));
   const { error } = await client.from("rs_order_ink_colors").insert(
-    colorIds.map((colorId, index) => ({
-      order_id: orderId,
-      color_id: colorId,
-      position: index + 1,
-    })),
+    colorIds.map((colorId, index) => {
+      const plate = plateByColor.get(colorId);
+      return {
+        order_id: orderId,
+        color_id: colorId,
+        position: plate?.position ?? index + 1,
+        r2_object_key: plate?.r2ObjectKey ?? null,
+        file_name: plate?.fileName ?? null,
+      };
+    }),
   );
   if (error) throw new Error(error.message);
 }
@@ -305,7 +318,7 @@ async function attachInkColors(orders: Order[]): Promise<Order[]> {
   if (orders.length === 0) return orders;
   const { data, error } = await serviceClient()
     .from("rs_order_ink_colors")
-    .select("order_id, color_id, position")
+    .select("order_id, color_id, position, r2_object_key, file_name")
     .in(
       "order_id",
       orders.map((order) => order.id),
@@ -313,11 +326,30 @@ async function attachInkColors(orders: Order[]): Promise<Order[]> {
     .order("position", { ascending: true });
   if (error) throw new Error(error.message);
   const colors = new Map<string, InkColorId[]>();
+  const plates = new Map<string, OrderInkPlate[]>();
   for (const row of data ?? []) {
     const orderId = String(row.order_id);
     const ids = colors.get(orderId) ?? [];
     ids.push(...readInkColorIds([row.color_id]));
     colors.set(orderId, readInkColorIds(ids));
+    const list = plates.get(orderId) ?? [];
+    const colorId = readInkColorIds([row.color_id])[0];
+    if (colorId) {
+      list.push({
+        colorId,
+        position: typeof row.position === "number" ? row.position : list.length + 1,
+        r2ObjectKey: typeof row.r2_object_key === "string" ? row.r2_object_key : null,
+        fileName: typeof row.file_name === "string" ? row.file_name : null,
+      });
+      plates.set(orderId, list);
+    }
   }
-  return orders.map((order) => ({ ...order, inkColorIds: colors.get(order.id) ?? [] }));
+  return orders.map((order) => {
+    const colorIds = colors.get(order.id) ?? [];
+    return {
+      ...order,
+      inkColorIds: colorIds,
+      inkPlates: normalizeInkPlates(plates.get(order.id) ?? [], colorIds),
+    };
+  });
 }
