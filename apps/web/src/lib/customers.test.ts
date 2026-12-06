@@ -58,6 +58,9 @@ function repo(foundProfiles: Profile[], foundOrders: Order[]): OrderRepository {
       return false;
     },
     async recordStripeEvent() {},
+    async claimOrderEmailEvent() {
+      return true;
+    },
     async markPaidIfUnpaid() {
       return null;
     },

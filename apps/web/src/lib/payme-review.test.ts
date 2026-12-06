@@ -71,6 +71,9 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
       return false;
     },
     async recordStripeEvent() {},
+    async claimOrderEmailEvent() {
+      return true;
+    },
     async markPaidIfUnpaid() {
       return null;
     },

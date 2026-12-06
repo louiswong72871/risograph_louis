@@ -14,6 +14,7 @@ import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory"
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
+import { notifyCustomerOrderEmail } from "@/lib/order-email";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
@@ -499,6 +500,14 @@ export async function updateOrder(
   });
   if (patch.status && patch.status !== current.status) {
     await notifyOrderEvent(eventPayload("order.status_changed", withCosts, `status:${withCosts.id}:${withCosts.status}:${withCosts.updatedAt}`));
+    if (patch.status === "completed") {
+      await notifyCustomerOrderEmail({
+        kind: "ready_for_handover",
+        order: withCosts,
+        repo,
+        appUrl: integrationStatus().appUrl,
+      });
+    }
   }
   const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(withCosts.id));
   return { ok: true, data: { order: withCosts, inkDeduction, paperDeduction, paperAllocation } };
@@ -905,7 +914,14 @@ export async function getCustomer(
 }
 
 async function notifyPaid(order: Order) {
+  const repo = getOrderRepository();
   await notifyOrderEvent(eventPayload("order.paid", order, `paid:${order.id}:${order.paymentStatus}`));
+  await notifyCustomerOrderEmail({
+    kind: "payment_recorded",
+    order,
+    repo,
+    appUrl: integrationStatus().appUrl,
+  });
 }
 
 function eventPayload(type: OrderEventPayload["type"], order: Order, eventId: string): OrderEventPayload {

@@ -37,3 +37,13 @@ npm run deploy:vinext
 ```
 
 `npm run dev` 仍然是本機 Next.js。
+
+## 顧客訂單電郵（Resend）
+
+網站 Worker 會在「已確認付款」與印製狀態首次改為「完成」時，嘗試寄出簡短繁中通知。需要先在 Resend 設定已驗證寄件網域，再把下列變數設成 Worker 伺服器端密鑰（secret），不要寫進 git：
+
+- `RESEND_API_KEY`
+- `ORDER_EMAIL_FROM`（已驗證的寄件地址，例如 `orders@your-verified-domain`）
+
+任一空白時會略過寄信，不會影響建立訂單、入帳或改狀態。寄信紀錄表是 `rs_order_email_events`（migration `20261206210000_rs_order_email_events.sql`）；部署會寫入該表前，先套用該 SQL。不要在程式或回覆裡填入真實金鑰或自創聯絡電郵。
+

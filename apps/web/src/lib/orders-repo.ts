@@ -1,6 +1,7 @@
 import { DemoOrderRepository } from "@/lib/demo-store";
 import { integrationStatus } from "@/lib/env";
 import { SupabaseOrderRepository } from "@/lib/supabase-orders";
+import type { OrderEmailKind } from "@/lib/order-email";
 import type { Order, OrderPatch, Profile, Role } from "@/lib/types";
 
 export type ProfileContactPatch = {
@@ -17,6 +18,8 @@ export type OrderRepository = {
   update(id: string, patch: OrderPatch): Promise<Order | null>;
   hasStripeEvent(eventId: string): Promise<boolean>;
   recordStripeEvent(eventId: string, orderId: string): Promise<void>;
+  /** Returns true the first time this order+kind is claimed; false if already recorded. */
+  claimOrderEmailEvent(orderId: string, kind: OrderEmailKind): Promise<boolean>;
   markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null>;
   listProfiles(): Promise<Profile[]>;
   getProfile(id: string): Promise<Profile | null>;

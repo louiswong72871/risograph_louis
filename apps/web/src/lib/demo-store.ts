@@ -26,6 +26,7 @@ import {
   type PaperStockRecord,
 } from "@/lib/paper-inventory";
 import type { PaperSize } from "@/lib/types";
+import type { OrderEmailKind } from "@/lib/order-email";
 import { hongKongOrderYear } from "@/lib/order-ref";
 import { isUnsettledPayment } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
@@ -33,6 +34,7 @@ import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from
 type DemoDatabase = {
   orders: Order[];
   stripeEventIds: string[];
+  orderEmailEvents: string[];
   roles: Record<string, Role>;
   contacts: Record<string, { phone: string | null; address: string | null; displayName?: string }>;
   inkStock: Record<InkColorId, InkStockRecord>;
@@ -104,6 +106,16 @@ export class DemoOrderRepository {
         this.persist();
       }
       if (orderId.length === 0) return;
+    });
+  }
+
+  claimOrderEmailEvent(orderId: string, kind: OrderEmailKind): Promise<boolean> {
+    return this.run(() => {
+      const key = `${orderId}:${kind}`;
+      if (this.db.orderEmailEvents.includes(key)) return false;
+      this.db.orderEmailEvents.push(key);
+      this.persist();
+      return true;
     });
   }
 
@@ -474,6 +486,7 @@ function readDatabase(filePath: string): DemoDatabase {
     return {
       orders: Array.isArray(record.orders) ? assignMissingOrderRefs(record.orders.map(normalizeOrder)) : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
+      orderEmailEvents: Array.isArray(record.orderEmailEvents) ? record.orderEmailEvents.filter((item): item is string => typeof item === "string") : [],
       roles: readRoles(record.roles),
       contacts: readContacts(record.contacts),
       inkStock: hasStock ? readInkStock(record.inkStock, now) : demoSeedInkStock(now),
@@ -647,6 +660,7 @@ function emptyDatabase(now: string, seedDemoStock: boolean): DemoDatabase {
   return {
     orders: [],
     stripeEventIds: [],
+    orderEmailEvents: [],
     roles: {},
     contacts: {},
     inkStock: seedDemoStock ? demoSeedInkStock(now) : emptyInkStock(now),
