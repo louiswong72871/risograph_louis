@@ -30,6 +30,10 @@ export type CostSource = (typeof COST_SOURCES)[number];
 
 export type Order = {
   id: string;
+  /** Hong Kong calendar year of createdAt; pairs with orderSeq for uniqueness. */
+  orderYear: number;
+  /** Sequence within orderYear; displayed as Or-001 (year not shown). */
+  orderSeq: number;
   userId: string | null;
   customerEmail: string;
   customerName: string;

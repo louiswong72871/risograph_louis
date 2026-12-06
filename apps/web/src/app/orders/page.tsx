@@ -10,6 +10,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatHkd } from "@/lib/money";
+import { orderDisplayRef } from "@/lib/order-ref";
 import { OrderInkColors } from "@/components/order-ink-colors";
 import { paperSizeLabel } from "@/lib/labels";
 import type { Order } from "@/lib/types";
@@ -70,6 +71,7 @@ export default function OrdersPage() {
           <Card key={order.id}>
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2">
+                <span className="font-mono">{orderDisplayRef(order)}</span>
                 {order.fileName ?? "未命名稿件"}
                 <StatusBadge status={order.status} />
                 <PaymentBadge status={order.paymentStatus} />

@@ -35,6 +35,7 @@ import {
   hashGuestAccessToken,
   toClientOrder,
 } from "@/lib/guest-order";
+import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
 import { buildObjectKey, contentTypeFromFileName, isUploadKind, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
@@ -184,6 +185,8 @@ export async function createOrder(
   const now = new Date().toISOString();
   const draft: Order = {
     id: crypto.randomUUID(),
+    orderYear: hongKongOrderYear(now),
+    orderSeq: 1,
     userId: actor ? actor.id : null,
     customerEmail: actor ? actor.email : guestContact?.email ?? "",
     customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",

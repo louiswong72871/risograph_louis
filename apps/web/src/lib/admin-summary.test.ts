@@ -5,6 +5,8 @@ import type { Order } from "@/lib/types";
 
 function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "createdAt">): Order {
   return {
+    orderYear: 2026,
+    orderSeq: 1,
     userId: "11111111-1111-4111-8111-111111111111",
     customerEmail: "a@example.com",
     customerName: "A",

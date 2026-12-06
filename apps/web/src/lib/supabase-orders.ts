@@ -15,6 +15,8 @@ type ProfileRow = {
 
 type OrderRow = {
   id: string;
+  order_year: number;
+  order_seq: number;
   user_id: string | null;
   paper_size: PaperSize;
   width_mm: number | null;
@@ -44,7 +46,7 @@ type OrderRow = {
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
+  "id, order_year, order_seq, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -258,6 +260,8 @@ function mapOrder(row: OrderRow): Order {
   const isGuest = row.user_id == null;
   return {
     id: row.id,
+    orderYear: row.order_year,
+    orderSeq: row.order_seq,
     userId: row.user_id,
     customerEmail: isGuest ? (row.guest_email ?? "") : (profile?.email ?? ""),
     customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),

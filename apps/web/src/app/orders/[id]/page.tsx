@@ -14,6 +14,7 @@ import { OrderInkColors } from "@/components/order-ink-colors";
 import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
+import { orderDisplayRef } from "@/lib/order-ref";
 import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
@@ -141,12 +142,14 @@ function OrderDetail() {
         <Card className="mt-4">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
+              <span className="font-mono">{orderDisplayRef(order)}</span>
               {order.fileName}
               <StatusBadge status={order.status} />
               <PaymentBadge status={order.paymentStatus} />
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
+            <p>訂單編號 {orderDisplayRef(order)}</p>
             <p>{order.fileName?.trim() ? `檔名：${order.fileName}` : "這張訂單沒有稿件。"}</p>
             {imagePreview ? (
               <PngFrame alt={artworkAlt(order.fileName)} src={contentPath} className="aspect-[4/3] max-w-xs" />
