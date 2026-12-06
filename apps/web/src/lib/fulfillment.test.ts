@@ -6,6 +6,8 @@ import type { Order } from "@/lib/types";
 
 const order: Order = {
   id: "11111111-1111-4111-8111-111111111111",
+  orderYear: 2026,
+  orderSeq: 1,
   userId: "user_1",
   customerEmail: "a@example.com",
   customerName: "A",

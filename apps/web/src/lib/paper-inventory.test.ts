@@ -45,6 +45,8 @@ function baseOrder(patch: Partial<Order> = {}): Order {
   const now = "2026-11-30T00:00:00.000Z";
   return {
     id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    orderYear: 2026,
+    orderSeq: 1,
     userId: DEMO_USERS.customer.id,
     customerEmail: DEMO_USERS.customer.email,
     customerName: DEMO_USERS.customer.displayName,

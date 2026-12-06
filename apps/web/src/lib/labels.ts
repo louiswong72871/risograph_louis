@@ -25,6 +25,8 @@ export function paymentStatusLabel(status: PaymentStatus): string {
       return "示範入帳";
     case "awaiting_payme":
       return "PayMe 待確認";
+    case "cancelled":
+      return "已取消";
     default: {
       const exhaustive: never = status;
       return exhaustive;

@@ -27,7 +27,8 @@ export type FulfillmentDecision =
         | "not_paid"
         | "payment_failed"
         | "amount_mismatch"
-        | "already_fulfilled";
+        | "already_fulfilled"
+        | "cancelled";
     }
   | { action: "fulfill"; orderId: string; sessionId: string; eventId: string };
 
@@ -105,6 +106,8 @@ export function decideStripeFulfillment(input: {
     case "paid":
     case "demo":
       return { action: "ignore", reason: "already_fulfilled" };
+    case "cancelled":
+      return { action: "ignore", reason: "cancelled" };
     case "unpaid":
     case "awaiting_payme":
       break;

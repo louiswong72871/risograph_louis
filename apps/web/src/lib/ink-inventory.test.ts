@@ -40,6 +40,8 @@ function baseOrder(patch: Partial<Order> = {}): Order {
   const now = "2026-11-30T00:00:00.000Z";
   return {
     id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    orderYear: 2026,
+    orderSeq: 1,
     userId: DEMO_USERS.customer.id,
     customerEmail: DEMO_USERS.customer.email,
     customerName: DEMO_USERS.customer.displayName,
@@ -94,6 +96,46 @@ describe("demo ink inventory", () => {
     expect(stored.inkColorIds).toEqual(["black", "pink"]);
     const loaded = await repo.get(stored.id);
     expect(loaded?.inkColorIds).toEqual(["black", "pink"]);
+  });
+
+  it("persists per-color plate artwork keys with the selected colors", async () => {
+    const repo = tempRepo();
+    const stored = await repo.insert(
+      baseOrder({
+        inkPlates: [
+          {
+            colorId: "black",
+            position: 1,
+            r2ObjectKey: "orders/demo/black.pdf",
+            fileName: "black.pdf",
+          },
+          {
+            colorId: "pink",
+            position: 2,
+            r2ObjectKey: "orders/demo/pink.pdf",
+            fileName: "pink.pdf",
+          },
+        ],
+        r2ObjectKey: "orders/demo/black.pdf",
+        fileName: "black.pdf",
+      }),
+    );
+    expect(stored.inkPlates).toEqual([
+      {
+        colorId: "black",
+        position: 1,
+        r2ObjectKey: "orders/demo/black.pdf",
+        fileName: "black.pdf",
+      },
+      {
+        colorId: "pink",
+        position: 2,
+        r2ObjectKey: "orders/demo/pink.pdf",
+        fileName: "pink.pdf",
+      },
+    ]);
+    const loaded = await repo.get(stored.id);
+    expect(loaded?.inkPlates).toEqual(stored.inkPlates);
   });
 
   it("deducts once when an order first becomes printing or completed", async () => {

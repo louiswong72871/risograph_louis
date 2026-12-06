@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { exampleInkUnitPriceCents, examplePaperUnitPriceCents } from "@/lib/example-unit-prices";
 import { INK_COLOR_IDS, readInkColorIds, type InkColorId } from "@/lib/ink-colors";
+import { normalizeInkPlates } from "@/lib/order-plates";
 import {
   demoSeedInkStock,
   emptyInkStock,
@@ -25,6 +26,7 @@ import {
   type PaperStockRecord,
 } from "@/lib/paper-inventory";
 import type { PaperSize } from "@/lib/types";
+import { hongKongOrderYear } from "@/lib/order-ref";
 import { isUnsettledPayment } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
 
@@ -66,7 +68,15 @@ export class DemoOrderRepository {
 
   insert(order: Order): Promise<Order> {
     return this.run(() => {
-      const stored = normalizeOrder(order);
+      const year = hongKongOrderYear(order.createdAt);
+      const maxSeq = this.db.orders
+        .filter((item) => item.orderYear === year)
+        .reduce((max, item) => Math.max(max, item.orderSeq), 0);
+      const stored = normalizeOrder({
+        ...order,
+        orderYear: year,
+        orderSeq: maxSeq + 1,
+      });
       this.db.orders.push(stored);
       this.persist();
       return stored;
@@ -462,7 +472,7 @@ function readDatabase(filePath: string): DemoDatabase {
     const hasStock = record.inkStock !== undefined;
     const hasPaper = record.paperStock !== undefined;
     return {
-      orders: Array.isArray(record.orders) ? record.orders.map(normalizeOrder) : [],
+      orders: Array.isArray(record.orders) ? assignMissingOrderRefs(record.orders.map(normalizeOrder)) : [],
       stripeEventIds: Array.isArray(record.stripeEventIds) ? record.stripeEventIds : [],
       roles: readRoles(record.roles),
       contacts: readContacts(record.contacts),
@@ -572,16 +582,54 @@ function readContacts(
 }
 
 function normalizeOrder(value: Order): Order {
+  const createdAt = typeof value.createdAt === "string" ? value.createdAt : new Date(0).toISOString();
+  const orderYear =
+    typeof value.orderYear === "number" && Number.isInteger(value.orderYear) && value.orderYear >= 1970
+      ? value.orderYear
+      : hongKongOrderYear(createdAt);
+  const orderSeq =
+    typeof value.orderSeq === "number" && Number.isInteger(value.orderSeq) && value.orderSeq >= 1 ? value.orderSeq : 0;
+  const inkColorIds = readInkColorIds(value.inkColorIds);
   return {
     ...value,
-    inkColorIds: readInkColorIds(value.inkColorIds),
+    createdAt,
+    orderYear,
+    orderSeq,
+    inkColorIds,
+    inkPlates: normalizeInkPlates(value.inkPlates, inkColorIds).map((plate, index) => {
+      if (index === 0 && !plate.r2ObjectKey && value.r2ObjectKey) {
+        return {
+          ...plate,
+          r2ObjectKey: value.r2ObjectKey,
+          fileName: plate.fileName ?? value.fileName,
+        };
+      }
+      return plate;
+    }),
     customerPhone: value.customerPhone ?? null,
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
-    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
+    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" || value.fulfillmentMethod === "mail" ? value.fulfillmentMethod : null,
     fulfillAddress: value.fulfillAddress ?? null,
+    fulfillAt: typeof value.fulfillAt === "string" && value.fulfillAt ? value.fulfillAt : null,
     inkCostSource: readCostSource(value.inkCostSource),
     paperCostSource: readCostSource(value.paperCostSource),
   };
+}
+
+/** Fill missing demo order_seq values per Hong Kong year (stable for already-numbered rows). */
+function assignMissingOrderRefs(orders: Order[]): Order[] {
+  const maxByYear = new Map<number, number>();
+  for (const order of orders) {
+    if (order.orderSeq >= 1) {
+      maxByYear.set(order.orderYear, Math.max(maxByYear.get(order.orderYear) ?? 0, order.orderSeq));
+    }
+  }
+  return orders.map((order) => {
+    if (order.orderSeq >= 1) return order;
+    const next = (maxByYear.get(order.orderYear) ?? 0) + 1;
+    maxByYear.set(order.orderYear, next);
+    return { ...order, orderSeq: next };
+  });
 }
 
 function readCostSource(value: unknown): "pending" | "usage" | "manual" {

@@ -37,6 +37,7 @@ export function isRealizedPayment(status: PaymentStatus): boolean {
       return true;
     case "unpaid":
     case "awaiting_payme":
+    case "cancelled":
       return false;
     default: {
       const exhaustive: never = status;
@@ -52,6 +53,7 @@ export function isUnsettledPayment(status: PaymentStatus): boolean {
       return true;
     case "paid":
     case "demo":
+    case "cancelled":
       return false;
     default: {
       const exhaustive: never = status;

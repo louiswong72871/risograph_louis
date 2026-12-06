@@ -3,7 +3,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { integrationStatus } from "@/lib/env";
 import { UNSETTLED_PAYMENT_STATUSES } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import { normalizeInkPlates } from "@/lib/order-plates";
+import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderInkPlate, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -15,6 +16,8 @@ type ProfileRow = {
 
 type OrderRow = {
   id: string;
+  order_year: number;
+  order_seq: number;
   user_id: string | null;
   paper_size: PaperSize;
   width_mm: number | null;
@@ -40,11 +43,12 @@ type OrderRow = {
   guest_access_token_hash: string | null;
   fulfillment_method: FulfillmentMethod | null;
   fulfill_address: string | null;
+  fulfill_at: string | null;
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  "id, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, rs_profiles(email, display_name, role, phone, address)";
+  "id, order_year, order_seq, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, fulfill_at, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -111,9 +115,10 @@ export class SupabaseOrderRepository {
       guest_access_token_hash: guest ? (order.guestAccessTokenHash ?? null) : null,
       fulfillment_method: order.fulfillmentMethod ?? null,
       fulfill_address: order.fulfillAddress ?? null,
+      fulfill_at: order.fulfillAt ?? null,
     });
     if (error) throw new Error(error.message);
-    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? []);
+    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? [], order.inkPlates ?? []);
     const stored = await this.get(order.id);
     if (!stored) throw new Error("寫入訂單後讀不到資料。");
     return stored;
@@ -132,6 +137,9 @@ export class SupabaseOrderRepository {
     if (patch.otherCostCents !== undefined) row.other_cost_cents = patch.otherCostCents;
     if (patch.inkCostSource !== undefined) row.ink_cost_source = patch.inkCostSource;
     if (patch.paperCostSource !== undefined) row.paper_cost_source = patch.paperCostSource;
+    if (patch.fulfillmentMethod !== undefined) row.fulfillment_method = patch.fulfillmentMethod;
+    if (patch.fulfillAddress !== undefined) row.fulfill_address = patch.fulfillAddress;
+    if (patch.fulfillAt !== undefined) row.fulfill_at = patch.fulfillAt;
     const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
     if (error) throw new Error(error.message);
     return this.get(id);
@@ -258,13 +266,16 @@ function mapOrder(row: OrderRow): Order {
   const isGuest = row.user_id == null;
   return {
     id: row.id,
+    orderYear: row.order_year,
+    orderSeq: row.order_seq,
     userId: row.user_id,
     customerEmail: isGuest ? (row.guest_email ?? "") : (profile?.email ?? ""),
     customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),
     customerPhone: isGuest ? (row.guest_phone ?? null) : (profile?.phone ?? null),
     guestAccessTokenHash: row.guest_access_token_hash,
-    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" ? row.fulfillment_method : null,
+    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" || row.fulfillment_method === "mail" ? row.fulfillment_method : null,
     fulfillAddress: typeof row.fulfill_address === "string" ? row.fulfill_address : null,
+    fulfillAt: typeof row.fulfill_at === "string" ? row.fulfill_at : null,
     paperSize: row.paper_size,
     widthMm: mapMillimeters(row.width_mm),
     heightMm: mapMillimeters(row.height_mm),
@@ -287,16 +298,27 @@ function mapOrder(row: OrderRow): Order {
   };
 }
 
-async function replaceOrderInkColors(client: SupabaseClient, orderId: string, colorIds: InkColorId[]): Promise<void> {
+async function replaceOrderInkColors(
+  client: SupabaseClient,
+  orderId: string,
+  colorIds: InkColorId[],
+  plates: OrderInkPlate[],
+): Promise<void> {
   const { error: deleted } = await client.from("rs_order_ink_colors").delete().eq("order_id", orderId);
   if (deleted) throw new Error(deleted.message);
   if (colorIds.length === 0) return;
+  const plateByColor = new Map(plates.map((plate) => [plate.colorId, plate]));
   const { error } = await client.from("rs_order_ink_colors").insert(
-    colorIds.map((colorId, index) => ({
-      order_id: orderId,
-      color_id: colorId,
-      position: index + 1,
-    })),
+    colorIds.map((colorId, index) => {
+      const plate = plateByColor.get(colorId);
+      return {
+        order_id: orderId,
+        color_id: colorId,
+        position: plate?.position ?? index + 1,
+        r2_object_key: plate?.r2ObjectKey ?? null,
+        file_name: plate?.fileName ?? null,
+      };
+    }),
   );
   if (error) throw new Error(error.message);
 }
@@ -305,7 +327,7 @@ async function attachInkColors(orders: Order[]): Promise<Order[]> {
   if (orders.length === 0) return orders;
   const { data, error } = await serviceClient()
     .from("rs_order_ink_colors")
-    .select("order_id, color_id, position")
+    .select("order_id, color_id, position, r2_object_key, file_name")
     .in(
       "order_id",
       orders.map((order) => order.id),
@@ -313,11 +335,41 @@ async function attachInkColors(orders: Order[]): Promise<Order[]> {
     .order("position", { ascending: true });
   if (error) throw new Error(error.message);
   const colors = new Map<string, InkColorId[]>();
+  const plates = new Map<string, OrderInkPlate[]>();
   for (const row of data ?? []) {
     const orderId = String(row.order_id);
     const ids = colors.get(orderId) ?? [];
     ids.push(...readInkColorIds([row.color_id]));
     colors.set(orderId, readInkColorIds(ids));
+    const list = plates.get(orderId) ?? [];
+    const colorId = readInkColorIds([row.color_id])[0];
+    if (colorId) {
+      list.push({
+        colorId,
+        position: typeof row.position === "number" ? row.position : list.length + 1,
+        r2ObjectKey: typeof row.r2_object_key === "string" ? row.r2_object_key : null,
+        fileName: typeof row.file_name === "string" ? row.file_name : null,
+      });
+      plates.set(orderId, list);
+    }
   }
-  return orders.map((order) => ({ ...order, inkColorIds: colors.get(order.id) ?? [] }));
+  return orders.map((order) => {
+    const colorIds = colors.get(order.id) ?? [];
+    const inkPlates = normalizeInkPlates(plates.get(order.id) ?? [], colorIds).map((plate, index) => {
+      // Legacy single-file orders: primary artwork still lives on rs_orders.
+      if (index === 0 && !plate.r2ObjectKey && order.r2ObjectKey) {
+        return {
+          ...plate,
+          r2ObjectKey: order.r2ObjectKey,
+          fileName: plate.fileName ?? order.fileName,
+        };
+      }
+      return plate;
+    });
+    return {
+      ...order,
+      inkColorIds: colorIds,
+      inkPlates,
+    };
+  });
 }

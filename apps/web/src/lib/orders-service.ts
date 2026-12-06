@@ -1,6 +1,7 @@
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
+import { contentPathForPlate, inkPlatesFromColors, parseOrderArtwork, plateForColor } from "@/lib/order-plates";
 import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/lib/ink-inventory-store";
 import {
   deductPaperForOrder,
@@ -17,6 +18,8 @@ import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/label
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
+import { defaultFulfillAtOneWeek, parseFulfillAt } from "@/lib/fulfill-time";
+import { customerEditBlockedReason, resolveFulfillmentEdit } from "@/lib/unpaid-order-edit";
 import { parseProfileContact } from "@/lib/profile-contact";
 import { quoteOrder, validateQuoteInput } from "@/lib/pricing";
 import { hasDemoUpload, readDemoUpload, saveDemoUpload } from "@/lib/demo-uploads";
@@ -35,6 +38,7 @@ import {
   hashGuestAccessToken,
   toClientOrder,
 } from "@/lib/guest-order";
+import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
 import { buildObjectKey, contentTypeFromFileName, isUploadKind, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
@@ -126,39 +130,47 @@ export async function createOrder(
   const inkColors = parseInkColorIds(record?.inkColorIds, quoteInput.value.inkColorCount);
   if (!inkColors.ok) return fail(400, inkColors.error);
 
-  const upload = validateUploadRequest({
+  const artwork = parseOrderArtwork({
+    inkColorIds: inkColors.value,
+    plates: record?.plates,
     fileName: record?.fileName,
     contentType: record?.contentType,
     sizeBytes: record?.sizeBytes,
+    objectKey: record?.objectKey,
   });
-  if (!upload.ok) return fail(400, upload.error);
-  if (typeof record?.objectKey !== "string") {
-    return fail(400, "檔案路徑不屬於這位使用者。");
-  }
-  const objectOwner = ownerIdFromObjectKey(record.objectKey);
-  if (!objectOwner || !objectKeyBelongsToUser(record.objectKey, objectOwner)) {
-    return fail(400, "檔案路徑不屬於這位使用者。");
-  }
-  if (actor) {
-    if (objectOwner !== actor.id || isGuestOwnerId(objectOwner)) {
+  if (!artwork.ok) return fail(400, artwork.error);
+
+  let objectOwner: string | null = null;
+  for (const plate of artwork.value.plates) {
+    const owner = ownerIdFromObjectKey(plate.objectKey);
+    if (!owner || !objectKeyBelongsToUser(plate.objectKey, owner)) {
       return fail(400, "檔案路徑不屬於這位使用者。");
     }
-  } else if (!isGuestObjectKey(record.objectKey)) {
-    return fail(400, "檔案路徑不屬於這位使用者。");
+    if (objectOwner && objectOwner !== owner) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
+    objectOwner = owner;
+    if (actor) {
+      if (owner !== actor.id || isGuestOwnerId(owner)) {
+        return fail(400, "檔案路徑不屬於這位使用者。");
+      }
+    } else if (!isGuestObjectKey(plate.objectKey)) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
+    }
   }
-  if (!record.objectKey.endsWith(upload.safeFileName)) {
-    return fail(400, "檔案路徑與檔名不符。");
-  }
+  if (!objectOwner) return fail(400, "檔案路徑不屬於這位使用者。");
 
   const status = integrationStatus();
   if (!status.demoMode) {
     if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法建立需要檔案的訂單。");
-    const stored = await assertUploadedObject({
-      objectKey: record.objectKey,
-      contentType: upload.contentType,
-      sizeBytes: Number(record.sizeBytes),
-    });
-    if (!stored.ok) return fail(400, stored.error);
+    for (const plate of artwork.value.plates) {
+      const stored = await assertUploadedObject({
+        objectKey: plate.objectKey,
+        contentType: plate.contentType,
+        sizeBytes: plate.sizeBytes,
+      });
+      if (!stored.ok) return fail(400, stored.error);
+    }
   }
 
   const fulfillment = parseFulfillmentChoice({
@@ -166,6 +178,15 @@ export async function createOrder(
     address: record?.fulfillAddress,
   });
   if (!fulfillment.ok) return fail(400, fulfillment.error);
+  const orderNow = new Date();
+  let fulfillAtIso: string;
+  if (fulfillment.method === "mail") {
+    fulfillAtIso = defaultFulfillAtOneWeek(orderNow).toISOString();
+  } else {
+    const fulfillAt = parseFulfillAt(record?.fulfillAt, { now: orderNow });
+    if (!fulfillAt.ok) return fail(400, fulfillAt.error);
+    fulfillAtIso = fulfillAt.iso;
+  }
 
   let guestAccessToken: string | undefined;
   let guestContact: { name: string; email: string; phone: string } | null = null;
@@ -184,6 +205,8 @@ export async function createOrder(
   const now = new Date().toISOString();
   const draft: Order = {
     id: crypto.randomUUID(),
+    orderYear: hongKongOrderYear(now),
+    orderSeq: 1,
     userId: actor ? actor.id : null,
     customerEmail: actor ? actor.email : guestContact?.email ?? "",
     customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",
@@ -191,14 +214,16 @@ export async function createOrder(
     guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
     fulfillmentMethod: fulfillment.method,
     fulfillAddress: fulfillment.address,
+    fulfillAt: fulfillAtIso,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
     heightMm: quoteInput.value.heightMm,
     inkColorCount: quoteInput.value.inkColorCount,
     inkColorIds: inkColors.value,
+    inkPlates: inkPlatesFromColors(inkColors.value, artwork.value),
     copyQuantity: quoteInput.value.copyQuantity,
-    r2ObjectKey: record.objectKey,
-    fileName: upload.safeFileName,
+    r2ObjectKey: artwork.value.primary.objectKey,
+    fileName: artwork.value.primary.safeFileName,
     status: "pending",
     paymentStatus: "unpaid",
     stripeSessionId: null,
@@ -265,6 +290,9 @@ export async function startCheckout(
   const order = await repo.get(orderId);
   if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
     return fail(404, "找不到這張訂單。");
+  }
+  if (order.paymentStatus === "cancelled") {
+    return fail(400, "這張訂單已取消，不能再付款。");
   }
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
@@ -549,17 +577,69 @@ function orderReturnUrl(appUrl: string, orderId: string, checkout: string, guest
   return url.toString();
 }
 
+
+export async function cancelUnpaidOrder(
+  actor: Actor | null,
+  orderId: string,
+  guestToken?: string | null,
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const repo = getOrderRepository();
+  const order = await repo.get(orderId);
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
+  const blocked = customerEditBlockedReason(order);
+  if (blocked) return fail(400, blocked);
+  const updated = await repo.update(orderId, { paymentStatus: "cancelled" });
+  if (!updated) return fail(500, "無法取消訂單。");
+  return { ok: true, data: { order: updated } };
+}
+
+export async function updateUnpaidFulfillment(
+  actor: Actor | null,
+  orderId: string,
+  body: unknown,
+  guestToken?: string | null,
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  if (!record) return fail(400, "請提供交收資料。");
+  const repo = getOrderRepository();
+  const order = await repo.get(orderId);
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    return fail(404, "找不到這張訂單。");
+  }
+  const blocked = customerEditBlockedReason(order);
+  if (blocked) return fail(400, blocked);
+  const resolved = resolveFulfillmentEdit({
+    order,
+    method: record.fulfillmentMethod ?? record.method,
+    address: record.fulfillAddress ?? record.address,
+    fulfillAt: record.fulfillAt,
+  });
+  if (!resolved.ok) return fail(400, resolved.error);
+  const updated = await repo.update(orderId, {
+    fulfillmentMethod: resolved.method,
+    fulfillAddress: resolved.address,
+    fulfillAt: resolved.fulfillAt,
+  });
+  if (!updated) return fail(500, "無法更新交收資料。");
+  return { ok: true, data: { order: updated } };
+}
+
 export { hasOrderAccess, toClientOrder };
 
-function artworkName(order: Order): string | null {
-  const name = order.fileName?.trim();
+function artworkName(order: Order, colorId?: string | null): string | null {
+  const plate = plateForColor(order, colorId);
+  const name = plate?.fileName?.trim() || (!colorId ? order.fileName?.trim() : null);
   return name ? name : null;
 }
 
-function usableObjectKey(order: Order): string | null {
+function usableObjectKey(order: Order, colorId?: string | null): string | null {
   const ownerId = artworkOwnerId(order);
-  if (!order.r2ObjectKey || !ownerId || !objectKeyBelongsToUser(order.r2ObjectKey, ownerId)) return null;
-  return order.r2ObjectKey;
+  const plate = plateForColor(order, colorId);
+  const objectKey = plate?.r2ObjectKey ?? (!colorId ? order.r2ObjectKey : null);
+  if (!objectKey || !ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return null;
+  return objectKey;
 }
 
 export async function storeR2UploadFor(
@@ -620,16 +700,19 @@ export async function downloadFor(
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
   guestToken?: string | null,
+  colorId?: string | null,
 ): Promise<ServiceOk<OrderFileAccess> | ServiceError> {
   const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
-  const fileName = artworkName(order);
-  const objectKey = usableObjectKey(order);
+  if (colorId && !plateForColor(order, colorId)) return fail(404, "這張訂單沒有這個專色的稿件。");
+  const fileName = artworkName(order, colorId);
+  const objectKey = usableObjectKey(order, colorId);
   if (!fileName && !objectKey) return fail(404, "這張訂單沒有稿件。");
 
   const contentType = contentTypeFromFileName(fileName ?? objectKey);
-  const contentPath = `/api/orders/${order.id}/file/content`;
+  // Per-color downloads pass colorId explicitly and get ?color= on the path.
+  const contentPath = contentPathForPlate(order.id, colorId ? plateForColor(order, colorId)?.colorId ?? null : null);
   const status = fileMode(options);
 
   if (status.demoMode) {
@@ -685,12 +768,14 @@ export async function fileContentFor(
   repo: OrderRepository = getOrderRepository(),
   options: OrderFileOptions = {},
   guestToken?: string | null,
+  colorId?: string | null,
 ): Promise<ServiceOk<{ bytes: Uint8Array; contentType: string; fileName: string }> | ServiceError> {
   const access = await canAccessOrderFile(actor, await repo.get(orderId), guestToken);
   if ("error" in access) return access;
   const order = access.order;
-  const objectKey = usableObjectKey(order);
-  const fileName = artworkName(order) ?? "artwork";
+  if (colorId && !plateForColor(order, colorId)) return fail(404, "這張訂單沒有這個專色的稿件。");
+  const objectKey = usableObjectKey(order, colorId);
+  const fileName = artworkName(order, colorId) ?? "artwork";
   const status = fileMode(options);
 
   if (status.demoMode) {
@@ -728,6 +813,7 @@ export async function adminSummary(repo: OrderRepository, filter: SummaryFilter 
         break;
       case "paid":
       case "demo":
+      case "cancelled":
         break;
       default: {
         const exhaustive: never = order.paymentStatus;
