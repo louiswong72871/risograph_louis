@@ -269,7 +269,7 @@ function mapOrder(row: OrderRow): Order {
     customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),
     customerPhone: isGuest ? (row.guest_phone ?? null) : (profile?.phone ?? null),
     guestAccessTokenHash: row.guest_access_token_hash,
-    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" ? row.fulfillment_method : null,
+    fulfillmentMethod: row.fulfillment_method === "meetup" || row.fulfillment_method === "pickup" || row.fulfillment_method === "mail" ? row.fulfillment_method : null,
     fulfillAddress: typeof row.fulfill_address === "string" ? row.fulfill_address : null,
     fulfillAt: typeof row.fulfill_at === "string" ? row.fulfill_at : null,
     paperSize: row.paper_size,

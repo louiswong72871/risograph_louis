@@ -96,6 +96,18 @@ describe("validateOrderDetails", () => {
       ok: false,
       error: "請選擇尚未過去的交收時間。",
     });
+    expect(
+      validateOrderDetails(
+        baseDraft({
+          fulfillmentMethod: "mail",
+          fulfillAddress: "九龍某道 1 號",
+          fulfillAt: "",
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateOrderDetails(baseDraft({ fulfillmentMethod: "mail", fulfillAddress: "", fulfillAt: "" })),
+    ).toEqual({ ok: false, error: "請填寫郵寄地址。" });
     expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" })).ok).toBe(
       false,
     );
@@ -251,12 +263,17 @@ describe("auto-advance conditions", () => {
     expect(isFulfillmentSectionComplete("pickup", "2020-01-01T00:00:00.000Z")).toBe(false);
     expect(isFulfillmentSectionComplete("pickup", "2099-01-15T10:00:00.000Z")).toBe(true);
     expect(isFulfillmentSectionComplete("meetup", "2099-01-15T10:00:00.000Z")).toBe(true);
+    expect(isFulfillmentSectionComplete("mail", "")).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "pickup" })).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: false, fulfillmentMethod: "meetup" })).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "pickup" })).toBe(false);
     expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "meetup" })).toBe(true);
+    expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "mail" })).toBe(true);
     expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(null);
     expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "meetup" })).toBe(
+      "details",
+    );
+    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "mail" })).toBe(
       "details",
     );
     expect(nextConfiguratorSection("fulfillment", { signedIn: false, fulfillmentMethod: "pickup" })).toBe(

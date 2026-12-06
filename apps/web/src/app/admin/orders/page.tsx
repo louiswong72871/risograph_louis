@@ -21,7 +21,7 @@ import {
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
-import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
 import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
@@ -221,7 +221,7 @@ function AdminOrders() {
                 {order.copyQuantity} 張
                 <br />
                 {order.fulfillmentMethod
-                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}${formatHongKongDateTime(order.fulfillAt) ? ` · ${formatHongKongDateTime(order.fulfillAt)}` : ""}`
+                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${fulfillmentNeedsAddress(order.fulfillmentMethod) && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}${formatHongKongDateTime(order.fulfillAt) ? ` · ${order.fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(order.fulfillAt)}` : ""}`
                   : formatHongKongDateTime(order.fulfillAt)
                     ? `交收時間 ${formatHongKongDateTime(order.fulfillAt)}`
                     : "交收未填"}

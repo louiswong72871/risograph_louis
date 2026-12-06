@@ -1,4 +1,9 @@
-import { parseFulfillmentChoice, type FulfillmentMethod } from "@/lib/fulfill-choice";
+import {
+  fulfillmentNeedsAddress,
+  fulfillmentNeedsCustomerTime,
+  parseFulfillmentChoice,
+  type FulfillmentMethod,
+} from "@/lib/fulfill-choice";
 import { parseFulfillAt } from "@/lib/fulfill-time";
 import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
@@ -168,7 +173,8 @@ export function isFulfillmentSectionComplete(
   method: FulfillmentMethod | null,
   fulfillAt?: string | null,
 ): boolean {
-  if (method !== "pickup" && method !== "meetup") return false;
+  if (method === "mail") return true;
+  if (!fulfillmentNeedsCustomerTime(method)) return false;
   return parseFulfillAt(fulfillAt).ok;
 }
 
@@ -177,7 +183,7 @@ export function needsOrderDetailsSection(input: {
   fulfillmentMethod: FulfillmentMethod | null;
 }): boolean {
   if (!input.signedIn) return true;
-  return input.fulfillmentMethod === "meetup";
+  return fulfillmentNeedsAddress(input.fulfillmentMethod);
 }
 
 export function nextConfiguratorSection(
@@ -246,8 +252,10 @@ export function validateOrderDetails(
     address: input.fulfillAddress,
   });
   if (!fulfillment.ok) return fulfillment;
-  const fulfillAt = parseFulfillAt(input.fulfillAt);
-  if (!fulfillAt.ok) return fulfillAt;
+  if (fulfillmentNeedsCustomerTime(fulfillment.method)) {
+    const fulfillAt = parseFulfillAt(input.fulfillAt);
+    if (!fulfillAt.ok) return fulfillAt;
+  }
   if (!input.signedIn) {
     const guest = parseGuestContact({
       name: input.guestName,

@@ -596,7 +596,7 @@ function normalizeOrder(value: Order): Order {
     inkColorIds: readInkColorIds(value.inkColorIds),
     customerPhone: value.customerPhone ?? null,
     guestAccessTokenHash: value.guestAccessTokenHash ?? null,
-    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" ? value.fulfillmentMethod : null,
+    fulfillmentMethod: value.fulfillmentMethod === "meetup" || value.fulfillmentMethod === "pickup" || value.fulfillmentMethod === "mail" ? value.fulfillmentMethod : null,
     fulfillAddress: value.fulfillAddress ?? null,
     fulfillAt: typeof value.fulfillAt === "string" && value.fulfillAt ? value.fulfillAt : null,
     inkCostSource: readCostSource(value.inkCostSource),

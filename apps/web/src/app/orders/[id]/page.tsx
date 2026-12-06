@@ -11,7 +11,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderInkColors } from "@/components/order-ink-colors";
-import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
 import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
@@ -178,8 +178,12 @@ function OrderDetail() {
               <p>
                 交收
                 {order.fulfillmentMethod ? ` ${fulfillmentMethodLabel(order.fulfillmentMethod)}` : ""}
-                {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
-                {formatHongKongDateTime(order.fulfillAt) ? ` · ${formatHongKongDateTime(order.fulfillAt)}` : ""}
+                {fulfillmentNeedsAddress(order.fulfillmentMethod) && order.fulfillAddress
+                  ? ` · ${order.fulfillAddress}`
+                  : ""}
+                {formatHongKongDateTime(order.fulfillAt)
+                  ? ` · ${order.fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(order.fulfillAt)}`
+                  : ""}
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>
