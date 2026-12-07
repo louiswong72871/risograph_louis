@@ -30,6 +30,9 @@ export function summarizeOrders(orders: CostInput[]): FinanceTotals {
 
 export const UNSETTLED_PAYMENT_STATUSES = ["unpaid", "awaiting_payme"] as const;
 
+/** Statuses Stripe fulfillment may still mark paid, including auto-cancelled orders. */
+export const PAYMENT_STATUSES_MARKABLE_PAID = ["unpaid", "awaiting_payme", "cancelled"] as const;
+
 export function isRealizedPayment(status: PaymentStatus): boolean {
   switch (status) {
     case "paid":
@@ -54,6 +57,22 @@ export function isUnsettledPayment(status: PaymentStatus): boolean {
     case "paid":
     case "demo":
     case "cancelled":
+      return false;
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
+}
+
+export function canMarkPaidFrom(status: PaymentStatus): boolean {
+  switch (status) {
+    case "unpaid":
+    case "awaiting_payme":
+    case "cancelled":
+      return true;
+    case "paid":
+    case "demo":
       return false;
     default: {
       const exhaustive: never = status;

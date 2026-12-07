@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decideStripeFulfillment, factsFromStripeEvent, fulfillStripeEvent, type FulfillmentRepository } from "@/lib/fulfillment";
-import { isUnsettledPayment } from "@/lib/profit";
+import { canMarkPaidFrom } from "@/lib/profit";
 import type { Order } from "@/lib/types";
 
 const order: Order = {
@@ -148,7 +148,7 @@ function memoryRepo(initial: Order): FulfillmentRepository & { paidCalls: number
     },
     async markPaidIfUnpaid(id, sessionId) {
       repo.paidCalls += 1;
-      if (current.id !== id || !isUnsettledPayment(current.paymentStatus)) return null;
+      if (current.id !== id || !canMarkPaidFrom(current.paymentStatus)) return null;
       current = { ...current, paymentStatus: "paid", stripeSessionId: sessionId };
       return current;
     },

@@ -16,6 +16,7 @@ import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
+import { canStartPayment } from "@/lib/payment-expiry";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
 import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
 import { defaultFulfillAtOneWeek, parseFulfillAt } from "@/lib/fulfill-time";
@@ -297,6 +298,9 @@ export async function startCheckout(
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
   }
+  if (!canStartPayment(order.paymentStatus)) {
+    return fail(409, "這張訂單已取消，不能再付款。");
+  }
 
   switch (method) {
     case "payme":
@@ -321,6 +325,8 @@ async function startPaymeCheckout(
   switch (plan.action) {
     case "unavailable":
       return fail(503, "PayMe 尚未設定。不會把這張訂單標成已付款。");
+    case "cancelled":
+      return fail(409, "這張訂單已取消，不能再付款。");
     case "settled":
       return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
     case "redirect": {

@@ -2,7 +2,7 @@ import { paymentStatusLabel } from "@/lib/labels";
 import { formatOrderRef } from "@/lib/order-ref";
 import type { Order, PaymentStatus } from "@/lib/types";
 
-export const ADMIN_PAYMENT_FILTERS = ["all", "awaiting_payme", "unpaid", "paid", "demo"] as const;
+export const ADMIN_PAYMENT_FILTERS = ["all", "awaiting_payme", "unpaid", "paid", "demo", "cancelled"] as const;
 
 export type AdminPaymentFilter = (typeof ADMIN_PAYMENT_FILTERS)[number];
 
@@ -12,6 +12,7 @@ export function parseAdminPaymentFilter(value: unknown): AdminPaymentFilter {
     case "unpaid":
     case "paid":
     case "demo":
+    case "cancelled":
       return value;
     default:
       return "all";
