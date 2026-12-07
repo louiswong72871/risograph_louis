@@ -5,15 +5,19 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { OrderFinanceForm } from "@/components/order-finance-form";
+import { UnpaidOrderActions } from "@/components/unpaid-order-actions";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderInkColors } from "@/components/order-ink-colors";
-import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { OrderInkPlates } from "@/components/order-ink-plates";
+import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
+import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
+import { orderDisplayRef } from "@/lib/order-ref";
 import { paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
@@ -141,13 +145,23 @@ function OrderDetail() {
         <Card className="mt-4">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
+              <span className="font-mono">{orderDisplayRef(order)}</span>
               {order.fileName}
               <StatusBadge status={order.status} />
               <PaymentBadge status={order.paymentStatus} />
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
-            <p>{order.fileName?.trim() ? `檔名：${order.fileName}` : "這張訂單沒有稿件。"}</p>
+            <p>訂單編號 {orderDisplayRef(order)}</p>
+            <div className="grid gap-2">
+              <p className="font-bold">各色稿件</p>
+              <OrderInkPlates
+                orderId={order.id}
+                plates={order.inkPlates}
+                showDownloads={Boolean(contentPath) || Boolean(order.inkPlates?.some((plate) => plate.fileName || plate.r2ObjectKey))}
+                accessToken={access}
+              />
+            </div>
             {imagePreview ? (
               <PngFrame alt={artworkAlt(order.fileName)} src={contentPath} className="aspect-[4/3] max-w-xs" />
             ) : pdfPreview ? (
@@ -156,9 +170,9 @@ function OrderDetail() {
                 src={contentPath ?? undefined}
                 className="aspect-[4/3] max-w-xs w-full border-2 border-foreground bg-card"
               />
-            ) : (
+            ) : order.fileName ? (
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
-            )}
+            ) : null}
             <p>
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
@@ -170,10 +184,16 @@ function OrderDetail() {
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
               </p>
             ) : null}
-            {order.fulfillmentMethod ? (
+            {order.fulfillmentMethod || order.fulfillAt ? (
               <p>
-                交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
-                {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+                交收
+                {order.fulfillmentMethod ? ` ${fulfillmentMethodLabel(order.fulfillmentMethod)}` : ""}
+                {fulfillmentNeedsAddress(order.fulfillmentMethod) && order.fulfillAddress
+                  ? ` · ${order.fulfillAddress}`
+                  : ""}
+                {formatHongKongDateTime(order.fulfillAt)
+                  ? ` · ${order.fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(order.fulfillAt)}`
+                  : ""}
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>
@@ -188,16 +208,17 @@ function OrderDetail() {
                 </Button>
               </div>
             ) : null}
+            <UnpaidOrderActions order={order} access={access} onUpdated={setOrder} />
             {user?.role === "admin" ? <p>物件鍵：{order.r2ObjectKey ?? "無"}</p> : null}
             {contentPath ? (
               <div className="flex flex-wrap gap-2">
                 <Button asChild variant="outline">
                   <a href={contentPath} target="_blank" rel="noopener noreferrer">
-                    查看稿件
+                    查看第一色稿件
                   </a>
                 </Button>
                 <Button asChild variant="outline">
-                  <a href={`${contentPath}?download=1`}>下載稿件</a>
+                  <a href={`${contentPath}?download=1`}>下載第一色稿件</a>
                 </Button>
               </div>
             ) : null}

@@ -9,6 +9,8 @@ const otherId = "33333333-3333-4333-8333-333333333333";
 
 function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "revenueCents">): Order {
   return {
+    orderYear: 2026,
+    orderSeq: 1,
     userId: customerId,
     customerEmail: "a@example.com",
     customerName: "A",

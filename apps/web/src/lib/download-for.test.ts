@@ -43,6 +43,8 @@ const orderId = "22222222-2222-4222-8222-222222222222";
 function orderFixture(overrides: Partial<Order> = {}): Order {
   return {
     id: orderId,
+    orderYear: 2026,
+    orderSeq: 1,
     userId: owner.id,
     customerEmail: owner.email,
     customerName: owner.displayName,

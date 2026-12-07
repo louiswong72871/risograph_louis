@@ -18,6 +18,8 @@ const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 function baseOrder(patch: Partial<Order> = {}): Order {
   return {
     id: orderId,
+    orderYear: 2026,
+    orderSeq: 1,
     userId: DEMO_USERS.customer.id,
     customerEmail: "customer.demo@risograph.local",
     customerName: "示範顧客",
@@ -194,6 +196,8 @@ describe("admin order list filters", () => {
     expect(matchesOrderKeyword(order, "CUSTOMER.DEMO")).toBe(true);
     expect(matchesOrderKeyword(order, "poster")).toBe(true);
     expect(matchesOrderKeyword(order, "abcdef12")).toBe(true);
+    expect(matchesOrderKeyword(order, "Or-001")).toBe(true);
+    expect(matchesOrderKeyword(order, "or-001")).toBe(true);
     expect(matchesOrderKeyword(order, "zzzz")).toBe(false);
   });
 });

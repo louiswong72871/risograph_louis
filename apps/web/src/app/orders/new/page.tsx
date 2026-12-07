@@ -12,7 +12,20 @@ import { Input } from "@/components/ui/input";
 import { STUDIO_EN } from "@/lib/brand";
 import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
 import { formatHkd } from "@/lib/money";
-import { PICKUP_EXAMPLE_ADDRESS, fulfillmentMethodLabel, type FulfillmentMethod } from "@/lib/fulfill-choice";
+import {
+  PICKUP_EXAMPLE_ADDRESS,
+  fulfillmentMethodLabel,
+  fulfillmentNeedsAddress,
+  fulfillmentNeedsCustomerTime,
+  type FulfillmentMethod,
+} from "@/lib/fulfill-choice";
+import {
+  defaultFulfillAtOneWeek,
+  formatHongKongDateTime,
+  hongKongDateTimeLocalDefault,
+  hongKongDateTimeLocalMin,
+  parseFulfillAt,
+} from "@/lib/fulfill-time";
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import {
@@ -24,6 +37,7 @@ import {
   artworkSlotsForColors,
   canStartCheckout,
   isArtworkSectionComplete,
+  isFulfillmentSectionComplete,
   isInkSectionComplete,
   isQuantitySectionComplete,
   limitSelectedInks,
@@ -134,6 +148,7 @@ export default function NewOrderPage() {
   const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
   const [fulfillAddress, setFulfillAddress] = useState("");
   const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
+  const [fulfillAtLocal, setFulfillAtLocal] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
@@ -156,6 +171,12 @@ export default function NewOrderPage() {
   const artworkSlots = artworkSlotsForColors(selectedColors);
   const paymeReady = Boolean(config?.integrations.payme);
   const showDetails = needsOrderDetailsSection({ signedIn: Boolean(user), fulfillmentMethod });
+  const mailSendOutIso = defaultFulfillAtOneWeek().toISOString();
+  const parsedFulfillAt =
+    fulfillmentMethod === "mail"
+      ? ({ ok: true as const, iso: mailSendOutIso })
+      : parseFulfillAt(fulfillAtLocal);
+  const fulfillAtIso = parsedFulfillAt.ok ? parsedFulfillAt.iso : "";
   const draft: OrderWizardDraft = {
     paperSize,
     customWidth,
@@ -167,6 +188,7 @@ export default function NewOrderPage() {
     signedIn: Boolean(user),
     fulfillmentMethod,
     fulfillAddress,
+    fulfillAt: fulfillAtIso,
     guestName,
     guestEmail,
     guestPhone,
@@ -212,6 +234,7 @@ export default function NewOrderPage() {
     artworkFiles,
     fulfillmentMethod,
     fulfillAddress,
+    fulfillAtLocal,
     guestName,
     guestEmail,
     guestPhone,
@@ -328,7 +351,35 @@ export default function NewOrderPage() {
   function chooseFulfillment(method: FulfillmentMethod) {
     setFulfillmentMethod(method);
     setError(null);
-    maybeAdvance("fulfillment", true, { signedIn: Boolean(user), fulfillmentMethod: method });
+    let nextLocal = fulfillAtLocal;
+    if (fulfillmentNeedsCustomerTime(method)) {
+      if (!nextLocal) {
+        nextLocal = hongKongDateTimeLocalDefault();
+        setFulfillAtLocal(nextLocal);
+      }
+    } else {
+      nextLocal = "";
+      setFulfillAtLocal("");
+    }
+    const parsed = fulfillmentNeedsCustomerTime(method) ? parseFulfillAt(nextLocal) : { ok: true as const, iso: "" };
+    maybeAdvance(
+      "fulfillment",
+      isFulfillmentSectionComplete(method, parsed.ok ? parsed.iso || nextLocal : nextLocal),
+      {
+        signedIn: Boolean(user),
+        fulfillmentMethod: method,
+      },
+    );
+  }
+
+  function changeFulfillAt(value: string) {
+    setFulfillAtLocal(value);
+    const parsed = parseFulfillAt(value);
+    setError(parsed.ok || value === "" ? null : parsed.error);
+    maybeAdvance("fulfillment", isFulfillmentSectionComplete(fulfillmentMethod, parsed.ok ? parsed.iso : value), {
+      signedIn: Boolean(user),
+      fulfillmentMethod,
+    });
   }
 
   async function submit(checkoutMethod: CheckoutMethod) {
@@ -358,10 +409,11 @@ export default function NewOrderPage() {
       if (!orderId) {
         const uploaded = [];
         for (const plate of plates) {
-          uploaded.push(await presignAndUpload(plate.file, "artwork"));
+          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork") });
         }
-        const presign = uploaded[0];
-        if (!presign?.objectKey) throw new Error("無法準備上傳。");
+        const primaryUpload = uploaded[0];
+        if (!primaryUpload?.presign.objectKey) throw new Error("無法準備上傳。");
+        if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -375,9 +427,17 @@ export default function NewOrderPage() {
             fileName: primary.file.name,
             contentType: contentTypeForUpload(primary.file, "artwork"),
             sizeBytes: primary.file.size,
-            objectKey: presign.objectKey,
+            objectKey: primaryUpload.presign.objectKey,
+            plates: uploaded.map((item) => ({
+              colorId: item.id,
+              fileName: item.file.name,
+              contentType: contentTypeForUpload(item.file, "artwork"),
+              sizeBytes: item.file.size,
+              objectKey: item.presign.objectKey,
+            })),
             fulfillmentMethod,
-            fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+            fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
+            fulfillAt: fulfillAtIso,
             ...(user
               ? {}
               : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
@@ -430,11 +490,19 @@ export default function NewOrderPage() {
         ? `${artworkSlots.map((slot) => slot.name).join("、")} 各一份`
         : artworkSlots.map((slot) => `${slot.name}${artworkFiles[slot.id] ? " 已選" : " 未選"}`).join("、");
 
+  const fulfillAtSummary = parsedFulfillAt.ok
+    ? `${fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(parsedFulfillAt.iso)}`
+    : null;
   const fulfillmentSummary = fulfillmentMethod
-    ? fulfillmentMethod === "meetup" && fulfillAddress.trim()
-      ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
-      : fulfillmentMethodLabel(fulfillmentMethod)
-    : "未選";
+    ? [
+        fulfillmentNeedsAddress(fulfillmentMethod) && fulfillAddress.trim()
+          ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
+          : fulfillmentMethodLabel(fulfillmentMethod),
+        fulfillAtSummary,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : fulfillAtSummary ?? "未選";
 
   return (
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
@@ -648,8 +716,8 @@ export default function NewOrderPage() {
           data-order-section="fulfillment"
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
-          <SectionHeading title="交收。選擇方式。" />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <SectionHeading title="交收。選擇方式和時間。" />
+          <div className="grid gap-3 sm:grid-cols-3">
             <button
               type="button"
               aria-pressed={fulfillmentMethod === "pickup"}
@@ -674,8 +742,37 @@ export default function NewOrderPage() {
             >
               面交
             </button>
+            <button
+              type="button"
+              aria-pressed={fulfillmentMethod === "mail"}
+              onClick={() => chooseFulfillment("mail")}
+              className={`min-h-14 border-2 px-4 text-base font-black ${
+                fulfillmentMethod === "mail"
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-foreground bg-card"
+              }`}
+            >
+              郵寄到地址
+            </button>
           </div>
           {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+          {fulfillmentMethod === "mail" ? (
+            <p className="mt-4 text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p>
+          ) : null}
+          {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
+            <label className="mt-5 grid max-w-xl gap-2 text-sm font-black" htmlFor="fulfill-at">
+              交收時間
+              <Input
+                id="fulfill-at"
+                type="datetime-local"
+                required
+                min={hongKongDateTimeLocalMin()}
+                value={fulfillAtLocal}
+                onChange={(event) => changeFulfillAt(event.target.value)}
+              />
+              <span className="font-medium text-muted-foreground">最早可選下單後 5 個工作天；預設為一星期後。</span>
+            </label>
+          ) : null}
         </section>
 
         {showDetails ? (
@@ -723,9 +820,9 @@ export default function NewOrderPage() {
                   </label>
                 </>
               ) : null}
-              {fulfillmentMethod === "meetup" ? (
+              {fulfillmentNeedsAddress(fulfillmentMethod) ? (
                 <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
-                  面交地址
+                  {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
                   <Input
                     id="fulfill-address"
                     value={fulfillAddress}

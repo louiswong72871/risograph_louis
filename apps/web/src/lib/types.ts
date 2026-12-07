@@ -5,7 +5,7 @@ export const ORDERABLE_PAPER_SIZES = ["A3", "A4", "A5", "A6", "custom"] as const
 export const PRINT_STATUSES = ["pending", "printing", "completed"] as const;
 export const PAYMENT_STATUSES = ["unpaid", "paid", "demo", "awaiting_payme", "cancelled"] as const;
 export const ROLES = ["customer", "admin"] as const;
-export const FULFILLMENT_METHODS = ["pickup", "meetup"] as const;
+export const FULFILLMENT_METHODS = ["pickup", "meetup", "mail"] as const;
 
 export type PaperSize = (typeof PAPER_SIZES)[number];
 export type OrderablePaperSize = (typeof ORDERABLE_PAPER_SIZES)[number];
@@ -28,8 +28,19 @@ export type Actor = {
 export const COST_SOURCES = ["pending", "usage", "manual"] as const;
 export type CostSource = (typeof COST_SOURCES)[number];
 
+export type OrderInkPlate = {
+  colorId: InkColorId;
+  position: number;
+  r2ObjectKey: string | null;
+  fileName: string | null;
+};
+
 export type Order = {
   id: string;
+  /** Hong Kong calendar year of createdAt; pairs with orderSeq for uniqueness. */
+  orderYear: number;
+  /** Sequence within orderYear; displayed as Or-001 (year not shown). */
+  orderSeq: number;
   userId: string | null;
   customerEmail: string;
   customerName: string;
@@ -37,11 +48,14 @@ export type Order = {
   guestAccessTokenHash?: string | null;
   fulfillmentMethod?: FulfillmentMethod | null;
   fulfillAddress?: string | null;
+  fulfillAt?: string | null;
   paperSize: PaperSize;
   widthMm: number | null;
   heightMm: number | null;
   inkColorCount: InkColorCount;
   inkColorIds: InkColorId[];
+  /** Per-color plate artwork. Primary/first plate also mirrored on r2ObjectKey + fileName. */
+  inkPlates?: OrderInkPlate[];
   copyQuantity: number;
   r2ObjectKey: string | null;
   fileName: string | null;
@@ -68,6 +82,9 @@ export type OrderPatch = {
   otherCostCents?: number;
   inkCostSource?: CostSource;
   paperCostSource?: CostSource;
+  fulfillmentMethod?: FulfillmentMethod | null;
+  fulfillAddress?: string | null;
+  fulfillAt?: string | null;
 };
 
 export type Profile = {

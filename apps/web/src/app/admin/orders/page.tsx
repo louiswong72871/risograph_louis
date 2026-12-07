@@ -21,9 +21,12 @@ import {
   type AdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { OrderInkColors } from "@/components/order-ink-colors";
-import { fulfillmentMethodLabel } from "@/lib/fulfill-choice";
+import { OrderInkPlates } from "@/components/order-ink-plates";
+import { fulfillmentMethodLabel, fulfillmentNeedsAddress } from "@/lib/fulfill-choice";
+import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
+import { orderDisplayRef } from "@/lib/order-ref";
 import type { Order } from "@/lib/types";
 
 type ListedOrder = Order & { grossProfitCents: number };
@@ -199,6 +202,7 @@ function AdminOrders() {
           <Card key={order.id}>
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                <span className="font-mono">{orderDisplayRef(order)}</span>
                 {order.customerName}
                 <StatusBadge status={order.status} />
                 <PaymentBadge status={order.paymentStatus} />
@@ -206,7 +210,10 @@ function AdminOrders() {
             </CardHeader>
             <CardContent className="grid gap-4">
               <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
+              <OrderInkPlates orderId={order.id} plates={order.inkPlates} showDownloads />
               <p className="text-sm leading-6">
+                訂單編號 {orderDisplayRef(order)}
+                <br />
                 {order.customerEmail}
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
                 {order.userId ? "" : " · 未註冊訪客"}
@@ -216,8 +223,10 @@ function AdminOrders() {
                 {order.copyQuantity} 張
                 <br />
                 {order.fulfillmentMethod
-                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}`
-                  : "交收未填"}
+                  ? `交收 ${fulfillmentMethodLabel(order.fulfillmentMethod)}${fulfillmentNeedsAddress(order.fulfillmentMethod) && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}${formatHongKongDateTime(order.fulfillAt) ? ` · ${order.fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(order.fulfillAt)}` : ""}`
+                  : formatHongKongDateTime(order.fulfillAt)
+                    ? `交收時間 ${formatHongKongDateTime(order.fulfillAt)}`
+                    : "交收未填"}
                 <br />
                 物件鍵 {order.r2ObjectKey ?? "無"} · 目前毛利 {formatHkd(order.grossProfitCents)}
                 {order.paymentStatus === "awaiting_payme"

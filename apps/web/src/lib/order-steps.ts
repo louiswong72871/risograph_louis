@@ -1,4 +1,10 @@
-import { parseFulfillmentChoice, type FulfillmentMethod } from "@/lib/fulfill-choice";
+import {
+  fulfillmentNeedsAddress,
+  fulfillmentNeedsCustomerTime,
+  parseFulfillmentChoice,
+  type FulfillmentMethod,
+} from "@/lib/fulfill-choice";
+import { parseFulfillAt } from "@/lib/fulfill-time";
 import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { CheckoutMethod } from "@/lib/payme";
@@ -47,7 +53,7 @@ export const CONFIGURATOR_SECTIONS = [
   { id: "inks", title: "墨色。選擇專色。" },
   { id: "quantity", title: "印量。選擇張數。" },
   { id: "artwork", title: "稿件。每色一份。" },
-  { id: "fulfillment", title: "交收。選擇方式。" },
+  { id: "fulfillment", title: "交收。選擇方式和時間。" },
   { id: "details", title: "訂購資料。" },
 ] as const;
 
@@ -68,6 +74,7 @@ export type OrderWizardDraft = {
   signedIn: boolean;
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
+  fulfillAt: string;
   guestName: string;
   guestEmail: string;
   guestPhone: string;
@@ -162,8 +169,13 @@ export function isArtworkSectionComplete(
   });
 }
 
-export function isFulfillmentSectionComplete(method: FulfillmentMethod | null): boolean {
-  return method === "pickup" || method === "meetup";
+export function isFulfillmentSectionComplete(
+  method: FulfillmentMethod | null,
+  fulfillAt?: string | null,
+): boolean {
+  if (method === "mail") return true;
+  if (!fulfillmentNeedsCustomerTime(method)) return false;
+  return parseFulfillAt(fulfillAt).ok;
 }
 
 export function needsOrderDetailsSection(input: {
@@ -171,7 +183,7 @@ export function needsOrderDetailsSection(input: {
   fulfillmentMethod: FulfillmentMethod | null;
 }): boolean {
   if (!input.signedIn) return true;
-  return input.fulfillmentMethod === "meetup";
+  return fulfillmentNeedsAddress(input.fulfillmentMethod);
 }
 
 export function nextConfiguratorSection(
@@ -232,7 +244,7 @@ export function validatePrintConditions(
 export function validateOrderDetails(
   input: Pick<
     OrderWizardDraft,
-    "signedIn" | "fulfillmentMethod" | "fulfillAddress" | "guestName" | "guestEmail" | "guestPhone"
+    "signedIn" | "fulfillmentMethod" | "fulfillAddress" | "fulfillAt" | "guestName" | "guestEmail" | "guestPhone"
   >,
 ): { ok: true } | { ok: false; error: string } {
   const fulfillment = parseFulfillmentChoice({
@@ -240,6 +252,10 @@ export function validateOrderDetails(
     address: input.fulfillAddress,
   });
   if (!fulfillment.ok) return fulfillment;
+  if (fulfillmentNeedsCustomerTime(fulfillment.method)) {
+    const fulfillAt = parseFulfillAt(input.fulfillAt);
+    if (!fulfillAt.ok) return fulfillAt;
+  }
   if (!input.signedIn) {
     const guest = parseGuestContact({
       name: input.guestName,
