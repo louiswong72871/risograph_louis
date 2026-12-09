@@ -5,14 +5,14 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border-2 border-foreground text-sm font-bold transition-transform disabled:pointer-events-none disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-ring active:translate-x-px active:translate-y-px",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border-2 border-foreground text-sm font-bold motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-ring",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-[3px_3px_0_#111111] hover:bg-[#c72556]",
-        secondary: "bg-secondary text-secondary-foreground shadow-[3px_3px_0_#111111] hover:bg-[#1b39b0]",
-        accent: "bg-accent text-accent-foreground shadow-[3px_3px_0_#111111]",
-        outline: "bg-card text-foreground hover:bg-muted",
+        default: "border-primary bg-primary text-primary-foreground hover:bg-[#e21f7c]",
+        secondary: "border-secondary bg-transparent text-secondary hover:bg-secondary/10",
+        accent: "border-accent bg-accent text-accent-foreground",
+        outline: "border-foreground bg-transparent text-foreground hover:bg-muted",
         ghost: "border-transparent shadow-none hover:bg-muted",
       },
       size: {

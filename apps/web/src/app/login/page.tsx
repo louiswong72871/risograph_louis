@@ -1,99 +1,37 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/ssr";
+import { Suspense } from "react";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
-
-import { PngFrame } from "@/components/png-frame";
+import { MemberAuthForm } from "@/components/member-auth-form";
 import { useStudio } from "@/components/studio-provider";
+import { studioImage } from "@/lib/public-media";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { sameOriginPath } from "@/lib/same-origin-path";
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main className="px-4 py-12">登入</main>}>
-      <LoginForm />
+    <Suspense fallback={<main className="site-copy py-12">正在載入登入頁…</main>}>
+      <Login />
     </Suspense>
   );
 }
 
-function LoginForm() {
-  const { config, refresh, user } = useStudio();
-  const router = useRouter();
+function Login() {
   const search = useSearchParams();
-  const [error, setError] = useState<string | null>(search.get("error") === "google" ? "Google 用戶端密碼不正確" : null);
-  const [pending, setPending] = useState(false);
-
-  async function chooseDemo(role: "customer" | "admin") {
-    setPending(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/demo-session", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ role }),
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        setError(body.error ?? "無法進入示範模式。");
-        return;
-      }
-      await refresh();
-      router.push(role === "admin" ? "/admin" : sameOriginPath(search.get("next"), window.location.origin));
-    } catch {
-      setError("無法進入示範模式。");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function signInWithGoogle() {
-    setError(null);
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!url || !key) {
-      setError("這個前端打包時沒有 Supabase 公開設定。請把 NEXT_PUBLIC_SUPABASE_URL 與 ANON KEY 寫進 .env.local 後重新啟動。");
-      return;
-    }
-    const supabase = createBrowserClient(url, key);
-    const nextPath = sameOriginPath(search.get("next"), window.location.origin);
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}` },
-    });
-    if (oauthError) setError(oauthError.message);
-  }
-
+  const { user } = useStudio();
   return (
-    <main className="mx-auto max-w-lg px-6 py-16">
-      <Card>
-        <CardHeader>
-          <CardTitle>登入</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <PngFrame alt="孔版印務社的登入" className="aspect-[4/3]" />
-          {user ? (
-            <Button asChild variant="outline">
-              <Link href="/member">{user.displayName}</Link>
-            </Button>
-          ) : null}
-          {config?.demoMode ? (
-            <>
-              <Button disabled={pending} onClick={() => void chooseDemo("customer")}>
-                顧客
-              </Button>
-              <Button disabled={pending} variant="secondary" onClick={() => void chooseDemo("admin")}>
-                店務
-              </Button>
-            </>
-          ) : (
-            <Button onClick={() => void signInWithGoogle()}>Google 登入</Button>
-          )}
-          {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
-        </CardContent>
-      </Card>
+    <main className="grid min-h-[calc(100svh-var(--site-header,0px))] md:grid-cols-2">
+      <section className="flex flex-col justify-center px-6 py-10 sm:px-12 md:py-16">
+        <div className="mx-auto grid w-full max-w-md gap-5">
+          <h1 className="misregister text-4xl font-black md:text-5xl">會員</h1>
+          {user ? <div className="grid gap-4 border-y border-foreground/30 py-6"><p className="break-all">已登入 {user.displayName}</p><Button asChild className="w-fit text-foreground"><Link href="/member">前往會員頁</Link></Button></div> : <MemberAuthForm returnTo={search.get("next") ?? "/member"} initialError={Boolean(search.get("error"))} />}
+          <Link href="/orders/new" className="w-fit py-2 text-sm font-bold underline underline-offset-4">前往下單</Link>
+        </div>
+      </section>
+      <div className="relative hidden min-h-80 md:block">
+        <Image src={studioImage("print-flowers.webp")} alt="綠橙紫專色花卉印件示意" fill unoptimized sizes="50vw" className="object-cover" />
+      </div>
     </main>
   );
 }

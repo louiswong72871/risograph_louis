@@ -1,21 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f6f3ea;
-  --foreground: #111111;
-  --card: #fffdf8;
-  --card-foreground: #111111;
-  --primary: #ff4f86;
-  --primary-foreground: #111111;
-  --secondary: #2257d4;
-  --secondary-foreground: #fffdf8;
-  --muted: #ebe6da;
-  --muted-foreground: #3d3a34;
-  --accent: #e6ff4a;
-  --accent-foreground: #111111;
-  --border: #111111;
-  --input: #111111;
-  --ring: #111111;
+  --background: #f8f1e3;
+  --foreground: #0a2163;
+  --card: #fefaf1;
+  --card-foreground: #0a2163;
+  --primary: #ff3b92;
+  --primary-foreground: #fefaf1;
+  --secondary: #1957d3;
+  --secondary-foreground: #fefaf1;
+  --muted: #e8dcc8;
+  --muted-foreground: #0a2163;
+  --accent: #f8df3f;
+  --accent-foreground: #0a2163;
+  --spot-cyan: #43c2c6;
+  --border: #0a2163;
+  --input: #0a2163;
+  --ring: #ff3b92;
   --destructive: #9f1239;
   --radius: 0px;
 }
@@ -37,6 +38,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-spot-cyan: var(--spot-cyan);
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;
@@ -50,6 +52,57 @@ body {
 }
 
 ::selection {
-  background: #e6ff4a;
-  color: #111111;
+  background: #f8df3f;
+  color: #0a2163;
 }
+
+.site-copy {
+  width: min(80rem, 100%);
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 5vw, 4rem);
+}
+
+.font-latin {
+  font-family: var(--font-archivo), var(--font-sans), sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.misregister {
+  text-shadow: -2px -2px 0 #ff3b92, 2px 2px 0 #43c2c6;
+}
+
+.misregister-lg {
+  text-shadow: -3px -3px 0 #ff3b92, 3px 3px 0 #43c2c6;
+}
+
+@keyframes studio-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.studio-marquee {
+  animation: studio-marquee 28s linear infinite;
+  width: max-content;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-marquee {
+    animation: none;
+  }
+}
+
+
+html { scroll-padding-top: calc(var(--site-header, 0px) + 1rem); }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.riso-copy { max-width: 42rem; line-height: 1.9; }
+.riso-color-layers { display: flex; align-items: center; justify-content: center; padding: 2rem; isolation: isolate; }
+.riso-color-layers span { display: grid; place-items: center; width: clamp(5rem, 13vw, 9rem); aspect-ratio: 1; border-radius: 50%; font-weight: 900; color: #0a2163; mix-blend-mode: multiply; }
+.riso-color-layers span + span { margin-left: -1.5rem; }
+.riso-color-layers span:nth-child(1) { background: #ff70b0; }
+.riso-color-layers span:nth-child(2) { background: #70cdd1; }
+.riso-color-layers span:nth-child(3) { background: #f8df3f; }

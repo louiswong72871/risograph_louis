@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-none border-2 border-foreground bg-card text-card-foreground shadow-[4px_4px_0_#111111]", className)}
+      className={cn("rounded-none border-2 border-foreground bg-card text-card-foreground", className)}
       {...props}
     />
   );

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
-    <div className="overflow-x-auto border-2 border-foreground bg-card shadow-[4px_4px_0_#111111]">
+    <div className="overflow-x-auto border-2 border-foreground bg-card">
       <table className={cn("w-full border-collapse text-sm", className)} {...props} />
     </div>
   );

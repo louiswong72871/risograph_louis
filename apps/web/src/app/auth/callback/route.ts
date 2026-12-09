@@ -6,20 +6,22 @@ import { sameOriginPath } from "@/lib/same-origin-path";
 
 export async function GET(request: NextRequest) {
   const status = integrationStatus();
-  const oauthError = request.nextUrl.searchParams.get("error");
-  if (oauthError) {
+  const nextPath = sameOriginPath(request.nextUrl.searchParams.get("next"), status.appUrl);
+  function failedLogin() {
     const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
+    login.searchParams.set("error", "auth");
+    login.searchParams.set("next", nextPath);
     return NextResponse.redirect(login);
   }
-  const nextPath = sameOriginPath(request.nextUrl.searchParams.get("next"), status.appUrl);
+  const oauthError = request.nextUrl.searchParams.get("error");
+  if (oauthError) {
+    return failedLogin();
+  }
   const redirectUrl = new URL(nextPath, status.appUrl);
   const response = NextResponse.redirect(redirectUrl);
   const code = request.nextUrl.searchParams.get("code");
   if (!code || !status.supabaseUrl || !status.supabaseAnonKey) {
-    const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
-    return NextResponse.redirect(login);
+    return failedLogin();
   }
 
   const supabase = createServerClient(status.supabaseUrl, status.supabaseAnonKey, {
@@ -36,9 +38,7 @@ export async function GET(request: NextRequest) {
   });
   const exchanged = await supabase.auth.exchangeCodeForSession(code);
   if (exchanged.error) {
-    const login = new URL("/login", status.appUrl);
-    login.searchParams.set("error", "google");
-    return NextResponse.redirect(login);
+    return failedLogin();
   }
   return response;
 }

@@ -1,0 +1,169 @@
+.riso-home {
+  --riso-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --riso-reveal: 650ms;
+  --riso-press: 160ms;
+}
+
+.riso-home .print-scene {
+  min-height: calc(100svh - var(--site-header, 0px));
+}
+
+.riso-home .ink-stroke {
+  position: relative;
+  display: inline-block;
+  width: fit-content;
+  padding-bottom: .2em;
+}
+
+.riso-home .ink-stroke::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: .075em;
+  background: currentColor;
+  transform-origin: left center;
+}
+
+.riso-home .type-line {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.riso-home .float-action {
+  transition: transform 200ms var(--riso-ease), background-color 160ms ease;
+}
+
+.riso-home .float-action:active {
+  transform: translateY(1px) scale(.98);
+}
+
+.riso-home .float-action svg {
+  flex-shrink: 0;
+  transition: transform 200ms var(--riso-ease);
+}
+
+.riso-home .paper-machine {
+  width: min(100%, 25rem);
+  margin: auto;
+}
+
+.riso-home .paper-mouth {
+  position: relative;
+  z-index: 1;
+  height: 2.5rem;
+  background: var(--foreground);
+  border: 7px solid var(--secondary);
+  border-bottom-width: 10px;
+  box-shadow: 0 4px 0 var(--foreground);
+}
+
+.riso-home .paper-track {
+  position: relative;
+  overflow: hidden;
+  padding: 0 1.8rem 1rem;
+}
+
+.riso-home .paper-sheet {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  aspect-ratio: 297 / 420;
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--foreground);
+  border-top: 0;
+  padding: clamp(.75rem, 2vw, 1.5rem);
+  transform-origin: top center;
+  box-shadow: 4px 5px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+
+.riso-home .sheet-picture {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .riso-home .float-action:hover {
+    transform: translateY(-4px);
+  }
+
+  .riso-home .float-action:hover svg {
+    transform: translate(3px, -3px);
+  }
+
+  .riso-home .float-action:active {
+    transform: translateY(1px) scale(.98);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .riso-home [data-riso-motion="reveal"][data-motion-state="waiting"] {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+
+  .riso-home [data-riso-motion="reveal"][data-motion-state="entered"] {
+    animation: riso-reveal var(--riso-reveal) var(--riso-ease) both;
+  }
+
+  .riso-home [data-motion-state="waiting"]:focus-within {
+    opacity: 1;
+    transform: none;
+  }
+
+  .riso-home [data-riso-motion="type"][data-motion-state="waiting"] .type-line {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  .riso-home [data-riso-motion="type"][data-motion-state="entered"] .type-line {
+    animation: riso-type 640ms steps(4, end) both;
+  }
+
+  .riso-home [data-motion-state="waiting"] .ink-stroke::after {
+    transform: scaleX(0);
+  }
+
+  .riso-home [data-motion-state="entered"] .ink-stroke::after {
+    animation: riso-stroke 380ms var(--riso-ease) 400ms both;
+  }
+
+  .riso-home [data-riso-motion="print"][data-motion-state="waiting"] .paper-sheet {
+    transform: translateY(-105%);
+  }
+
+  .riso-home [data-riso-motion="print"][data-motion-state="entered"] .paper-sheet {
+    animation: riso-paper-feed 1250ms var(--riso-ease) both;
+  }
+
+  @keyframes riso-reveal {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes riso-type {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0); }
+  }
+
+  @keyframes riso-stroke {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+
+  @keyframes riso-paper-feed {
+    0% { transform: translateY(-105%); }
+    27%, 34% { transform: translateY(-72%); }
+    62%, 69% { transform: translateY(-32%); }
+    100% { transform: translateY(0); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .riso-home .float-action,
+  .riso-home .float-action svg {
+    transition: none;
+    transform: none;
+  }
+}

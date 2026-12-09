@@ -19,3 +19,12 @@
 5. 部署前再跑一次 lint、typecheck、test 與 production build。
 
 `observability.enabled` 與 `observability.traces.enabled` 都要打開，Workers 才會同時留下 logs 與 traces。
+
+## 工作室圖片的公開連結
+
+顧客訂單仍在 `orders/`，這個 Worker 不讀那些物件。只公開 `studio/` 底下的 png、webp、jpg。
+
+1. 把圖放進 `apps/web/public/studio`。檔名只用英文、數字、底線。
+2. 在 `apps/web` 執行 `node scripts/upload-studio-media.mjs`。它用現有的 R2 金鑰上傳，金鑰不會印出來。
+3. 在 `workers/media` 部署 `risograph-studio-media`。它綁同一個桶 `risograph-prints`，網址像 `https://risograph-studio-media.<account>.workers.dev/studio/檔名.png`。
+4. 把那個網址（不要加 `/studio`）寫進 `NEXT_PUBLIC_MEDIA_BASE_URL`，再重啟開發伺服器。空白時，網站改讀本機 `public/studio`。

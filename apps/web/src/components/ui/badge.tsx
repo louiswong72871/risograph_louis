@@ -8,8 +8,8 @@ const badgeVariants = cva("inline-flex items-center rounded-full border-2 border
     variant: {
       pending: "bg-accent text-accent-foreground",
       printing: "bg-secondary text-secondary-foreground",
-      completed: "bg-primary text-primary-foreground",
-      neutral: "bg-card",
+      completed: "bg-primary text-foreground",
+      neutral: "bg-card text-foreground",
     },
   },
   defaultVariants: { variant: "neutral" },
