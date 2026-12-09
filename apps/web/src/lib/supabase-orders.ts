@@ -1,3 +1,4 @@
+import type { OrderEmailKind } from "@/lib/order-email";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { integrationStatus } from "@/lib/env";
@@ -162,6 +163,16 @@ export class SupabaseOrderRepository {
       order_id: orderId,
     });
     if (error && error.code !== "23505") throw new Error(error.message);
+  }
+
+  async claimOrderEmailEvent(orderId: string, kind: OrderEmailKind): Promise<boolean> {
+    const { error } = await serviceClient().from("rs_order_email_events").insert({
+      order_id: orderId,
+      kind,
+    });
+    if (!error) return true;
+    if (error.code === "23505") return false;
+    throw new Error(error.message);
   }
 
   async markPaidIfUnpaid(id: string, sessionId: string): Promise<Order | null> {

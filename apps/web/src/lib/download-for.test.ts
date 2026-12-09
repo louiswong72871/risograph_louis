@@ -90,6 +90,9 @@ function repo(found: Order | null): OrderRepository {
       return false;
     },
     async recordStripeEvent() {},
+    async claimOrderEmailEvent() {
+      return true;
+    },
     async markPaidIfUnpaid() {
       return null;
     },
