@@ -6,7 +6,11 @@ import Link from "next/link";
 import { DemoBanner } from "@/components/demo-banner";
 import { SiteHeader } from "@/components/site-header";
 import { StudioProvider } from "@/components/studio-provider";
+<<<<<<< HEAD
 import { STUDIO_AREA, STUDIO_EMAIL, STUDIO_HOURS, STUDIO_NAME, STUDIO_TAGLINE } from "@/lib/brand";
+=======
+import { readPublishedSiteCopy } from "@/lib/site-content";
+>>>>>>> origin/main
 
 import "./globals.css";
 
@@ -21,6 +25,7 @@ const noto = Noto_Sans_TC({
 const archivo = Archivo_Black({
   weight: "400",
   subsets: ["latin"],
+<<<<<<< HEAD
   variable: "--font-archivo",
   display: "swap",
   preload: false,
@@ -30,12 +35,30 @@ export const metadata: Metadata = {
   title: STUDIO_NAME,
   description: `${STUDIO_NAME}，${STUDIO_TAGLINE}。選擇紙張、墨色與印量，試算價格、交稿及付款。`,
 };
+=======
+  variable: "--font-display",
+  display: "swap",
+  preload: false,
+});
+>>>>>>> origin/main
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const copy = await readPublishedSiteCopy();
+  return {
+    title: copy.studio_name,
+    description: `${copy.studio_name}：${copy.studio_tagline}。學生用的下單與輕量店務系統。`,
+  };
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const copy = await readPublishedSiteCopy();
   return (
     <html lang="zh-Hant" className={`${noto.variable} ${archivo.variable} h-full`}>
       <body className="flex min-h-full flex-col antialiased">
         <StudioProvider>
+<<<<<<< HEAD
           <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-card focus:p-4">跳至主要內容</a>
           <SiteHeader />
           <DemoBanner />
@@ -49,6 +72,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 {STUDIO_AREA ? <p>{STUDIO_AREA}</p> : null}
                 {STUDIO_HOURS ? <p>{STUDIO_HOURS}</p> : null}
               </div> : null}
+=======
+          <SiteHeader studioName={copy.studio_name} />
+          <DemoBanner />
+          <div className="flex-1">{children}</div>
+          <footer className="bg-secondary text-secondary-foreground">
+            <div className="page-pad flex w-full flex-wrap items-center justify-between gap-4 py-6 text-sm font-black">
+              <span>{copy.studio_name}</span>
+              <span className="max-w-md text-xs font-medium">
+                實體印刷品依 Apple App Store 3.1.3(e)，付款使用 Stripe 或 PayMe。
+              </span>
+              <Link href="/orders/new">建立印單 →</Link>
+>>>>>>> origin/main
             </div>
           </footer>
         </StudioProvider>

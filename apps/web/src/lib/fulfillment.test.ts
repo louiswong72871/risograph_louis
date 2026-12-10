@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { decideStripeFulfillment, factsFromStripeEvent, fulfillStripeEvent, type FulfillmentRepository } from "@/lib/fulfillment";
-import { isUnsettledPayment } from "@/lib/profit";
+import { canMarkPaidFrom } from "@/lib/profit";
 import type { Order } from "@/lib/types";
 
 const order: Order = {
   id: "11111111-1111-4111-8111-111111111111",
+  orderYear: 2026,
+  orderSeq: 1,
   userId: "user_1",
   customerEmail: "a@example.com",
   customerName: "A",
@@ -13,6 +15,7 @@ const order: Order = {
   widthMm: null,
   heightMm: null,
   inkColorCount: 1,
+  inkColorIds: ["black"],
   copyQuantity: 20,
   r2ObjectKey: "orders/user_1/file.pdf",
   fileName: "file.pdf",
@@ -145,7 +148,7 @@ function memoryRepo(initial: Order): FulfillmentRepository & { paidCalls: number
     },
     async markPaidIfUnpaid(id, sessionId) {
       repo.paidCalls += 1;
-      if (current.id !== id || !isUnsettledPayment(current.paymentStatus)) return null;
+      if (current.id !== id || !canMarkPaidFrom(current.paymentStatus)) return null;
       current = { ...current, paymentStatus: "paid", stripeSessionId: sessionId };
       return current;
     },

@@ -36,7 +36,7 @@ npm run dev
 
 1. 首頁會看到工作室介紹，上方有黃色的示範模式提示。
 2. 到「登入」，選「以顧客身分繼續」，建立一張印單。示範模式不會打開 Stripe，訂單會標成「示範入帳」。
-3. 登出後改選「以店務管理員身分繼續」，打開「店務」。你會看到營收、墨水成本與毛利。改成本後再儲存，毛利會重算。
+3. 登出後改選「以店務管理員身分繼續」，打開「店務」。你會看到營收、墨水成本與毛利。改成本後再儲存，毛利會重算。店務裡的「網站內容」可以改首頁與關於頁的公開文案；儲存後重新整理公開頁就會看到。還沒設定或讀取失敗時，會回到程式裡的預設文案。
 
 網頁聽在 `0.0.0.0:43123`，所以區網裡的手機連得到這台電腦。
 
@@ -65,7 +65,11 @@ npm run start
 - **模擬器**：在 Expo 終端機按 `i`（iOS，需要 Mac）或 `a`（Android 模擬器）。模擬器有時可以用 `http://10.0.2.2:43123`（Android）或電腦 IP。
 - 改完 `.env` 要停掉 Expo 再啟動。公開的 `EXPO_PUBLIC_` 變數是在啟動時讀的。
 
-手機這一版只有顧客流程。店務看板在網頁。
+手機這一版只有顧客流程，與網站的手機版畫面不是同一件事。店務看板、油墨與紙張庫存在網頁。若網頁已在 `43123` 埠運行，不要再開第二個。
+
+App 會讀公開的 `/api/content` 與 `/api/config`。後端連得上時，店務在網頁改的工作室名稱與標語會出現在 App，不必為改文案而重建。付款會在系統瀏覽器打開後端回傳的結帳網址；App 不會存放 PayMe 連結或 Stripe 密鑰。
+
+顧客可在網頁訂單頁或手機 App 查看、下載自己上傳的稿件。授權只給該張訂單的顧客，以及店務管理員；檔案不會用任何人都能打開的公開網址。示範模式下，如果下單時有把檔案傳到後端，稿件會存在本機 `apps/web/.data/uploads/`（已被 git 忽略，不要提交）。較早只留下檔名、沒有實際檔案內容的示範訂單，畫面會明白寫出無法開啟，不會假裝下載。要在實體手機試，需要一個手機打得開的後端網址；若 `http://127.0.0.1:43123` 已經在跑 `apps/web`，不要再開第二個開發伺服器。
 
 ## 環境變數放哪裡
 
@@ -77,7 +81,7 @@ npm run start
 
 這些複製出來的檔案已經被 git 忽略。範例檔裡沒有真實金鑰。
 
-可以放進 `NEXT_PUBLIC_` / `EXPO_PUBLIC_` 的只有 Supabase 的網址與 anon key。anon key 設計上就是給瀏覽器的，真正擋住資料的是 RLS。**service role、Stripe 密鑰、R2 密鑰、n8n 密鑰、webhook 密鑰，以及 PayMe 收款連結，只能留在 `apps/web` 的伺服器環境。** PayMe 連結只寫在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。範例檔留空，不要提交真實連結。
+可以放進 `NEXT_PUBLIC_` / `EXPO_PUBLIC_` 的只有 Supabase 的網址與 anon key。anon key 設計上就是給瀏覽器的，真正擋住資料的是 RLS。**service role、Stripe 密鑰、n8n 密鑰、webhook 密鑰，以及 PayMe 收款連結，只能留在 `apps/web` 的伺服器環境。** 稿件用 Worker 的 R2 綁定存取，不要再放 R2 的 S3 API 金鑰。PayMe 連結只寫在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。範例檔留空，不要提交真實連結。
 
 改了 `NEXT_PUBLIC_` 之後要重新啟動 `npm run dev`。正式 `npm run build` 會把公開變數包進前端，所以 build 之前就要填好。
 
@@ -103,11 +107,12 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 
 ## 還沒做、需要你的帳號或裝置
 
-- Supabase：前綴資料表已經在共用專案上。打開 Google 登入，用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。
-- Cloudflare R2：建立私人桶、填 API token、套用 `apps/web/r2-cors.example.json`，再真的上傳一個 PDF。
+- Supabase：前綴資料表已經在共用專案上。打開 Email（電郵密碼）與 Google 登入；建立帳號後需先到信箱確認才能登入。重設密碼信與確認信先用 Supabase 內建寄信。用顧客與管理員兩個帳號確認顧客讀不到別人的 `rs_orders`。舊帳號要登入一次，才會出現 `rs_profiles`。已用 Google 登入的同一個電郵，這一版還不能再設密碼，請繼續用 Google。
+- Cloudflare R2：在 Worker `risograph-studio` 綁定私人桶 `risograph-prints`（綁定名稱 `R2_DOCUMENTS`）。瀏覽器與 App 只對已登入的 Worker 上傳或下載，不要填 S3 API token，也不要把桶設成公開。
 - Stripe：用測試模式建立 Checkout，並用 Stripe CLI 把 webhook 轉到 `/api/webhooks/stripe`。回到成功頁不算付款完成。
-- PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
+- PayMe：在共用專案執行 `supabase/migrations/20261128180000_rs_orders_awaiting_payme.sql`，讓 `rs_orders.payment_status` 可以是 `awaiting_payme`。 未付款超過 30 分鐘會自動改成 `cancelled`（已取消）；要先在共用專案執行 `supabase/migrations/20261205140000_rs_orders_payment_cancelled.sql`，並部署含 cron 的 Worker 後才會在線上生效。收款連結只放在 `apps/web/.env.local` 的 `PAYME_PAYMENT_URL`。留空時按鈕是待設定，不會把訂單標成已付款。個人收款連結不會自動入帳。
 - 紙張：在共用專案執行 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql` 一次，才接受 A5、A6、自訂，並寫入 `width_mm` / `height_mm`。這次的網頁會讀這兩個欄位，套用前不要部署。已經用 B4 或 B5 下的單仍可讀。新表單不再提供 B4、B5。
+- 網站內容：在共用專案執行 `supabase/migrations/20261130190000_rs_site_content.sql` 一次，正式環境的公開文案才會存進 `rs_site_content`。尚未套用前，示範模式仍可把文案寫在本機 `apps/web/.data/site-content.json`；讀取失敗時公開頁會使用程式預設。這次還沒有在共用專案套用此 migration。
 - n8n：匯入 `automation/order-status-notification.json`，保持停用，直到你在 n8n 裡建好 Header Auth。
 - 手機：用實體裝置與區網 IP 走一次下單。這台開發環境沒有你的手機。
 
@@ -115,10 +120,12 @@ update public.rs_profiles set role = 'admin' where email = 'you@example.com';
 
 ## 第一個練習
 
-1. 打開 `apps/web/src/lib/brand.ts`。
-2. 把 `STUDIO_NAME` 從 `孔版印務社` 改成你自己的工作室名字。
-3. 存檔。`npm run dev` 會重新載入，看頁首標題。
-4. 手機的標題在 `apps/mobile/src/lib/brand.ts`，改完要重新載入 Expo。
+公開頁的工作室名稱、標語與介紹，現在可以在網頁店務的「網站內容」改，不必改程式發版。`apps/web/src/lib/brand.ts` 與 `apps/web/src/lib/site-copy.ts` 仍是尚未設定或讀取失敗時的預設文案。
+
+1. 用示範店務登入，打開 `/admin/content`。
+2. 改「工作室名稱」，按儲存，再重新整理首頁。
+3. 按「還原預設」，該欄會回到程式裡的預設文字。
+4. 手機 App 在 API 連得上時，會讀同一套公開內容。若要確認，改完名稱後重新打開或回到 App 首頁。連不到後端時，仍使用 `apps/mobile/src/lib/brand.ts` 的預設文案。
 
 改價目要同時改 `apps/web/src/lib/pricing.ts` 和已套用的 `rs_enforce_order_insert()`。最新函式在 `supabase/migrations/20261129120000_rs_orders_paper_sizes.sql`。不要改、也不要重跑 `20261128140000_init_rs_risograph.sql`。不要去改共用專案上未加前綴的表。
 

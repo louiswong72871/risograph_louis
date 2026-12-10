@@ -1,15 +1,16 @@
 import type { NextRequest } from "next/server";
 
-import { requireActor } from "@/lib/auth";
+import { getActor, guestTokenFromRequest } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { downloadFor } from "@/lib/orders-service";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = await requireActor(request);
-  if ("response" in auth) return auth.response;
+  const actor = await getActor(request);
   const { id } = await context.params;
+  const guestToken = guestTokenFromRequest(request, id);
+  const colorId = request.nextUrl.searchParams.get("color");
   try {
-    const result = await downloadFor(auth.actor, id);
+    const result = await downloadFor(actor, id, undefined, {}, guestToken, colorId);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(result.data, 200, request);
   } catch (error) {

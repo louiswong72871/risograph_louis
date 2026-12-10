@@ -1,13 +1,24 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
-import { useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { api } from "@/lib/api";
+import { api, requestAuthHeaders, resolveCheckoutBrowserUrl, resolveUploadUrl } from "@/lib/api";
+import { rememberGuestOrderToken } from "@/lib/guest-access";
+import { INK_COLORS } from "@/lib/ink-colors";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, type OrderablePaperSize } from "@/lib/types";
+import {
+  formatHkd,
+  PICKUP_EXAMPLE_ADDRESS,
+  type CheckoutMethod,
+  type CheckoutResponse,
+  type FulfillmentMethod,
+  type OrderablePaperSize,
+} from "@/lib/types";
+
+const MAX_INK_COLORS = 3;
 
 const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: string }[] = [
   { size: "A3", label: "A3", source: require("../../../assets/paper-sizes/paper-a3.webp"), alt: "母版上的一張 A3" },
@@ -25,19 +36,43 @@ const PAPERS: { size: OrderablePaperSize; label: string; source: number; alt: st
 export default function NewOrderScreen() {
   const router = useRouter();
   const session = useSession();
+  const [method, setMethod] = useState<CheckoutMethod>("stripe");
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState("");
   const [customHeight, setCustomHeight] = useState("");
-  const [inkColorCount, setInkColorCount] = useState(1);
+  const [selectedColors, setSelectedColors] = useState<string[]>(["black"]);
+  const [colorMessage, setColorMessage] = useState<string | null>(null);
+  const inkColorCount = selectedColors.length;
   const [copyQuantity, setCopyQuantity] = useState("50");
   const [file, setFile] = useState<{ name: string; mime: string; size: number; uri: string } | null>(null);
   const [price, setPrice] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod | null>(null);
+  const [fulfillAddress, setFulfillAddress] = useState("");
+  const [fulfillAddressEdited, setFulfillAddressEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const signedIn = Boolean(session.accessToken || session.demoRole);
+  const paymeReady = Boolean(session.config?.integrations.payme);
 
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || fulfillAddressEdited) return;
+    let cancelled = false;
+    api<{ user?: { address?: string | null } }>("/api/me", { ...authHeaders(session) })
+      .then((body) => {
+        const stored = body.user?.address?.trim();
+        if (!cancelled && stored) setFulfillAddress(stored);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, session, fulfillAddressEdited]);
+
+  useEffect(() => {
     const handle = setTimeout(() => {
       void api<{ quote?: { revenueCents: number }; error?: string }>("/api/pricing/quote", {
         method: "POST",
@@ -49,11 +84,31 @@ export default function NewOrderScreen() {
         },
         ...authHeaders(session),
       })
-        .then((body) => setPrice(body.quote ? formatTwd(body.quote.revenueCents) : null))
-        .catch((caught: unknown) => setPrice(caught instanceof Error ? caught.message : "無法計價"));
+        .then((body) => {
+          setPrice(body.quote ? formatHkd(body.quote.revenueCents) : null);
+          setQuoteError(null);
+        })
+        .catch((caught: unknown) => {
+          setPrice(null);
+          setQuoteError(caught instanceof Error ? caught.message : "無法計價");
+        });
     }, 200);
     return () => clearTimeout(handle);
-  }, [signedIn, session, paperSize, customWidth, customHeight, inkColorCount, copyQuantity]);
+  }, [session, paperSize, customWidth, customHeight, inkColorCount, copyQuantity]);
+
+  function toggleColor(id: string) {
+    if (selectedColors.includes(id)) {
+      setColorMessage(null);
+      setSelectedColors(selectedColors.filter((color) => color !== id));
+      return;
+    }
+    if (selectedColors.length >= MAX_INK_COLORS) {
+      setColorMessage("最多三色。");
+      return;
+    }
+    setColorMessage(null);
+    setSelectedColors([...selectedColors, id]);
+  }
 
   async function pickFile() {
     const result = await DocumentPicker.getDocumentAsync({
@@ -71,12 +126,28 @@ export default function NewOrderScreen() {
   }
 
   async function submit() {
-    if (!signedIn) {
-      router.push("/login");
+    if (method === "payme" && !paymeReady) {
+      setError("PayMe 尚未設定。不會把這張訂單標成已付款。");
+      return;
+    }
+    if (inkColorCount < 1 || inkColorCount > MAX_INK_COLORS) {
+      setError("請選 1 到 3 色。");
       return;
     }
     if (!file) {
-      setError("請選擇 PDF、PNG 或 JPG。");
+      setError("請選擇稿件。");
+      return;
+    }
+    if (!fulfillmentMethod) {
+      setError("請選擇交收方式。");
+      return;
+    }
+    if (fulfillmentMethod === "meetup" && !fulfillAddress.trim()) {
+      setError("請填寫面交地址。");
+      return;
+    }
+    if (!signedIn && (!guestName.trim() || !guestEmail.trim() || !guestPhone.trim())) {
+      setError("未註冊下單請填寫稱呼、電郵和電話，方便通知。");
       return;
     }
     setSubmitting(true);
@@ -91,36 +162,50 @@ export default function NewOrderScreen() {
         body: { fileName: file.name, contentType: file.mime, sizeBytes: file.size },
         ...authHeaders(session),
       });
-      if (presign.uploadUrl) {
+      const uploadTarget = resolveUploadUrl(presign.uploadUrl);
+      if (uploadTarget) {
         const blob = await (await fetch(file.uri)).blob();
-        const uploaded = await fetch(presign.uploadUrl, {
+        const headers: Record<string, string> = { ...presign.headers };
+        if (uploadTarget.attachAuth) {
+          Object.assign(headers, requestAuthHeaders(authHeaders(session)));
+        }
+        const uploaded = await fetch(uploadTarget.url, {
           method: "PUT",
-          headers: presign.headers,
+          headers,
           body: blob,
         });
-        if (!uploaded.ok) throw new Error("檔案上傳到 R2 失敗。");
+        if (!uploaded.ok) throw new Error("檔案上傳失敗。");
       }
-      const created = await api<{ order: { id: string } }>("/api/orders", {
+      const created = await api<{ order: { id: string }; guestAccessToken?: string }>("/api/orders", {
         method: "POST",
         body: {
           paperSize,
           ...customFields(paperSize, customWidth, customHeight),
           inkColorCount,
+          inkColorIds: selectedColors,
           copyQuantity: Number(copyQuantity),
           fileName: file.name,
           contentType: file.mime,
           sizeBytes: file.size,
           objectKey: presign.objectKey,
+          fulfillmentMethod,
+          fulfillAddress: fulfillmentMethod === "meetup" ? fulfillAddress.trim() : null,
+          ...(signedIn
+            ? {}
+            : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
         },
         ...authHeaders(session),
       });
-      const checkout = await api<{ url: string | null; demo: boolean }>("/api/checkout", {
+      if (created.guestAccessToken) rememberGuestOrderToken(created.order.id, created.guestAccessToken);
+      const checkout = await api<CheckoutResponse>("/api/checkout", {
         method: "POST",
-        body: { orderId: created.order.id },
+        body: { orderId: created.order.id, method },
         ...authHeaders(session),
+        guestOrderToken: created.guestAccessToken ?? null,
       });
-      if (checkout.url) {
-        await WebBrowser.openBrowserAsync(checkout.url);
+      const browserUrl = resolveCheckoutBrowserUrl(checkout);
+      if (browserUrl) {
+        await WebBrowser.openBrowserAsync(browserUrl);
       }
       router.replace(`/orders/${created.order.id}`);
     } catch (caught) {
@@ -133,8 +218,30 @@ export default function NewOrderScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>建立印單</Text>
-      <Text>售價由後端計算。實體商品的 Stripe 結帳會開在瀏覽器。</Text>
-      {!signedIn ? <Text style={styles.error}>請先登入再送出。</Text> : null}
+      {!signedIn ? (
+        <View style={{ gap: 8 }}>
+          <Text>
+            還沒有帳號的話，建議先建立會員，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
+          </Text>
+          <Link href="/login" asChild>
+            <Pressable>
+              <Text style={styles.link}>建立會員或登入</Text>
+            </Pressable>
+          </Link>
+          <Text style={styles.label}>稱呼</Text>
+          <TextInput style={styles.input} value={guestName} onChangeText={setGuestName} />
+          <Text style={styles.label}>電郵</Text>
+          <TextInput
+            style={styles.input}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={guestEmail}
+            onChangeText={setGuestEmail}
+          />
+          <Text style={styles.label}>電話</Text>
+          <TextInput style={styles.input} keyboardType="phone-pad" value={guestPhone} onChangeText={setGuestPhone} />
+        </View>
+      ) : null}
       <Text style={styles.label}>紙張</Text>
       <View style={styles.row}>
         {PAPERS.map((item) => {
@@ -175,27 +282,83 @@ export default function NewOrderScreen() {
           </View>
         </View>
       ) : null}
-      <Text style={styles.label}>墨色數</Text>
+      <Text style={styles.label}>墨色</Text>
       <View style={styles.row}>
-        {[1, 2, 3].map((count) => (
-          <Pressable
-            key={count}
-            style={[styles.chip, inkColorCount === count && styles.chipOn]}
-            onPress={() => setInkColorCount(count)}
-          >
-            <Text style={inkColorCount === count ? styles.chipOnText : undefined}>{count} 色</Text>
-          </Pressable>
-        ))}
+        {INK_COLORS.map((color) => {
+          const selected = selectedColors.includes(color.id);
+          return (
+            <Pressable
+              key={color.id}
+              style={[styles.chip, selected && styles.chipOn]}
+              onPress={() => toggleColor(color.id)}
+            >
+              <Text style={selected ? styles.chipOnText : undefined}>{color.name}</Text>
+            </Pressable>
+          );
+        })}
       </View>
-      <Text style={styles.label}>印量（10–500）</Text>
+      {colorMessage ? <Text style={styles.error}>{colorMessage}</Text> : null}
+      <Text style={styles.label}>印量</Text>
       <TextInput style={styles.input} keyboardType="number-pad" value={copyQuantity} onChangeText={setCopyQuantity} />
       <Pressable style={styles.secondary} onPress={() => void pickFile()}>
         <Text style={styles.secondaryText}>{file ? file.name : "選擇稿件"}</Text>
       </Pressable>
-      <Text style={styles.price}>{price ? `應付 ${price}` : "正在詢價…"}</Text>
+      <Text style={styles.label}>交收</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "pickup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("pickup")}
+        >
+          <Text style={fulfillmentMethod === "pickup" ? styles.chipOnText : undefined}>到店自取</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.chip, fulfillmentMethod === "meetup" && styles.chipOn]}
+          onPress={() => setFulfillmentMethod("meetup")}
+        >
+          <Text style={fulfillmentMethod === "meetup" ? styles.chipOnText : undefined}>面交</Text>
+        </Pressable>
+      </View>
+      {fulfillmentMethod === "pickup" ? <Text>{PICKUP_EXAMPLE_ADDRESS}</Text> : null}
+      {fulfillmentMethod === "meetup" ? (
+        <View>
+          <Text style={styles.label}>面交地址</Text>
+          <TextInput
+            style={styles.input}
+            value={fulfillAddress}
+            onChangeText={(value) => {
+              setFulfillAddressEdited(true);
+              setFulfillAddress(value);
+            }}
+          />
+        </View>
+      ) : null}
+      <Text style={styles.label}>付款方式</Text>
+      <View style={styles.row}>
+        <Pressable
+          style={[styles.chip, method === "stripe" && styles.chipOn]}
+          onPress={() => setMethod("stripe")}
+        >
+          <Text style={method === "stripe" ? styles.chipOnText : undefined}>Stripe</Text>
+        </Pressable>
+        <Pressable
+          style={[styles.chip, method === "payme" && styles.chipOn]}
+          disabled={!paymeReady}
+          onPress={() => paymeReady && setMethod("payme")}
+        >
+          <Text style={method === "payme" ? styles.chipOnText : undefined}>
+            {paymeReady ? "PayMe" : "PayMe 待設定"}
+          </Text>
+        </Pressable>
+      </View>
+      <Text style={styles.price}>{price ? `應付 ${price}` : quoteError ? "" : "正在詢價…"}</Text>
+      {quoteError ? <Text style={styles.error}>{quoteError}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Pressable style={styles.primary} disabled={submitting} onPress={() => void submit()}>
-        <Text style={styles.primaryText}>{submitting ? "送出中…" : "建立訂單並付款"}</Text>
+      <Pressable
+        style={styles.primary}
+        disabled={submitting || (method === "payme" && !paymeReady)}
+        onPress={() => void submit()}
+      >
+        <Text style={styles.primaryText}>{submitLabel(submitting, method, paymeReady)}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -208,6 +371,20 @@ function customFields(
 ): { widthMm?: string; heightMm?: string } {
   if (paperSize !== "custom") return {};
   return { widthMm, heightMm };
+}
+
+function submitLabel(submitting: boolean, method: CheckoutMethod, paymeReady: boolean): string {
+  if (submitting) return "送出中…";
+  switch (method) {
+    case "payme":
+      return paymeReady ? "建立訂單並前往 PayMe" : "待設定";
+    case "stripe":
+      return "建立訂單並付款";
+    default: {
+      const exhaustive: never = method;
+      return exhaustive;
+    }
+  }
 }
 
 function mimeFromName(name: string): string {
@@ -243,5 +420,6 @@ const styles = StyleSheet.create({
   primaryText: { color: "#fffaf2", fontWeight: "800", textAlign: "center" },
   secondary: { borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fffaf2", padding: 14 },
   secondaryText: { fontWeight: "800", textAlign: "center" },
+  link: { fontWeight: "800", color: "#2346d6" },
   error: { color: "#9f1239", fontWeight: "700" },
 });

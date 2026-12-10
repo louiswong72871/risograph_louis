@@ -24,6 +24,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="index" options={{ title: STUDIO_NAME }} />
         <Stack.Screen name="login" options={{ title: "登入" }} />
+        <Stack.Screen name="profile" options={{ title: "會員資料" }} />
         <Stack.Screen name="orders/index" options={{ title: "我的訂單" }} />
         <Stack.Screen name="orders/new" options={{ title: "建立印單" }} />
         <Stack.Screen name="orders/[id]" options={{ title: "訂單" }} />

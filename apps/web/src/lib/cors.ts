@@ -20,8 +20,8 @@ export function corsHeadersFor(requestOrigin: string | null): Headers {
     headers.set("access-control-allow-credentials", "true");
     headers.set("vary", "origin");
   }
-  headers.set("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
-  headers.set("access-control-allow-headers", "content-type, authorization, x-demo-role");
+  headers.set("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  headers.set("access-control-allow-headers", "content-type, authorization, x-demo-role, x-object-key, x-guest-order-token");
   headers.set("access-control-max-age", "600");
   return headers;
 }

@@ -1,9 +1,9 @@
-export function formatTwd(cents: number): string {
+export function formatHkd(cents: number): string {
   const sign = cents < 0 ? "-" : "";
   const absolute = Math.abs(cents);
   const dollars = Math.floor(absolute / 100);
   const fraction = (absolute % 100).toString().padStart(2, "0");
-  return `${sign}NT$${dollars.toLocaleString("zh-Hant")}.${fraction}`;
+  return `${sign}HK$${dollars.toLocaleString("zh-Hant")}.${fraction}`;
 }
 
 export function centsToDollarInput(cents: number): string {

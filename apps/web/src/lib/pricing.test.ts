@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatTwd, parseDollarInput } from "@/lib/money";
+import { formatHkd, parseDollarInput } from "@/lib/money";
 import { grossProfitCents, summarizeOrders } from "@/lib/profit";
 import { paperPricePerCopyCents, quoteOrder, validateQuoteInput } from "@/lib/pricing";
 
@@ -11,22 +11,20 @@ describe("pricing and gross profit", () => {
     if (!parsed.ok) return;
     const quote = quoteOrder(parsed.value);
     expect(quote).toMatchObject({
-      setupFeeCents: 12_000,
-      paperChargeCents: 10_000,
-      inkChargeCents: 7_000,
-      revenueCents: 29_000,
-      suggestedPaperCostCents: 4_500,
-      suggestedInkCostCents: 2_800,
-      suggestedOtherCostCents: 0,
+      setupFeeCents: 2_850,
+      paperChargeCents: 2_380,
+      inkChargeCents: 1_660,
+      revenueCents: 6_890,
     });
+    // Recorded costs are usage-based 例子價, written at stock-out, not a ratio of the price list.
     expect(
       grossProfitCents({
         revenueCents: quote.revenueCents,
-        inkCostCents: quote.suggestedInkCostCents,
-        paperCostCents: quote.suggestedPaperCostCents,
+        inkCostCents: 0,
+        paperCostCents: 0,
         otherCostCents: 0,
       }),
-    ).toBe(21_700);
+    ).toBe(6_890);
   });
 
   it("rejects quantities and colors outside the risograph range", () => {
@@ -52,13 +50,13 @@ describe("pricing and gross profit", () => {
     });
     expect(a5.ok && a6.ok && sameAsA4.ok).toBe(true);
     if (!a5.ok || !a6.ok || !sameAsA4.ok) return;
-    expect(quoteOrder(a5.value).paperChargeCents).toBe(6_000);
-    expect(quoteOrder(a6.value).paperChargeCents).toBe(4_000);
-    expect(quoteOrder(sameAsA4.value).paperChargeCents).toBe(10_000);
-    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 50, heightMm: 50 })).toBe(200);
-    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 297, heightMm: 200 })).toBe(476);
-    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 420, heightMm: 297 })).toBe(1_000);
-    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 297, heightMm: 420 })).toBe(1_000);
+    expect(quoteOrder(a5.value).paperChargeCents).toBe(1_420);
+    expect(quoteOrder(a6.value).paperChargeCents).toBe(960);
+    expect(quoteOrder(sameAsA4.value).paperChargeCents).toBe(2_380);
+    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 50, heightMm: 50 })).toBe(48);
+    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 297, heightMm: 200 })).toBe(113);
+    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 420, heightMm: 297 })).toBe(238);
+    expect(paperPricePerCopyCents({ paperSize: "custom", widthMm: 297, heightMm: 420 })).toBe(238);
     expect(validateQuoteInput({ paperSize: "custom", inkColorCount: 1, copyQuantity: 20, widthMm: 49, heightMm: 100 }).ok).toBe(
       false,
     );
@@ -80,10 +78,10 @@ describe("pricing and gross profit", () => {
   it("still prices legacy B5 and B4 sheets for existing orders", () => {
     expect(
       quoteOrder({ paperSize: "B5", inkColorCount: 1, copyQuantity: 10, widthMm: null, heightMm: null }).paperChargeCents,
-    ).toBe(4_000);
+    ).toBe(950);
     expect(
       quoteOrder({ paperSize: "B4", inkColorCount: 1, copyQuantity: 10, widthMm: null, heightMm: null }).paperChargeCents,
-    ).toBe(7_000);
+    ).toBe(1_660);
   });
 
   it("lets a costly job show a negative gross profit and sums the dashboard", () => {
@@ -102,9 +100,9 @@ describe("pricing and gross profit", () => {
     });
   });
 
-  it("formats and parses TWD amounts in cents", () => {
-    expect(formatTwd(29_000)).toBe("NT$290.00");
-    expect(formatTwd(-150)).toBe("-NT$1.50");
+  it("formats and parses HKD amounts in cents", () => {
+    expect(formatHkd(29_000)).toBe("HK$290.00");
+    expect(formatHkd(-150)).toBe("-HK$1.50");
     expect(parseDollarInput("290")).toEqual({ ok: true, cents: 29_000 });
     expect(parseDollarInput("3.5")).toEqual({ ok: true, cents: 350 });
     expect(parseDollarInput("-1").ok).toBe(false);

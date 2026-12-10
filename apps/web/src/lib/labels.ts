@@ -25,6 +25,8 @@ export function paymentStatusLabel(status: PaymentStatus): string {
       return "示範入帳";
     case "awaiting_payme":
       return "PayMe 待確認";
+    case "cancelled":
+      return "已取消";
     default: {
       const exhaustive: never = status;
       return exhaustive;
@@ -79,6 +81,16 @@ export function parsePrintStatus(value: unknown): PrintStatus | null {
     case "pending":
     case "printing":
     case "completed":
+      return value;
+    default:
+      return null;
+  }
+}
+
+export function parsePaymeReviewStatus(value: unknown): "paid" | "unpaid" | null {
+  switch (value) {
+    case "paid":
+    case "unpaid":
       return value;
     default:
       return null;

@@ -9,6 +9,8 @@ const otherId = "33333333-3333-4333-8333-333333333333";
 
 function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "revenueCents">): Order {
   return {
+    orderYear: 2026,
+    orderSeq: 1,
     userId: customerId,
     customerEmail: "a@example.com",
     customerName: "A",
@@ -16,6 +18,7 @@ function order(patch: Partial<Order> & Pick<Order, "id" | "paymentStatus" | "rev
     widthMm: null,
     heightMm: null,
     inkColorCount: 1,
+    inkColorIds: ["black"],
     copyQuantity: 20,
     r2ObjectKey: null,
     fileName: "file.pdf",
@@ -58,8 +61,25 @@ function repo(foundProfiles: Profile[], foundOrders: Order[]): OrderRepository {
     async markPaidIfUnpaid() {
       return null;
     },
+    async markCancelledIfUnpaid() {
+      return null;
+    },
+    async cancelExpiredUnpaid() {
+      return 0;
+    },
     async listProfiles() {
       return foundProfiles.map((profile) => ({ ...profile }));
+    },
+    async getProfile(id) {
+      return foundProfiles.find((item) => item.id === id) ?? null;
+    },
+    async updateProfile(id, patch) {
+      const profile = foundProfiles.find((item) => item.id === id);
+      if (!profile) return null;
+      if (patch.displayName !== undefined) profile.displayName = patch.displayName;
+      if (patch.phone !== undefined) profile.phone = patch.phone;
+      if (patch.address !== undefined) profile.address = patch.address;
+      return { ...profile };
     },
     async updateRole(id, role) {
       const profile = foundProfiles.find((item) => item.id === id);

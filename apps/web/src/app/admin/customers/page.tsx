@@ -7,7 +7,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatTwd } from "@/lib/money";
+import { formatHkd } from "@/lib/money";
 import { DEFAULT_PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import type { CustomerRecord } from "@/lib/types";
 
@@ -79,7 +79,7 @@ export default function CustomersPage() {
                     <TableCell>{customer.role === "admin" ? "店務" : "顧客"}</TableCell>
                     <TableCell>{customer.email}</TableCell>
                     <TableCell>{customer.orderCount}</TableCell>
-                    <TableCell>{formatTwd(customer.realizedRevenueCents)}</TableCell>
+                    <TableCell>{formatHkd(customer.realizedRevenueCents)}</TableCell>
                     <TableCell>
                       <Button asChild variant="outline" size="sm">
                         <Link href={`/admin/customers/${customer.id}`}>查看</Link>

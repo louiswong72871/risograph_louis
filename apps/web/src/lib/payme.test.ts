@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { integrationStatus } from "@/lib/env";
 import {
+  customerOpenableCheckoutUrl,
   parseCheckoutMethod,
   paymeCheckoutPath,
   planPaymeCheckout,
@@ -80,11 +81,48 @@ describe("PayMe checkout plan", () => {
     expect(isRealizedPayment("awaiting_payme")).toBe(false);
     expect(isUnsettledPayment("awaiting_payme")).toBe(true);
     expect(isUnsettledPayment("paid")).toBe(false);
+    expect(isRealizedPayment("cancelled")).toBe(false);
+    expect(isUnsettledPayment("cancelled")).toBe(false);
     for (const status of PAYMENT_STATUSES) {
       expect((UNSETTLED_PAYMENT_STATUSES as readonly string[]).includes(status)).toBe(
         isUnsettledPayment(status),
       );
-      expect(isRealizedPayment(status)).toBe(!isUnsettledPayment(status));
+      if (status === "cancelled") {
+        expect(isRealizedPayment(status)).toBe(false);
+        expect(isUnsettledPayment(status)).toBe(false);
+      } else {
+        expect(isRealizedPayment(status)).toBe(!isUnsettledPayment(status));
+      }
     }
+  });
+
+  it("does not redirect checkout for a cancelled order", () => {
+    expect(planPaymeCheckout({ configured: true, paymentStatus: "cancelled" })).toEqual({
+      action: "cancelled",
+    });
+  });
+});
+
+describe("customer-openable checkout URL", () => {
+  it("accepts absolute Stripe or https payment pages and rejects website-relative paths", () => {
+    expect(customerOpenableCheckoutUrl("https://checkout.stripe.com/c/pay/cs_test_123")).toBe(
+      "https://checkout.stripe.com/c/pay/cs_test_123",
+    );
+    expect(customerOpenableCheckoutUrl("  https://example.com/studio-payment  ")).toBe(
+      "https://example.com/studio-payment",
+    );
+    expect(customerOpenableCheckoutUrl("/api/checkout/payme?orderId=abc")).toBeNull();
+    expect(customerOpenableCheckoutUrl("payme-setup")).toBeNull();
+    expect(customerOpenableCheckoutUrl("javascript:alert(1)")).toBeNull();
+    expect(customerOpenableCheckoutUrl(null)).toBeNull();
+  });
+
+  it("keeps the website PayMe path separate from the openable payment URL", () => {
+    const path = paymeCheckoutPath("11111111-1111-4111-8111-111111111111");
+    expect(path).toBe("/api/checkout/payme?orderId=11111111-1111-4111-8111-111111111111");
+    expect(customerOpenableCheckoutUrl(path)).toBeNull();
+    expect(customerOpenableCheckoutUrl(readPaymePaymentUrl("https://example.com/studio-payment"))).toBe(
+      "https://example.com/studio-payment",
+    );
   });
 });

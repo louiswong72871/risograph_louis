@@ -1,79 +1,311 @@
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Link, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Image } from "expo-image";
+import * as WebBrowser from "expo-web-browser";
+import { useCallback, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { api } from "@/lib/api";
+import { api, resolveCheckoutBrowserUrl } from "@/lib/api";
+import { downloadArtworkFile, shareArtworkFile, viewArtworkFile } from "@/lib/artwork";
+import { inkColorNames, inkColorsFromIds } from "@/lib/ink-colors";
+import { guestOrderToken } from "@/lib/guest-access";
 import { authHeaders, useSession } from "@/lib/session";
-import { formatTwd, paperSizeLabel, statusLabel, type Order, type PaymentStatus } from "@/lib/types";
+import {
+  formatHkd,
+  fulfillmentMethodLabel,
+  hasArtworkName,
+  isImageArtwork,
+  orderFileName,
+  paperSizeLabel,
+  paymentNote,
+  paymentStatusLabel,
+  statusLabel,
+  type CheckoutMethod,
+  type CheckoutResponse,
+  type Order,
+  type OrderFileAccess,
+} from "@/lib/types";
+
+function orderAccess(session: Parameters<typeof authHeaders>[0], orderId?: string) {
+  return { ...authHeaders(session), guestOrderToken: orderId ? guestOrderToken(orderId) : null };
+}
+
+const POLL_INTERVAL_MS = 2_000;
+const POLL_LIMIT_MS = 30_000;
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const session = useSession();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [waitingForPayment, setWaitingForPayment] = useState(false);
+  const pollStarted = useRef<number | null>(null);
+  const artworkLoadedFor = useRef<string | null>(null);
+  const signedIn = Boolean(session.accessToken || session.demoRole);
+  const paymeReady = Boolean(session.config?.integrations.payme);
 
-  useEffect(() => {
-    if (!session.ready || !id) return;
-    if (!session.accessToken && !session.demoRole) {
-      setError("請先登入。");
+  const loadArtwork = useCallback(
+    async (orderId: string) => {
+      if (artworkLoadedFor.current === orderId) return;
+      artworkLoadedFor.current = orderId;
+      try {
+        const file = await api<OrderFileAccess>(`/api/orders/${orderId}/file`, orderAccess(session, orderId));
+        setFileInfo(file);
+        setFileError(file.hasStoredFile ? null : (file.message ?? null));
+        if (file.hasStoredFile && file.contentPath && isImageArtwork(file.contentType)) {
+          const preview = await downloadArtworkFile({
+            orderId,
+            contentPath: file.contentPath,
+            fileName: file.fileName,
+            contentType: file.contentType,
+            ...orderAccess(session, orderId),
+          });
+          setPreviewUri(preview.uri);
+        } else {
+          setPreviewUri(null);
+        }
+      } catch (caught: unknown) {
+        artworkLoadedFor.current = null;
+        setFileInfo(null);
+        setPreviewUri(null);
+        setFileError(caught instanceof Error ? caught.message : "無法取得稿件資料。");
+      }
+    },
+    [session],
+  );
+
+  const load = useCallback(
+    async (options: { poll?: boolean } = {}) => {
+      if (!session.ready || !id) return;
+      if (!session.accessToken && !session.demoRole && !guestOrderToken(id)) {
+        setError("請先登入，或使用剛才這張未註冊訂單的連結。");
+        setOrder(null);
+        setFileInfo(null);
+        setPreviewUri(null);
+        setFileError(null);
+        artworkLoadedFor.current = null;
+        return;
+      }
+      try {
+        const body = await api<{ order: Order }>(`/api/orders/${id}`, orderAccess(session, id));
+        setOrder(body.order);
+        setError(null);
+        void loadArtwork(id);
+        if (options.poll && pollStarted.current != null && body.order.paymentStatus === "unpaid") {
+          const elapsed = Date.now() - pollStarted.current;
+          if (elapsed < POLL_LIMIT_MS) {
+            setWaitingForPayment(true);
+            return true;
+          }
+        }
+        setWaitingForPayment(false);
+        pollStarted.current = null;
+      } catch (caught: unknown) {
+        setWaitingForPayment(false);
+        pollStarted.current = null;
+        setError(caught instanceof Error ? caught.message : "讀取失敗。");
+      }
+      return false;
+    },
+    [session, id, loadArtwork],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let cancelled = false;
+      async function start() {
+        const keepPolling = await load({ poll: pollStarted.current != null });
+        if (cancelled || !keepPolling) return;
+        timer = setTimeout(() => {
+          void start();
+        }, POLL_INTERVAL_MS);
+      }
+      void start();
+      return () => {
+        cancelled = true;
+        if (timer) clearTimeout(timer);
+      };
+    }, [load]),
+  );
+
+  async function continuePayment(method: CheckoutMethod) {
+    if (!id) return;
+    if (method === "payme" && !paymeReady) {
+      setActionError("PayMe 尚未設定。不會把這張訂單標成已付款。");
       return;
     }
-    let cancelled = false;
-    api<{ order: Order }>(`/api/orders/${id}`, authHeaders(session))
-      .then((body) => {
-        if (!cancelled) setOrder(body.order);
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : "讀取失敗。");
+    setPaying(true);
+    setActionError(null);
+    try {
+      const checkout = await api<CheckoutResponse>("/api/checkout", {
+        method: "POST",
+        body: { orderId: id, method },
+        ...orderAccess(session, id),
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [session, id]);
+      const browserUrl = resolveCheckoutBrowserUrl(checkout);
+      if (browserUrl) {
+        pollStarted.current = Date.now();
+        setWaitingForPayment(checkout.demo !== true);
+        await WebBrowser.openBrowserAsync(browserUrl);
+      } else if (checkout.demo) {
+        setWaitingForPayment(false);
+      }
+      await load({ poll: pollStarted.current != null });
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "無法繼續付款。");
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  async function openArtwork(action: "view" | "share") {
+    if (!id || !fileInfo?.contentPath || !fileInfo.hasStoredFile) return;
+    setFileBusy(true);
+    setFileError(null);
+    try {
+      const file = await downloadArtworkFile({
+        orderId: id,
+        contentPath: fileInfo.contentPath,
+        fileName: fileInfo.fileName,
+        contentType: fileInfo.contentType,
+        ...orderAccess(session, id),
+      });
+      if (action === "view") {
+        await viewArtworkFile(file, fileInfo.contentType);
+      } else {
+        await shareArtworkFile(file);
+      }
+    } catch (caught) {
+      setFileError(caught instanceof Error ? caught.message : "無法開啟稿件。");
+    } finally {
+      setFileBusy(false);
+    }
+  }
+
+  const canPay = order && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme");
+  const artworkLabel = order ? (hasArtworkName(order.fileName) ? order.fileName : "這張訂單沒有稿件。") : null;
 
   return (
-    <View style={styles.page}>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+    <ScrollView contentContainerStyle={styles.page}>
+      {error ? (
+        <View style={styles.card}>
+          <Text style={styles.error}>{error}</Text>
+          {!signedIn ? (
+            <Pressable style={styles.primary} onPress={() => router.push("/login")}>
+              <Text style={styles.primaryText}>前往登入</Text>
+            </Pressable>
+          ) : (
+            <Pressable style={styles.secondary} onPress={() => void load()}>
+              <Text style={styles.secondaryText}>重新整理</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
       {!order && !error ? <Text>正在讀取訂單…</Text> : null}
       {order ? (
         <View style={styles.card}>
-          <Text style={styles.title}>{order.fileName}</Text>
+          <Text style={styles.title}>{orderFileName(order.fileName)}</Text>
           <Text style={styles.status}>
-            {statusLabel(order.status)} / {order.status}
+            {statusLabel(order.status)} · {paymentStatusLabel(order.paymentStatus)}
           </Text>
+          {waitingForPayment ? <Text style={styles.status}>正在等待入帳</Text> : null}
           <Text>
-            {paperSizeLabel(order)} · {order.inkColorCount} 色 · {order.copyQuantity} 張
+            {paperSizeLabel(order)} · {inkColorNames(order.inkColorIds, order.inkColorCount)} · {order.copyQuantity} 張
           </Text>
-          <Text>營收 {formatTwd(order.revenueCents)}</Text>
+          {order.fulfillmentMethod ? (
+            <Text>
+              交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
+              {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+            </Text>
+          ) : null}
+          <InkSwatches colorIds={order.inkColorIds} />
+          <Text>應付 {formatHkd(order.revenueCents)}</Text>
           <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>
+          {canPay ? (
+            <View style={styles.actions}>
+              {order.paymentStatus === "unpaid" ? (
+                <Pressable style={styles.primary} disabled={paying} onPress={() => void continuePayment("stripe")}>
+                  <Text style={styles.primaryText}>{paying ? "處理中…" : "繼續以 Stripe 付款"}</Text>
+                </Pressable>
+              ) : null}
+              {paymeReady ? (
+                <Pressable style={styles.secondary} disabled={paying} onPress={() => void continuePayment("payme")}>
+                  <Text style={styles.secondaryText}>
+                    {order.paymentStatus === "awaiting_payme" ? "再次前往 PayMe" : "改用 PayMe 付款"}
+                  </Text>
+                </Pressable>
+              ) : order.paymentStatus === "awaiting_payme" ? (
+                <Text style={styles.note}>PayMe 待設定，暫時無法再打開付款頁。</Text>
+              ) : null}
+            </View>
+          ) : null}
+          {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
+          <View style={styles.artwork}>
+            <Text style={styles.artworkLabel}>稿件</Text>
+            <Text>{artworkLabel}</Text>
+            {previewUri ? (
+              <Image source={{ uri: previewUri }} style={styles.preview} contentFit="contain" />
+            ) : null}
+            {fileInfo?.hasStoredFile ? (
+              <View style={styles.actions}>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("view")}>
+                  <Text style={styles.secondaryText}>{fileBusy ? "處理中…" : "查看稿件"}</Text>
+                </Pressable>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("share")}>
+                  <Text style={styles.secondaryText}>下載／分享</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {fileError ? <Text style={styles.note}>{fileError}</Text> : null}
+          </View>
         </View>
       ) : null}
+      <Link href="/orders" asChild>
+        <Pressable style={styles.secondary}>
+          <Text style={styles.secondaryText}>回訂單列表</Text>
+        </Pressable>
+      </Link>
+    </ScrollView>
+  );
+}
+
+function InkSwatches({ colorIds }: { colorIds: string[] | undefined }) {
+  const colors = inkColorsFromIds(colorIds);
+  if (colors.length === 0) return null;
+  return (
+    <View style={styles.swatchRow}>
+      {colors.map((color) => (
+        <View key={color.id} style={[styles.swatch, { backgroundColor: color.hex }]}>
+          <Text style={[styles.swatchText, { color: color.label }]}>{color.name}</Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-function paymentNote(status: PaymentStatus): string {
-  switch (status) {
-    case "demo":
-      return "這是示範入帳，不是 Stripe 收款。";
-    case "unpaid":
-      return "尚未入帳。回到這個畫面不代表已經付款。";
-    case "awaiting_payme":
-      return "PayMe 待確認。個人收款連結不會自動入帳，工作室核對後才會標成已付款。";
-    case "paid":
-      return "已由 webhook 入帳。";
-    default: {
-      const exhaustive: never = status;
-      return exhaustive;
-    }
-  }
-}
-
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: 20 },
+  page: { padding: 20, gap: 12 },
   card: { backgroundColor: "#fffaf2", borderWidth: 2, borderColor: "#1a1612", padding: 16, gap: 8 },
   title: { fontSize: 22, fontWeight: "900" },
   status: { fontWeight: "800", color: "#2346d6" },
   note: { lineHeight: 20 },
+  actions: { gap: 8, marginTop: 4 },
+  swatchRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  swatch: { borderWidth: 2, borderColor: "#1a1612", paddingHorizontal: 8, paddingVertical: 4 },
+  swatchText: { fontWeight: "800", fontSize: 12 },
+  primary: { backgroundColor: "#e23b6a", borderWidth: 2, borderColor: "#1a1612", padding: 14 },
+  primaryText: { color: "#fffaf2", fontWeight: "800", textAlign: "center" },
+  secondary: { borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fffaf2", padding: 14 },
+  secondaryText: { fontWeight: "800", textAlign: "center" },
   error: { color: "#9f1239", fontWeight: "700" },
+  artwork: { marginTop: 8, gap: 8, borderTopWidth: 2, borderTopColor: "#1a1612", paddingTop: 12 },
+  artworkLabel: { fontWeight: "900", letterSpacing: 1 },
+  preview: { width: "100%", height: 220, borderWidth: 2, borderColor: "#1a1612", backgroundColor: "#fff" },
 });

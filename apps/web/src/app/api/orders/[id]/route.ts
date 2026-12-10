@@ -1,23 +1,35 @@
 import type { NextRequest } from "next/server";
 
-import { requireActor, requireAdmin } from "@/lib/auth";
-import { json } from "@/lib/http";
+import { getActor, guestTokenFromRequest, requireAdmin } from "@/lib/auth";
+import { guestOrderCookie } from "@/lib/guest-order";
+import { appendSetCookie, json } from "@/lib/http";
+import { inkDeductionMessage } from "@/lib/ink-inventory-store";
 import { getOrderRepository } from "@/lib/orders-repo";
-import { updateOrder } from "@/lib/orders-service";
+import { hasOrderAccess, toClientOrder, updateOrder } from "@/lib/orders-service";
+import { getPaperAllocation, paperDeductionMessage } from "@/lib/paper-inventory-store";
 import { grossProfitCents } from "@/lib/profit";
 
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, context: Context) {
-  const auth = await requireActor(request);
-  if ("response" in auth) return auth.response;
+  const actor = await getActor(request);
   const { id } = await context.params;
+  const guestToken = guestTokenFromRequest(request, id);
   const order = await getOrderRepository().get(id);
-  if (!order) return json({ error: "找不到這張訂單。" }, 404, request);
-  if (auth.actor.role !== "admin" && order.userId !== auth.actor.id) {
-    return json({ error: "不能查看別人的訂單。" }, 403, request);
+  if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
+    if (!actor && !guestToken) return json({ error: "請先登入。" }, 401, request);
+    return json({ error: "找不到這張訂單。" }, 404, request);
   }
-  return json({ order, grossProfitCents: grossProfitCents(order) }, 200, request);
+  const paperAllocation = actor?.role === "admin" ? await getPaperAllocation(id) : null;
+  const response = json(
+    { order: toClientOrder(order), grossProfitCents: grossProfitCents(order), paperAllocation },
+    200,
+    request,
+  );
+  if (guestToken && order.userId == null) {
+    return appendSetCookie(response, guestOrderCookie(order.id, guestToken, request.url));
+  }
+  return response;
 }
 
 export async function PATCH(request: NextRequest, context: Context) {
@@ -27,9 +39,27 @@ export async function PATCH(request: NextRequest, context: Context) {
   const body: unknown = await request.json().catch(() => null);
   try {
     const result = await updateOrder(id, body);
-    if (!result.ok) return json({ error: result.error }, result.status, request);
+    if (!result.ok) {
+      return json(
+        {
+          error: result.error,
+          code: result.code,
+          paperCandidates: result.paperCandidates,
+        },
+        result.status,
+        request,
+      );
+    }
     return json(
-      { order: result.data.order, grossProfitCents: grossProfitCents(result.data.order) },
+      {
+        order: toClientOrder(result.data.order),
+        grossProfitCents: grossProfitCents(result.data.order),
+        inkDeduction: result.data.inkDeduction,
+        inkDeductionMessage: result.data.inkDeduction ? inkDeductionMessage(result.data.inkDeduction) : null,
+        paperDeduction: result.data.paperDeduction,
+        paperDeductionMessage: result.data.paperDeduction ? paperDeductionMessage(result.data.paperDeduction) : null,
+        paperAllocation: result.data.paperAllocation,
+      },
       200,
       request,
     );

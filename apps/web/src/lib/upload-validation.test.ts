@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildObjectKey,
   MAX_UPLOAD_BYTES,
+  contentTypeFromFileName,
   objectKeyBelongsToUser,
   validateUploadRequest,
 } from "@/lib/upload-validation";
@@ -40,15 +41,22 @@ describe("R2 upload validation", () => {
     ).toBe(false);
     expect(
       validateUploadRequest({
-        fileName: "art.png",
-        contentType: "image/png",
+        fileName: "art.pdf",
+        contentType: "application/pdf",
         sizeBytes: MAX_UPLOAD_BYTES + 1,
       }).ok,
     ).toBe(false);
     expect(
       validateUploadRequest({
-        fileName: "../secret.png",
+        fileName: "art.png",
         contentType: "image/png",
+        sizeBytes: 10,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateUploadRequest({
+        fileName: "../secret.pdf",
+        contentType: "application/pdf",
         sizeBytes: 10,
       }).ok,
     ).toBe(true);
@@ -56,3 +64,39 @@ describe("R2 upload validation", () => {
     expect(objectKeyBelongsToUser(`orders/other-user/file.png`, userId)).toBe(false);
   });
 });
+
+describe("contentTypeFromFileName", () => {
+  it("maps allowed artwork extensions and rejects others", () => {
+    expect(contentTypeFromFileName("海報.pdf")).toBe("application/pdf");
+    expect(contentTypeFromFileName("layers.AI")).toBe("application/illustrator");
+    expect(contentTypeFromFileName("abc-art.PNG")).toBe("image/png");
+    expect(contentTypeFromFileName("orders/user/id-photo.jpeg")).toBe("image/jpeg");
+    expect(contentTypeFromFileName("notes.txt")).toBeNull();
+    expect(contentTypeFromFileName(null)).toBeNull();
+  });
+});
+
+  it("accepts an Illustrator file and a colour-proof image", () => {
+    const artwork = validateUploadRequest({
+      fileName: "layers.ai",
+      contentType: "",
+      sizeBytes: 2048,
+    });
+    expect(artwork.ok).toBe(true);
+    if (artwork.ok) {
+      expect(artwork.contentType).toBe("application/illustrator");
+      expect(artwork.safeFileName).toBe("layers.ai");
+    }
+    expect(
+      validateUploadRequest(
+        { fileName: "final-view.png", contentType: "image/png", sizeBytes: 2048 },
+        "proof",
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateUploadRequest(
+        { fileName: "final-view.pdf", contentType: "application/pdf", sizeBytes: 2048 },
+        "proof",
+      ).ok,
+    ).toBe(false);
+  });

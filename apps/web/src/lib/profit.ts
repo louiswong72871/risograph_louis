@@ -1,5 +1,4 @@
-import { quoteOrder } from "@/lib/pricing";
-import type { FinanceTotals, Order, PaymentStatus } from "@/lib/types";
+import type { FinanceTotals, PaymentStatus } from "@/lib/types";
 
 export type CostInput = {
   revenueCents: number;
@@ -31,41 +30,8 @@ export function summarizeOrders(orders: CostInput[]): FinanceTotals {
 
 export const UNSETTLED_PAYMENT_STATUSES = ["unpaid", "awaiting_payme"] as const;
 
-export type CostLines = {
-  inkCostCents: number;
-  paperCostCents: number;
-  otherCostCents: number;
-};
-
-export type CostComparison = {
-  suggested: CostLines;
-  delta: CostLines;
-};
-
-export function compareOrderCost(
-  order: Pick<Order, "paperSize" | "widthMm" | "heightMm" | "inkColorCount" | "copyQuantity"> & CostLines,
-): CostComparison {
-  const quote = quoteOrder({
-    paperSize: order.paperSize,
-    widthMm: order.widthMm,
-    heightMm: order.heightMm,
-    inkColorCount: order.inkColorCount,
-    copyQuantity: order.copyQuantity,
-  });
-  const suggested: CostLines = {
-    inkCostCents: quote.suggestedInkCostCents,
-    paperCostCents: quote.suggestedPaperCostCents,
-    otherCostCents: quote.suggestedOtherCostCents,
-  };
-  return {
-    suggested,
-    delta: {
-      inkCostCents: order.inkCostCents - suggested.inkCostCents,
-      paperCostCents: order.paperCostCents - suggested.paperCostCents,
-      otherCostCents: order.otherCostCents - suggested.otherCostCents,
-    },
-  };
-}
+/** Statuses Stripe fulfillment may still mark paid, including auto-cancelled orders. */
+export const PAYMENT_STATUSES_MARKABLE_PAID = ["unpaid", "awaiting_payme", "cancelled"] as const;
 
 export function isRealizedPayment(status: PaymentStatus): boolean {
   switch (status) {
@@ -74,6 +40,7 @@ export function isRealizedPayment(status: PaymentStatus): boolean {
       return true;
     case "unpaid":
     case "awaiting_payme":
+    case "cancelled":
       return false;
     default: {
       const exhaustive: never = status;
@@ -86,6 +53,23 @@ export function isUnsettledPayment(status: PaymentStatus): boolean {
   switch (status) {
     case "unpaid":
     case "awaiting_payme":
+      return true;
+    case "paid":
+    case "demo":
+    case "cancelled":
+      return false;
+    default: {
+      const exhaustive: never = status;
+      return exhaustive;
+    }
+  }
+}
+
+export function canMarkPaidFrom(status: PaymentStatus): boolean {
+  switch (status) {
+    case "unpaid":
+    case "awaiting_payme":
+    case "cancelled":
       return true;
     case "paid":
     case "demo":

@@ -1,4 +1,5 @@
 import { readPaymePaymentUrl } from "@/lib/payme";
+import { isDocumentsBucketBound } from "@/lib/r2";
 
 export type IntegrationStatus = {
   demoMode: boolean;
@@ -24,12 +25,7 @@ export function integrationStatus(): IntegrationStatus {
   const serviceRoleKey = filled("SUPABASE_SERVICE_ROLE_KEY");
   const supabase = Boolean(supabaseUrl && supabaseAnonKey && serviceRoleKey);
   const stripe = Boolean(filled("STRIPE_SECRET_KEY") && filled("STRIPE_WEBHOOK_SECRET"));
-  const r2 = Boolean(
-    filled("R2_ACCOUNT_ID") &&
-      filled("R2_ACCESS_KEY_ID") &&
-      filled("R2_SECRET_ACCESS_KEY") &&
-      filled("R2_BUCKET"),
-  );
+  const r2 = isDocumentsBucketBound();
   const n8n = Boolean(filled("N8N_WEBHOOK_URL") && filled("N8N_WEBHOOK_SECRET"));
   const payme = Boolean(readPaymePaymentUrl(process.env.PAYME_PAYMENT_URL));
   return {

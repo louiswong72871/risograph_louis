@@ -1,8 +1,9 @@
-# Future Cloudflare Workers secrets. Copy to .dev.vars when you deploy.
+# Local vinext / wrangler secrets example. Copy to .dev.vars if needed.
 # Leave these blank in git. Do not put real keys here.
+# R2 uses a native Worker binding (R2_DOCUMENTS). Do not add R2 S3 API keys.
 SUPABASE_SERVICE_ROLE_KEY=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=
 N8N_WEBHOOK_SECRET=

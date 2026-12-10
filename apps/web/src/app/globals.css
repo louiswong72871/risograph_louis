@@ -13,12 +13,16 @@
   --muted-foreground: #0a2163;
   --accent: #f8df3f;
   --accent-foreground: #0a2163;
+<<<<<<< HEAD
   --spot-cyan: #43c2c6;
+=======
+>>>>>>> origin/main
   --border: #0a2163;
   --input: #0a2163;
   --ring: #ff3b92;
   --destructive: #9f1239;
   --radius: 0px;
+  --spot-teal: #43c2c6;
 }
 
 @theme inline {
@@ -38,11 +42,16 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+<<<<<<< HEAD
   --color-spot-cyan: var(--spot-cyan);
+=======
+  --color-spot-teal: var(--spot-teal);
+>>>>>>> origin/main
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;
   --font-sans: var(--font-sans);
+  --font-display: var(--font-display), var(--font-sans), sans-serif;
 }
 
 body {
@@ -52,16 +61,29 @@ body {
 }
 
 ::selection {
+<<<<<<< HEAD
   background: #f8df3f;
   color: #0a2163;
 }
 
 .site-copy {
+=======
+  background: #ff3b92;
+  color: #0a2163;
+}
+
+.page-pad {
+  padding-inline: clamp(1.25rem, 5vw, 4rem);
+}
+
+.page-wrap {
+>>>>>>> origin/main
   width: min(80rem, 100%);
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 5vw, 4rem);
 }
 
+<<<<<<< HEAD
 .font-latin {
   font-family: var(--font-archivo), var(--font-sans), sans-serif;
   letter-spacing: 0.04em;
@@ -77,6 +99,23 @@ body {
 }
 
 @keyframes studio-marquee {
+=======
+.misregister {
+  color: #0a2163;
+  text-shadow:
+    -2px -2px 0 #ff3b92,
+    2px 2px 0 #43c2c6;
+}
+
+.misregister-lg {
+  color: #0a2163;
+  text-shadow:
+    -3px -3px 0 #ff3b92,
+    3px 3px 0 #43c2c6;
+}
+
+@keyframes spot-marquee {
+>>>>>>> origin/main
   from {
     transform: translateX(0);
   }
@@ -85,6 +124,7 @@ body {
   }
 }
 
+<<<<<<< HEAD
 .studio-marquee {
   animation: studio-marquee 28s linear infinite;
   width: max-content;
@@ -92,10 +132,37 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .studio-marquee {
+=======
+@keyframes nav-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes nav-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.marquee-track {
+  animation: spot-marquee 36s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+>>>>>>> origin/main
     animation: none;
   }
 }
 
+<<<<<<< HEAD
 
 html { scroll-padding-top: calc(var(--site-header, 0px) + 1rem); }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
@@ -106,3 +173,72 @@ html { scroll-padding-top: calc(var(--site-header, 0px) + 1rem); }
 .riso-color-layers span:nth-child(1) { background: #ff70b0; }
 .riso-color-layers span:nth-child(2) { background: #70cdd1; }
 .riso-color-layers span:nth-child(3) { background: #f8df3f; }
+=======
+@media (min-width: 1024px) {
+  html.order-config-lock,
+  html.order-config-lock body {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  html.order-config-lock body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  html.order-config-lock body > footer {
+    display: none;
+  }
+
+  html.order-config-lock body > div.flex-1 {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  html.order-config-lock body > div.mb-8 {
+    margin-bottom: 0;
+  }
+
+  html.order-config-lock .order-configurator {
+    display: flex;
+    flex: 1 1 0%;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html.order-config-lock .order-config-scroller {
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    scroll-snap-type: y mandatory;
+  }
+
+  html.order-config-lock .order-config-section {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+}
+
+@media (max-width: 1023px) {
+  html.order-config-mobile {
+    scroll-padding-top: var(--site-header, 0px);
+    scroll-snap-type: y mandatory;
+  }
+
+  html.order-config-mobile .order-config-section {
+    scroll-margin-top: var(--site-header, 0px);
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+}
+
+>>>>>>> origin/main
