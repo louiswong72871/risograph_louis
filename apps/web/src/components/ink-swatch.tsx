@@ -29,6 +29,15 @@ export function InkSwatch({
   }
 
   return (
+<<<<<<< HEAD
+    <span
+      className={`grid aspect-square place-content-center border-2 text-center break-words ${compact ? "gap-0.5 p-1.5" : "gap-1 p-3"} ${selected ? "border-4 border-primary" : "border-foreground"}`}
+      style={{ backgroundColor: hex, color: label }}
+    >
+      <span className={`font-black leading-tight ${compact ? "text-[11px]" : "text-base"}`}>{classic}</span>
+      <span className={`leading-tight ${compact ? "text-[9px]" : "text-[11px]"}`}>{name}</span>
+      <span className={`font-mono tracking-wide ${compact ? "text-[8px]" : "text-[10px]"}`}>{hex}</span>
+=======
     <span className="relative isolate block text-left">
       {selected ? (
         <span aria-hidden className="absolute inset-0 translate-x-1.5 translate-y-2 bg-primary" />
@@ -46,6 +55,7 @@ export function InkSwatch({
           <span className="block text-sm font-black leading-tight">{name}</span>
         </span>
       </span>
+>>>>>>> origin/main
     </span>
   );
 }

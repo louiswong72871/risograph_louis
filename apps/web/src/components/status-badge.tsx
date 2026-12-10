@@ -3,7 +3,7 @@ import { paymentStatusLabel, printStatusLabel } from "@/lib/labels";
 import type { PaymentStatus, PrintStatus } from "@/lib/types";
 
 export function StatusBadge({ status }: { status: PrintStatus }) {
-  return <Badge variant={status}>{printStatusLabel(status)} / {status}</Badge>;
+  return <Badge variant={status}>{printStatusLabel(status)}</Badge>;
 }
 
 export function PaymentBadge({ status }: { status: PaymentStatus }) {

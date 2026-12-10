@@ -16,6 +16,24 @@ function redirectLoginError(
 
 export async function GET(request: NextRequest) {
   const status = integrationStatus();
+<<<<<<< HEAD
+  const nextPath = sameOriginPath(request.nextUrl.searchParams.get("next"), status.appUrl);
+  function failedLogin() {
+    const login = new URL("/login", status.appUrl);
+    login.searchParams.set("error", "auth");
+    login.searchParams.set("next", nextPath);
+    return NextResponse.redirect(login);
+  }
+  const oauthError = request.nextUrl.searchParams.get("error");
+  if (oauthError) {
+    return failedLogin();
+  }
+  const redirectUrl = new URL(nextPath, status.appUrl);
+  const response = NextResponse.redirect(redirectUrl);
+  const code = request.nextUrl.searchParams.get("code");
+  if (!code || !status.supabaseUrl || !status.supabaseAnonKey) {
+    return failedLogin();
+=======
   const oauthError = request.nextUrl.searchParams.get("error");
   const type = request.nextUrl.searchParams.get("type");
   const nextRaw = request.nextUrl.searchParams.get("next");
@@ -26,6 +44,7 @@ export async function GET(request: NextRequest) {
       status.appUrl,
       authCallbackFailureCode({ oauthError, type, nextPath }),
     );
+>>>>>>> origin/main
   }
 
   const code = request.nextUrl.searchParams.get("code");
@@ -52,10 +71,14 @@ export async function GET(request: NextRequest) {
   });
   const exchanged = await supabase.auth.exchangeCodeForSession(code);
   if (exchanged.error) {
+<<<<<<< HEAD
+    return failedLogin();
+=======
     return redirectLoginError(
       status.appUrl,
       authCallbackFailureCode({ oauthError: null, type, nextPath }),
     );
+>>>>>>> origin/main
   }
   return response;
 }

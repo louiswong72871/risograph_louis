@@ -1,3 +1,9 @@
+<<<<<<< HEAD
+import { redirect } from "next/navigation";
+
+export default function OrdersPage() {
+  redirect("/member");
+=======
 "use client";
 
 import Link from "next/link";
@@ -92,4 +98,5 @@ export default function OrdersPage() {
       </div>
     </main>
   );
+>>>>>>> origin/main
 }
