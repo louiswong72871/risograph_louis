@@ -27,7 +27,7 @@ describe("working-day earliest and one-week default", () => {
   it("defaults to one calendar week later at the same Hong Kong clock time", () => {
     expect(defaultFulfillAtOneWeek(saturday).toISOString()).toBe("2026-12-12T09:09:00.000Z");
     expect(hongKongDateTimeLocalDefault(saturday)).toBe("2026-12-12T17:09");
-    expect(hongKongDateTimeLocalMin(saturday)).toBe("2026-12-11T17:09");
+    expect(hongKongDateTimeLocalMin(saturday, saturday)).toBe("2026-12-11T17:09");
   });
 });
 

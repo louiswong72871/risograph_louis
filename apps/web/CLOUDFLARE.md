@@ -14,18 +14,6 @@ Worker 名稱是 `risograph-studio`，帳號是 Louis72871@gmail.com 的帳戶�
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`（可公開的 anon key）
 
-<<<<<<< HEAD
-`observability.enabled` 與 `observability.traces.enabled` 都要打開，Workers 才會同時留下 logs 與 traces。
-
-## 工作室圖片的公開連結
-
-顧客訂單仍在 `orders/`，這個 Worker 不讀那些物件。只公開 `studio/` 底下的 png、webp、jpg。
-
-1. 把圖放進 `apps/web/public/studio`。檔名只用英文、數字、底線。
-2. 在 `apps/web` 執行 `node scripts/upload-studio-media.mjs`。它用現有的 R2 金鑰上傳，金鑰不會印出來。
-3. 在 `workers/media` 部署 `risograph-studio-media`。它綁同一個桶 `risograph-prints`，網址像 `https://risograph-studio-media.<account>.workers.dev/studio/檔名.png`。
-4. 把那個網址（不要加 `/studio`）寫進 `NEXT_PUBLIC_MEDIA_BASE_URL`，再重啟開發伺服器。空白時，網站改讀本機 `public/studio`。
-=======
 前端登入需要後兩個變數在建置時可用。把它們放在已被 git 忽略的 `env-demo/.env.local`，再跑 `npm run build:vinext` 或 `npm run deploy:vinext`。不要把 service role、PayMe、Stripe、R2 的 S3 API 金鑰、n8n 或 `ADMIN_EMAILS` 寫進那個檔案，也不要把那些值放到這個 Worker。
 
 稿件本體存在私人 R2 桶 `risograph-prints`，透過 Worker 綁定 `R2_DOCUMENTS` 讀寫。訂單紀錄和物件路徑（`orders/{userId}/...`）留在 Supabase。上傳與下載都由已登入的 Worker 代傳（`PUT /api/uploads`、`GET /api/orders/:id/file/content`），不使用預簽 S3 網址，也不要把桶設成公開。本機 `npm run dev` 沒有這個綁定，檔案上傳要在已部署的 Worker 或 `npm run dev:vinext` 測試。請不要改動 `risograph-studio-media`。
@@ -50,4 +38,3 @@ npm run deploy:vinext
 ```
 
 `npm run dev` 仍然是本機 Next.js。
->>>>>>> origin/main

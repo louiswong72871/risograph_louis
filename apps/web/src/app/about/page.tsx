@@ -1,9 +1,3 @@
-<<<<<<< HEAD
-import { redirect } from "next/navigation";
-
-export default function AboutPage() {
-  redirect("/");
-=======
 import Link from "next/link";
 
 import { PngFrame } from "@/components/png-frame";
@@ -60,5 +54,4 @@ export default async function AboutPage() {
 function shownContact(value: string | null): string {
   if (value && value.trim() !== "") return value;
   return "待填";
->>>>>>> origin/main
 }

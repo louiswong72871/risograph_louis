@@ -41,7 +41,14 @@ export function OrderFinanceForm({
   const [wasteSheets, setWasteSheets] = useState(String(paperAllocation?.wasteSheets ?? 0));
   const [sourceNote, setSourceNote] = useState(paperAllocation?.sourceNote ?? "");
 
-  useEffect(() => {
+  const orderVersion = JSON.stringify([
+    order.id, order.updatedAt, order.status, order.revenueCents,
+    order.inkCostCents, order.paperCostCents, order.otherCostCents,
+  ]);
+  const [previousOrderVersion, setPreviousOrderVersion] = useState(orderVersion);
+
+  if (orderVersion !== previousOrderVersion) {
+    setPreviousOrderVersion(orderVersion);
     setStatus(order.status);
     setRevenue(centsToDollarInput(order.revenueCents));
     setInk(centsToDollarInput(order.inkCostCents));
@@ -50,7 +57,7 @@ export function OrderFinanceForm({
     setInkDirty(false);
     setPaperDirty(false);
     setOtherDirty(false);
-  }, [order.id, order.updatedAt, order.status, order.revenueCents, order.inkCostCents, order.paperCostCents, order.otherCostCents]);
+  }
 
   useEffect(() => {
     let cancelled = false;

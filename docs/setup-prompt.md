@@ -1,46 +1,17 @@
-# 核准的設定說明
+# 孔版印務社實作順序
 
-下面這段是這一版的範圍說明。實作時以此為準，並把每張訂單的墨水成本、營收與毛利算進店務流程。
+本文件依 [專案計畫](project-plan.md)及[頁面結構](../product-design/EXPERIENCE_MAP.md)執行。每一步完成本機驗收並經使用者確認後，再進下一步。
 
-## 產品
+1. **網站結構。** 定義固定導覽、會員下單流程、店務三個入口及素材圖片位置。本輪交付此規格。
+2. **恢復本機基線。** 已清除合併衝突，保留可編譯的訂單、會員與付款流程，以及新版首頁。已驗證 TypeScript、單元測試、正式建置和本機 HTTP 回應。本機在示範模式運行。
+3. **固定導航與會員下單。** 桌面和手機依同一份導航資料呈現。實作選規格後登入或註冊、驗證回程、草稿接續，以及正式建單端的會員驗證。用訪客、會員及管理員各走一次。
+4. **店務與素材圖片。** 沿用會員與訂單頁，新增「印刷素材」入口整合紙張及墨色編輯，為素材加參考圖預覽。驗收未授權頁面和 API 都受保護。
+5. **Vercel 與 Cloudflare R2 相容。** 先在 Node 環境驗證 R2 上傳簽名、CORS、物件歸屬及下載授權，重用現有桶。Vercel 使用 `apps/web`，配置已授權的部署及 Supabase 回程網址後，再測試登入與稿件上傳。
+6. **Resend 與 PayMe。** 驗收一張新單只發一封確認信、寄送失敗可重試，並用實體手機測試 PayMe 收款連結。只有店務核對到帳後，付款狀態才更新。
+7. **整體驗收。** 從訪客選規格開始，完成註冊、下單、收到訂單信、開啟 PayMe、查看進度。驗證第二個會員無法查看他人的訂單或稿件。
 
-做一個可執行的學生起步專案：孔版印刷（Risograph）工作室的下單，加上輕量 ERP/CRM。介面與文件使用繁體中文，技術名稱保留英文。
+本機網址為 `http://127.0.0.1:43123`。沿用既有埠，只在依賴安裝成功後啟動 Next.js。Google 維持 Testing，使用已加入測試清單的 Gmail。Vercel 的正式及預覽網址分別依使用環境設定 Auth 回程。
 
-## 顧客流程（網頁與手機）
+本機秘密放在 `apps/web/.env.local`。Vercel 使用其專案的伺服器環境變數。Supabase service role、R2 金鑰、Resend key 與實際 PayMe 收款連結均由伺服器持有。示範模式清楚標示，正式寄信只使用已驗證的 Resend 寄件身分。
 
-- 使用 Supabase OAuth 登入。Supabase 環境變數還沒設定時，進入示範／待設定模式，並清楚標示，不要把假資料說成已經接通的服務。
-- 建立印單：選擇紙張尺寸、墨色數、印量。
-- 上傳 PDF 或圖片。後端先檢查身分、擁有者、檔案類型與大小，再發出短時效的 Cloudflare R2 預簽上傳網址。桶子保持私人。
-- 使用 Stripe Hosted Checkout 的測試模式付款。售價由伺服器計算。PayMe 是另一個選項：個人收款連結由伺服器的 `PAYME_PAYMENT_URL` 導向，訂單停在待確認，不會自動入帳。真實連結只放在 `apps/web/.env.local`。
-- 查看自己的訂單與印製狀態：待印 `pending`、印製中 `printing`、完成 `completed`。
-
-## 店務流程（網頁）
-
-- 查看顧客與全部訂單、印刷規格，以及授權的 R2 下載連結。
-- 更新印製狀態。
-- 每張訂單記錄並可修改墨水成本 `ink_cost_cents`，以及選用的紙張／其他成本，並一併保留訂單營收 `revenue_cents`。
-- 顯示每一張單的毛利，以及看板上的合計。毛利 = `revenue_cents - ink_cost_cents - paper_cost_cents - other_cost_cents`。
-
-## 自動化
-
-訂單入帳或印製狀態改變時，由受信任的後端呼叫有驗證的 n8n webhook。在 `automation/` 放一份可匯入、預設停用的流程，含假資料、標頭認證佔位、有上限的重試說明與去重說明。不要放真實密鑰或真實收件人。
-
-## 目錄
-
-- `apps/web`：Next.js App Router + TypeScript，獨立的 npm lockfile。目標是之後可放到 Cloudflare Workers，但這一版只寫清楚設定、不部署。
-- `apps/mobile`：Expo + React Native + TypeScript，做顧客流程，後端只有 `apps/web`。`EXPO_PUBLIC_API_URL` 要寫區網 IP，給實體手機用，不要寫 localhost。
-- `supabase/migrations/`：共用的 louiswong72871's Project 已套用前綴版 `20261128140000_init_rs_risograph.sql`（`rs_profiles`、`rs_orders`、`rs_stripe_events`、`rs_is_admin()`）。不要重跑，也不要動未加前綴的 `profiles` / `orders` 或既有的 `on_auth_user_created`、`on_auth_user_created_c34`。`20261127140000_init_risograph.sql` 只留作原稿。
-- `automation/`：停用的 n8n JSON 與短說明。
-- `docs/project-plan.md`：範圍、技術、R2 與 Supabase 的資料流、Apple 3.1.3(e) 與免費額度假設、尚未完成的外部設定。
-- 根目錄 `README.md`：繁體中文交接說明。
-
-## 安全
-
-- 秘密只放在 `apps/web`。不要放進客戶端 bundle，也不要放進 `NEXT_PUBLIC_` 或 `EXPO_PUBLIC_`。Supabase anon key 是公開用戶端金鑰，service role 不是。
-- 受保護的 API 要驗證 Supabase 使用者權杖。CORS 不是登入。
-- Stripe webhook 必須用原始 body 驗簽，入帳要能重複收到而不做第二次。不要相信重新導向或客戶端旗標。
-- `.gitignore` 忽略 `.env`、`.env.*`、`.dev.vars`、`.dev.vars.*`，但保留 `.env.example` 與 `.dev.vars.example`。範例檔只有空白值。
-
-## 不做
-
-庫存扣帳、多機排程、電子發票、線上拼版預覽、自訂網域。不要部署，不要建立遠端雲端資源。
+部署、遠端設定及資料庫結構變更要等獲得該步的授權。沿用 `apps/mobile`，其開發 API 網址使用電腦區網 IP。現有 n8n 流程維持停用。
