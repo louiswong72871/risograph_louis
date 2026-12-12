@@ -4,7 +4,9 @@ import {
   buildObjectKey,
   decodeObjectKeyHeader,
   encodeObjectKeyHeader,
+  uploadUrlFor,
   MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_ERROR,
   contentTypeFromFileName,
   objectKeyBelongsToUser,
   validateUploadRequest,
@@ -27,6 +29,8 @@ describe("R2 upload validation", () => {
     const header = encodeObjectKeyHeader(key);
     expect(/^[\u0000-\u00ff]*$/.test(header)).toBe(true);
     expect(decodeObjectKeyHeader(header)).toBe(key);
+    expect(decodeObjectKeyHeader(key)).toBe(key);
+    expect(uploadUrlFor("/api/uploads", key)).toBe(`/api/uploads?objectKey=${header}`);
   });
 
   it("rejects disguised, empty, oversized, and traversing names", () => {
@@ -49,8 +53,8 @@ describe("R2 upload validation", () => {
         fileName: "art.pdf",
         contentType: "application/pdf",
         sizeBytes: MAX_UPLOAD_BYTES + 1,
-      }).ok,
-    ).toBe(false);
+      }),
+    ).toEqual({ ok: false, error: MAX_UPLOAD_ERROR });
     expect(
       validateUploadRequest({
         fileName: "art.png",

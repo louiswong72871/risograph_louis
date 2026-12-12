@@ -42,7 +42,7 @@ import {
 import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
-import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, validateUploadRequest } from "@/lib/upload-validation";
+import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
   ok: false;
@@ -92,7 +92,7 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
       data: {
         demo: true,
         objectKey,
-        uploadUrl: "/api/uploads/demo",
+        uploadUrl: uploadUrlFor("/api/uploads/demo", objectKey),
         headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
         expiresIn: 0,
         safeFileName: upload.safeFileName,
@@ -107,7 +107,7 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
     data: {
       demo: false,
       objectKey,
-      uploadUrl: "/api/uploads",
+      uploadUrl: uploadUrlFor("/api/uploads", objectKey),
       headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
       expiresIn: 0,
       safeFileName: upload.safeFileName,

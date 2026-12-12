@@ -7,7 +7,8 @@ import { decodeObjectKeyHeader } from "@/lib/upload-validation";
 
 export async function PUT(request: NextRequest) {
   const actor = await getActor(request);
-  const objectKey = decodeObjectKeyHeader(request.headers.get("x-object-key"));
+  const objectKey = decodeObjectKeyHeader(request.nextUrl.searchParams.get("objectKey"))
+    ?? decodeObjectKeyHeader(request.headers.get("x-object-key"));
   const contentType = request.headers.get("content-type");
   const bytes = new Uint8Array(await request.arrayBuffer());
   try {
