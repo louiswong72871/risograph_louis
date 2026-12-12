@@ -7,7 +7,6 @@ import {
   uploadUrlFor,
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_ERROR,
-  contentTypeForUpload,
   contentTypeFromFileName,
   storedUploadContentType,
   objectKeyBelongsToUser,

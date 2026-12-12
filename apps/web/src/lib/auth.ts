@@ -170,18 +170,14 @@ async function userFromCookies(
       setAll(cookiesToSet) {
         // An expired access token is refreshed here. The new cookies must be on
         // this response, or the next upload sees no session and rejects the key.
-        let persisted = cookieStore != null;
-        if (cookieStore) {
+        if (!cookieStore) return;
+        try {
           for (const cookie of cookiesToSet) {
-            try {
-              cookieStore.set(cookie.name, cookie.value, cookie.options);
-            } catch (error) {
-              persisted = false;
-              console.error("auth cookie refresh failed", error instanceof Error ? error.message : "unknown");
-            }
+            cookieStore.set(cookie.name, cookie.value, cookie.options);
           }
+        } catch (error) {
+          console.error("auth cookie refresh failed", error instanceof Error ? error.message : "unknown");
         }
-        if (!persisted) rememberAuthCookies(request, cookiesToSet);
       },
     },
   });

@@ -110,7 +110,6 @@ async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn:
       body: file,
     });
     if (!uploadResponse.ok) {
-      if (uploadResponse.status === 413) throw new Error(MAX_UPLOAD_ERROR);
       let detail = kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。";
       try {
         const body = (await uploadResponse.json()) as { error?: string };
