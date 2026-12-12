@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildObjectKey,
+  decodeObjectKeyHeader,
+  encodeObjectKeyHeader,
   MAX_UPLOAD_BYTES,
   contentTypeFromFileName,
   objectKeyBelongsToUser,
@@ -22,6 +24,9 @@ describe("R2 upload validation", () => {
     const key = buildObjectKey(userId, result.safeFileName, "abc123");
     expect(objectKeyBelongsToUser(key, userId)).toBe(true);
     expect(objectKeyBelongsToUser(key, "someone-else")).toBe(false);
+    const header = encodeObjectKeyHeader(key);
+    expect(/^[\u0000-\u00ff]*$/.test(header)).toBe(true);
+    expect(decodeObjectKeyHeader(header)).toBe(key);
   });
 
   it("rejects disguised, empty, oversized, and traversing names", () => {
