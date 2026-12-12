@@ -282,7 +282,6 @@ export default function NewOrderPage() {
     fulfillAddress.trim(),
     fulfillmentMethod === "mail" ? "mail" : fulfillAtLocal,
   ].join("\n");
-
   const enqueueDraft = useCallback((task: () => Promise<void>) => {
     const run = draftQueue.current.then(task, task);
     draftQueue.current = run.then(() => undefined, () => undefined);
