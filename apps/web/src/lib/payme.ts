@@ -68,11 +68,21 @@ export function planPaymeCheckout(input: {
 }
 
 /**
- * A URL the system browser can open without studio cookies or auth headers.
- * Stripe Hosted Checkout URLs already qualify. The PayMe payment page may be
- * supplied by the server after auth; never log that value. Relative paths such
- * as /api/checkout/payme are for the website session, not a native browser.
+ * Where the browser should go after checkout starts.
+ * Prefer the payment page itself. The website path is only a fallback when
+ * that page was not returned. Never log the PayMe URL.
  */
+export function checkoutDestination(payload: {
+  openUrl?: string | null;
+  url?: string | null;
+}): string | null {
+  const direct = customerOpenableCheckoutUrl(payload.openUrl) ?? customerOpenableCheckoutUrl(payload.url);
+  if (direct) return direct;
+  const relative = typeof payload.url === "string" ? payload.url.trim() : "";
+  if (relative.startsWith("/") && !relative.startsWith("//")) return relative;
+  return null;
+}
+
 export function customerOpenableCheckoutUrl(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();

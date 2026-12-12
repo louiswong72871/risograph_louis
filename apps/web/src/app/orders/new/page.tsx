@@ -27,7 +27,7 @@ import {
   hongKongDateTimeLocalMin,
   parseFulfillAt,
 } from "@/lib/fulfill-time";
-import type { CheckoutMethod } from "@/lib/payme";
+import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
@@ -464,10 +464,16 @@ export default function NewOrderPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ orderId, method: checkoutMethod }),
       });
-      const checkout = (await checkoutResponse.json()) as { error?: string; url?: string | null; demo?: boolean };
+      const checkout = (await checkoutResponse.json()) as {
+        error?: string;
+        url?: string | null;
+        openUrl?: string | null;
+        demo?: boolean;
+      };
       if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
-      if (checkout.url) {
-        window.location.assign(checkout.url);
+      const destination = checkoutDestination(checkout);
+      if (destination) {
+        window.location.assign(destination);
         return;
       }
       router.push(`/orders/${orderId}?checkout=${checkout.demo ? "demo" : "success"}`);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { integrationStatus } from "@/lib/env";
 import {
+  checkoutDestination,
   customerOpenableCheckoutUrl,
   parseCheckoutMethod,
   paymeCheckoutPath,
@@ -115,6 +116,22 @@ describe("customer-openable checkout URL", () => {
     expect(customerOpenableCheckoutUrl("payme-setup")).toBeNull();
     expect(customerOpenableCheckoutUrl("javascript:alert(1)")).toBeNull();
     expect(customerOpenableCheckoutUrl(null)).toBeNull();
+  });
+
+  it("opens the payment page directly and keeps the website path as a fallback", () => {
+    expect(
+      checkoutDestination({
+        openUrl: "https://example.com/studio-payment",
+        url: "/api/checkout/payme?orderId=abc",
+      }),
+    ).toBe("https://example.com/studio-payment");
+    expect(checkoutDestination({ url: "https://checkout.stripe.com/c/pay/cs_test_123" })).toBe(
+      "https://checkout.stripe.com/c/pay/cs_test_123",
+    );
+    expect(checkoutDestination({ url: "/api/checkout/payme?orderId=abc" })).toBe(
+      "/api/checkout/payme?orderId=abc",
+    );
+    expect(checkoutDestination({ url: "javascript:alert(1)" })).toBeNull();
   });
 
   it("keeps the website PayMe path separate from the openable payment URL", () => {
