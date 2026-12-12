@@ -33,7 +33,6 @@ import {
   isGuestObjectKey,
   isGuestOwnerId,
   newGuestAccessToken,
-  newGuestOwnerId,
   ownerIdFromObjectKey,
   parseGuestContact,
   hashGuestAccessToken,
@@ -83,11 +82,9 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
     kind,
   );
   if (!upload.ok) return fail(400, upload.error);
-  if (record?.signedIn === true && !actor) {
-    return fail(401, "登入已過期，請重新登入後再送出訂單。");
-  }
+  if (!actor) return fail(401, "請先登入或註冊，才能上傳稿件。");
 
-  const ownerId = actor?.id ?? newGuestOwnerId();
+  const ownerId = actor.id;
   const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
   const uploadGrant = await createUploadGrant(objectKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
   const status = integrationStatus();
@@ -132,6 +129,7 @@ export async function createOrder(
   actor: Actor | null,
   body: unknown,
 ): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
+  if (!actor) return fail(401, "請先登入或註冊，才能建立訂單。");
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,

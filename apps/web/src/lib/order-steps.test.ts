@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { InkColorId } from "@/lib/ink-colors";
 import {
   artworkSlotsForColors,
+  canLeaveSpecPage,
   canStartCheckout,
   isArtworkSectionComplete,
   isFulfillmentSectionComplete,
@@ -40,7 +41,7 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
       black: validArtwork("black.pdf"),
       pink: validArtwork("pink.pdf"),
     },
-    signedIn: false,
+    signedIn: true,
     fulfillmentMethod: "meetup",
     fulfillAddress: "某街 1 號",
     fulfillAt: "2099-01-15T10:00:00.000Z",
@@ -108,10 +109,11 @@ describe("validateOrderDetails", () => {
     expect(
       validateOrderDetails(baseDraft({ fulfillmentMethod: "mail", fulfillAddress: "", fulfillAt: "" })),
     ).toEqual({ ok: false, error: "請填寫郵寄地址。" });
-    expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" })).ok).toBe(
-      false,
-    );
-    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(true);
+    expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" }))).toEqual({
+      ok: false,
+      error: "請先登入或註冊，才能建立訂單。",
+    });
+    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(false);
     expect(
       validateOrderDetails(
         baseDraft({
@@ -132,7 +134,14 @@ describe("canStartCheckout", () => {
     expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillAt: "" }), true).ok).toBe(false);
-    expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true).ok).toBe(false);
+    expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true)).toEqual({
+      ok: false,
+      error: "請先登入或註冊，才能建立訂單。",
+    });
+    expect(canLeaveSpecPage(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" })).ok).toBe(
+      true,
+    );
+    expect(canLeaveSpecPage(baseDraft({ fulfillmentMethod: null })).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), false)).toEqual({
       ok: false,
       error: "PayMe 尚未設定。不會把這張訂單標成已付款。",
