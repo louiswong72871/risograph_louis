@@ -20,12 +20,24 @@ function s3Config() {
   };
 }
 
+export function r2S3ClientSettings(): {
+  requestChecksumCalculation: "WHEN_REQUIRED";
+  responseChecksumValidation: "WHEN_REQUIRED";
+} {
+  // SDK >= 3.729 adds CRC32 checksum headers on every PutObject. R2 rejects them.
+  return {
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  };
+}
+
 function getS3Client(config: NonNullable<ReturnType<typeof s3Config>>): S3Client {
   s3Client ??= new S3Client({
     region: "auto",
     endpoint: config.endpoint,
     forcePathStyle: true,
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+    ...r2S3ClientSettings(),
   });
   return s3Client;
 }
@@ -71,7 +83,9 @@ export async function putObject(input: {
       }));
     }
     return { ok: true };
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "unknown";
+    console.error("r2 put failed", detail.slice(0, 300));
     return { ok: false, error: "無法把檔案存進 R2。" };
   }
 }

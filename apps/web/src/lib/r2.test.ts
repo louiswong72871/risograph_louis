@@ -6,6 +6,7 @@ import {
   getObject,
   isDocumentsBucketBound,
   putObject,
+  r2S3ClientSettings,
   setDocumentsBucketForTests,
 } from "@/lib/r2";
 import type { DocumentsBucket } from "@/types/cloudflare-workers";
@@ -49,6 +50,13 @@ afterEach(() => {
 });
 
 describe("R2 storage", () => {
+  it("does not send default S3 checksums that R2 rejects", () => {
+    expect(r2S3ClientSettings()).toEqual({
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+  });
+
   it("recognizes a complete S3-compatible R2 configuration", () => {
     process.env.R2_ACCOUNT_ID = "account";
     process.env.R2_ACCESS_KEY_ID = "id";
