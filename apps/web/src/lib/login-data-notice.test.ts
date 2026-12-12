@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MEMBER_DATA_NOTICE,
   MEMBER_DATA_NOTICE_CONFIRMATION,
-  canStartLogin,
+  canStartRegister,
 } from "@/lib/login-data-notice";
 
 describe("login data notice", () => {
@@ -14,8 +14,8 @@ describe("login data notice", () => {
     expect(MEMBER_DATA_NOTICE_CONFIRMATION).toBe("我已閱讀並明白上述資料收集用途。");
   });
 
-  it("allows sign-in only after the confirmation is checked", () => {
-    expect(canStartLogin(false)).toBe(false);
-    expect(canStartLogin(true)).toBe(true);
+  it("allows registration only after the confirmation is checked", () => {
+    expect(canStartRegister(false)).toBe(false);
+    expect(canStartRegister(true)).toBe(true);
   });
 });

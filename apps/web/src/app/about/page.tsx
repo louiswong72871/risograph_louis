@@ -25,21 +25,21 @@ const EXAMPLES = [
     specs: "A5 · 黑墨 · 50 張",
     idea: "用單色印插畫或文字，以網點做出深淺。",
     image: "/studio/prints-table.webp",
-    alt: "桌上擺放多款小誌與印件的示意圖",
+    alt: "桌上的小誌與印件",
   },
   {
     title: "雙色海報",
     specs: "A3 · 藍＋螢光粉 · 10 張",
     idea: "把兩種墨色分成獨立稿件，利用交疊區域增加色階。",
     image: "/studio/print-tram.webp",
-    alt: "以城市電車為主題的海報示意圖",
+    alt: "城市電車海報",
   },
   {
     title: "插畫小卡",
     specs: "A6 · 亮紅＋黃 · 100 張",
     idea: "用少量色塊突出主圖，並在文字和裁切邊緣之間留白。",
     image: "/studio/print-flowers.webp",
-    alt: "以花卉為主題的彩色印件示意圖",
+    alt: "花卉印件",
   },
 ] as const;
 
@@ -67,7 +67,7 @@ export default async function AboutPage() {
         <div className="relative aspect-[4/3] overflow-hidden bg-card">
           <Image
             src="/studio/studio-workshop.webp"
-            alt="孔版印刷工作室的場景示意"
+            alt="孔版印刷工作室"
             fill
             sizes="(min-width: 768px) 50vw, 100vw"
             className="object-cover"
@@ -136,7 +136,6 @@ export default async function AboutPage() {
           ) : (
             <p className="text-sm">工作室地址及開放時間尚待公布。</p>
           )}
-          <Button asChild className="w-fit"><Link href="/orders/new">開始下單</Link></Button>
         </div>
       </section>
     </main>

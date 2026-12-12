@@ -8,6 +8,11 @@
   min-height: calc(100svh - var(--site-header, 0px));
 }
 
+.riso-home .hero-stage {
+  height: calc(100svh - var(--site-header, 0px));
+  min-height: calc(100svh - var(--site-header, 0px));
+}
+
 .riso-home .ink-stroke {
   position: relative;
   display: inline-block;

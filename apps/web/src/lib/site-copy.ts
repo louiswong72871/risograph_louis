@@ -40,7 +40,7 @@ export const DEFAULT_SITE_COPY: Record<SiteContentKey, string> = {
   home_step_1_title: "印刷說明",
   home_step_1_body: "下單前先看規格、檔案怎麼交，以及孔版會有的不完美。",
   home_step_2_title: "建立印單",
-  home_step_2_body: STUDIO_TAGLINE,
+  home_step_2_body: "小量專色，孔版印刷",
   home_step_3_title: "關於",
   home_step_3_body: "這裡做小量專色的孔版印刷。",
   services_body: "下單前先看規格、檔案怎麼交，以及孔版會有的不完美。",

@@ -3,24 +3,13 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
+import type { PublicConfig } from "@/lib/public-config";
 import type { Actor } from "@/lib/types";
-
-export type PublicConfig = {
-  studioName: string;
-  demoMode: boolean;
-  integrations: {
-    supabase: boolean;
-    stripe: boolean;
-    r2: boolean;
-    n8n: boolean;
-    payme: boolean;
-  };
-};
 
 type StudioContextValue = {
   loading: boolean;
   error: string | null;
-  config: PublicConfig | null;
+  config: PublicConfig;
   user: Actor | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -28,37 +17,39 @@ type StudioContextValue = {
 
 const StudioContext = createContext<StudioContextValue | null>(null);
 
-async function loadStudio(): Promise<{ config: PublicConfig; user: Actor | null }> {
-  const [configResponse, meResponse] = await Promise.all([fetch("/api/config"), fetch("/api/me")]);
-  if (!configResponse.ok || !meResponse.ok) {
+async function loadMe(): Promise<Actor | null> {
+  const response = await fetch("/api/me", { cache: "no-store" });
+  if (!response.ok) {
     throw new Error("讀取工作室狀態失敗。");
   }
-  const config = (await configResponse.json()) as PublicConfig;
-  const me = (await meResponse.json()) as { user: Actor | null };
-  return { config, user: me.user };
+  const me = (await response.json()) as { user: Actor | null };
+  return me.user;
 }
 
-export function StudioProvider({ children }: { children: React.ReactNode }) {
+export function StudioProvider({
+  children,
+  initialConfig,
+}: {
+  children: React.ReactNode;
+  initialConfig: PublicConfig;
+}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [config, setConfig] = useState<PublicConfig | null>(null);
   const [user, setUser] = useState<Actor | null>(null);
 
   const refresh = useCallback(async () => {
-    const next = await loadStudio();
-    setConfig(next.config);
-    setUser(next.user);
+    const nextUser = await loadMe();
+    setUser(nextUser);
     setError(null);
     setLoading(false);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    loadStudio()
-      .then((next) => {
+    loadMe()
+      .then((nextUser) => {
         if (cancelled) return;
-        setConfig(next.config);
-        setUser(next.user);
+        setUser(nextUser);
         setError(null);
         setLoading(false);
       })
@@ -74,7 +65,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await fetch("/api/demo-session", { method: "DELETE" });
-    if (!config?.demoMode) {
+    if (!initialConfig.demoMode) {
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       if (url && key) {
@@ -88,11 +79,11 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       setError(caught instanceof Error ? caught.message : "讀取工作室狀態失敗。");
       setLoading(false);
     }
-  }, [config?.demoMode, refresh]);
+  }, [initialConfig.demoMode, refresh]);
 
   const value = useMemo(
-    () => ({ loading, error, config, user, refresh, logout }),
-    [loading, error, config, user, refresh, logout],
+    () => ({ loading, error, config: initialConfig, user, refresh, logout }),
+    [loading, error, initialConfig, user, refresh, logout],
   );
 
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;

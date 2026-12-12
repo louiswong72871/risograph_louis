@@ -2,23 +2,23 @@
 
 :root {
   --background: #f8f1e3;
-  --foreground: #0a2163;
+  --foreground: #000000;
   --card: #fefaf1;
-  --card-foreground: #0a2163;
-  --primary: #ff3b92;
-  --primary-foreground: #fefaf1;
-  --secondary: #1957d3;
-  --secondary-foreground: #fefaf1;
+  --card-foreground: #000000;
+  --primary: #ff48b0;
+  --primary-foreground: #111111;
+  --secondary: #0078bf;
+  --secondary-foreground: #ffffff;
   --muted: #e8dcc8;
-  --muted-foreground: #0a2163;
-  --accent: #f8df3f;
-  --accent-foreground: #0a2163;
-  --border: #0a2163;
-  --input: #0a2163;
-  --ring: #ff3b92;
-  --destructive: #9f1239;
+  --muted-foreground: #000000;
+  --accent: #ffe800;
+  --accent-foreground: #111111;
+  --border: #000000;
+  --input: #000000;
+  --ring: #ff48b0;
+  --destructive: #f15060;
   --radius: 0px;
-  --spot-teal: #43c2c6;
+  --spot-teal: #00a95c;
 }
 
 @theme inline {
@@ -53,8 +53,8 @@ body {
 }
 
 ::selection {
-  background: #ff3b92;
-  color: #0a2163;
+  background: #ff48b0;
+  color: #111111;
 }
 
 .page-pad {
@@ -74,17 +74,17 @@ body {
 }
 
 .misregister {
-  color: #0a2163;
+  color: #000000;
   text-shadow:
-    -2px -2px 0 #ff3b92,
-    2px 2px 0 #43c2c6;
+    -2px -2px 0 #ff48b0,
+    2px 2px 0 #0078bf;
 }
 
 .misregister-lg {
-  color: #0a2163;
+  color: #000000;
   text-shadow:
-    -3px -3px 0 #ff3b92,
-    3px 3px 0 #43c2c6;
+    -3px -3px 0 #ff48b0,
+    3px 3px 0 #0078bf;
 }
 
 @keyframes spot-marquee {
@@ -181,12 +181,11 @@ body {
 @media (max-width: 1023px) {
   html.order-config-mobile {
     scroll-padding-top: var(--site-header, 0px);
-    scroll-snap-type: y mandatory;
+    scroll-snap-type: none;
   }
 
   html.order-config-mobile .order-config-section {
-    scroll-margin-top: var(--site-header, 0px);
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
+    scroll-snap-align: none;
+    scroll-snap-stop: normal;
   }
 }

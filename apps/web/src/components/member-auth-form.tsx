@@ -40,11 +40,22 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
   const prefix = inline ? "checkout-member" : "member";
 
   function changeMode(next: Mode) {
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setMode(next); setPassword(""); setConfirmation(""); setError(""); setMessage("");
   }
 
   async function googleLogin() {
-    if (pending) return;
+    if (loading || !config) {
+      setError("正在確認登入狀態，請再按一次。");
+      return;
+    }
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setError(""); setMessage("");
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -71,7 +82,14 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (loading || !config) {
+      setError("正在確認登入狀態，請再按一次。");
+      return;
+    }
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setError(""); setMessage("");
     if ((mode === "register" || mode === "reset") && password !== confirmation) {
       setError("兩次輸入的密碼不一致。"); return;
@@ -87,9 +105,12 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
       const destination = sameOriginPath(returnTo, window.location.origin);
       const callback = new URL("/auth/callback", window.location.origin);
       callback.searchParams.set("next", mode === "forgot" ? `/reset-password?next=${encodeURIComponent(destination)}` : destination);
-      if (beforeExternalAuth && (mode === "register" || mode === "forgot")) {
+      if (beforeExternalAuth && mode !== "reset") {
         try { await beforeExternalAuth(); }
-        catch { setError("無法暫存印單，請保持此頁並先使用 email 或 Google 登入，或稍後重新試一次。"); return; }
+        catch {
+          setError(mode === "login" ? "無法暫存印單，因此未登入。請稍後再試。" : "無法暫存印單，請保持此頁並稍後再試。");
+          return;
+        }
       }
       if (mode === "forgot") {
         const result = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo: callback.toString() });
@@ -128,15 +149,15 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
     <section aria-labelledby={`${prefix}-title`} className="grid gap-5">
       <div className="grid gap-2">
         <h2 id={`${prefix}-title`} className="text-2xl font-black">{TITLES[mode]}</h2>
-        <p className="text-sm leading-7">{mode === "forgot" ? "輸入註冊 email，我們會寄送重設密碼連結。" : mode === "reset" ? "請設定新的會員密碼。" : inline ? "付款前需登入會員。使用 email 在此登入可保留規格與稿件，確認後再付款。" : "使用 Google 或 email 與密碼登入，查看印單或繼續下單。"}</p>
+        <p className="text-sm leading-7">{mode === "forgot" ? "輸入註冊 email，我們會寄送重設密碼連結。" : mode === "reset" ? "請設定新的會員密碼。" : inline ? "建立訂單前需登入會員。規格、交收和稿件會留在這個瀏覽器，登入或註冊後可接續。" : "使用 Google 或 email 與密碼登入，查看印單或繼續下單。"}</p>
       </div>
       {mode === "login" || mode === "register" ? <div className="grid gap-3">
-        <Button type="button" disabled={pending || loading || !config || config.demoMode} variant="outline" className="h-auto min-h-11 border-current py-3 text-inherit hover:bg-foreground/10" onClick={() => void googleLogin()}>使用 Google 登入</Button>
-        {inline ? <p className="text-sm leading-7">Google 登入前會將規格與稿件暫存於這個瀏覽器，草稿有效 1 小時，返回後可接續確認。不會自動付款。請在同一分頁完成登入。</p> : null}
+        <Button type="button" aria-busy={pending} variant="outline" className="h-auto min-h-11 border-current py-3 text-inherit hover:bg-foreground/10" onClick={() => void googleLogin()}>使用 Google 登入</Button>
+        {inline ? <p className="text-sm leading-7">離開這個頁面前會先暫存規格、交收和稿件。草稿在這個瀏覽器保留 1 小時。稿件若留不住，要再選一次。不會自動付款。</p> : null}
         <p className="text-center text-sm">或使用 email</p>
       </div> : null}
       <form onSubmit={(event) => void submit(event)} className="grid gap-4" aria-busy={pending}>
-        <fieldset disabled={pending || loading || !config || config.demoMode} className="grid min-w-0 gap-4">
+        <fieldset className="grid min-w-0 gap-4">
           <legend className="sr-only">{TITLES[mode]}</legend>
           {mode !== "reset" ? <label className="grid gap-2 text-sm font-bold" htmlFor={`${prefix}-email`}>帳號（email）<Input id={`${prefix}-email`} type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label> : null}
           {mode !== "forgot" ? <label className="grid gap-2 text-sm font-bold" htmlFor={`${prefix}-password`}>{mode === "reset" ? "新密碼" : "密碼"}<Input id={`${prefix}-password`} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={mode === "login" ? undefined : 8} value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby={mode !== "login" ? `${prefix}-password-hint` : undefined} /></label> : null}
@@ -148,7 +169,7 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
       </form>
       {config?.demoMode ? <p className="text-sm leading-7">目前為示範模式，會員登入與註冊尚未接通。</p> : null}
       <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
-        {mode === "login" ? <><button type="button" disabled={pending} className="py-2 underline underline-offset-4" onClick={() => changeMode("forgot")}>忘記密碼</button><button type="button" disabled={pending} className="py-2 underline underline-offset-4" onClick={() => changeMode("register")}>註冊會員</button></> : <button type="button" disabled={pending} className="py-2 underline underline-offset-4" onClick={() => changeMode("login")}>返回登入</button>}
+        {mode === "login" ? <><button type="button" className="py-2 underline underline-offset-4" onClick={() => changeMode("forgot")}>忘記密碼</button><button type="button" className="py-2 underline underline-offset-4" onClick={() => changeMode("register")}>註冊會員</button></> : <button type="button" className="py-2 underline underline-offset-4" onClick={() => changeMode("login")}>返回登入</button>}
       </div>
     </section>
   );
