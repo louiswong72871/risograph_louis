@@ -11,7 +11,7 @@ import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { STUDIO_EN } from "@/lib/brand";
-import { INK_COLORS, type InkColorId } from "@/lib/ink-colors";
+import { INK_COLORS, isInkColorId, type InkColorId } from "@/lib/ink-colors";
 import { formatHkd } from "@/lib/money";
 import {
   PICKUP_EXAMPLE_ADDRESS,
@@ -29,6 +29,7 @@ import {
 } from "@/lib/fulfill-time";
 import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
+import { clearOrderDraft, loadOrderDraft, orderDraftHasChoices, saveOrderDraft, type OrderDraft } from "@/lib/order-draft";
 import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
   CONFIGURATOR_SECTIONS,
@@ -39,7 +40,9 @@ import {
   artworkSlotsForColors,
   canLeaveSpecPage,
   canStartCheckout,
+  validateOrderDetails,
   isArtworkSectionComplete,
+  isCopyQuantity,
   isFulfillmentSectionComplete,
   isInkSectionComplete,
   isQuantitySectionComplete,
@@ -139,8 +142,36 @@ function artworkByColorFromFiles(files: Partial<Record<InkColorId, File>>): Orde
   return next;
 }
 
+type PreparedPlate = {
+  id: InkColorId;
+  file: File;
+  presign: Awaited<ReturnType<typeof presignAndUpload>>;
+};
+
+const LEAVE_ORDER_MESSAGE = "你正在離開這次下單。尚未完成的安排會消失。";
+const ORDER_PAYMENT_GUARD = { rsOrderPayment: true };
+
+function isOrderPaymentGuard(state: unknown) {
+  if (typeof state !== "object" || state === null || !("rsOrderPayment" in state)) return false;
+  return state.rsOrderPayment === true;
+}
+
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function filesFromDraft(artwork: OrderDraft["artwork"]): Partial<Record<InkColorId, File>> {
+  const files: Partial<Record<InkColorId, File>> = {};
+  for (const id of Object.keys(artwork)) {
+    if (!isInkColorId(id)) continue;
+    const stored = artwork[id];
+    if (!stored) continue;
+    files[id] = new File([stored.bytes], stored.name, {
+      type: stored.contentType,
+      lastModified: stored.lastModified,
+    });
+  }
+  return files;
 }
 
 export default function NewOrderPage() {
@@ -155,7 +186,7 @@ export default function NewOrderPage() {
   const [customHeight, setCustomHeight] = useState(String(DEFAULT_PAPER.height));
   const [inkColorCount, setInkColorCount] = useState<InkColorCount>(2);
   const [selectedColors, setSelectedColors] = useState<InkColorId[]>([]);
-  const [copyQuantity, setCopyQuantity] = useState(50);
+  const [copyQuantity, setCopyQuantity] = useState<(typeof COPY_QUANTITIES)[number]>(50);
   const [artworkFiles, setArtworkFiles] = useState<Partial<Record<InkColorId, File>>>({});
   const [colorMessage, setColorMessage] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
@@ -166,8 +197,17 @@ export default function NewOrderPage() {
   const [fulfillAtLocal, setFulfillAtLocal] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<"specs" | "account">("specs");
+  const [draftHydrated, setDraftHydrated] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "ready">("idle");
   const [createdOrder, setCreatedOrder] = useState<{ id: string; inputs: readonly unknown[] } | null>(null);
+  const uploadTask = useRef<{ key: string; promise: Promise<PreparedPlate[]> } | null>(null);
+  const orderTask = useRef<{ key: string; promise: Promise<string> } | null>(null);
+  const retainDraft = useRef(true);
+  const lockedOrderKey = useRef<string | null>(null);
+  const draftQueue = useRef(Promise.resolve());
+  const allowLeave = useRef(false);
 
   const fulfillAddress = editedFulfillAddress ?? user?.address?.trim() ?? "";
   const orderInputs = [
@@ -221,6 +261,309 @@ export default function NewOrderPage() {
     checkoutMethod: "stripe",
   };
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
+  const specPage = canLeaveSpecPage(draft);
+  const artworkKey = selectedColors
+    .map((id) => {
+      const file = artworkFiles[id];
+      return file ? `${id}:${file.name}:${file.size}:${file.lastModified}` : `${id}:`;
+    })
+    .join("|");
+  const orderKey = [
+    user?.id ?? "",
+    paperSize,
+    customWidth,
+    customHeight,
+    String(inkColorCount),
+    selectedColors.join(","),
+    String(copyQuantity),
+    artworkKey,
+    fulfillmentMethod ?? "",
+    fulfillAddress.trim(),
+    fulfillmentMethod === "mail" ? "mail" : fulfillAtLocal,
+  ].join("\n");
+  if (lockedOrderKey.current && lockedOrderKey.current !== orderKey) {
+    lockedOrderKey.current = null;
+    retainDraft.current = true;
+  }
+
+  function enqueueDraft(task: () => Promise<void>) {
+    const run = draftQueue.current.then(task, task);
+    draftQueue.current = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  function currentDraftInput() {
+    return {
+      paperSize,
+      customWidth,
+      customHeight,
+      inkColorCount,
+      selectedColors,
+      copyQuantity,
+      fulfillmentMethod,
+      fulfillAddress: editedFulfillAddress ?? "",
+      fulfillAtLocal,
+      phase,
+      artwork: artworkFiles,
+    };
+  }
+
+  async function persistDraftNow() {
+    const snapshot = currentDraftInput();
+    await enqueueDraft(async () => {
+      if (!retainDraft.current) return;
+      if (!orderDraftHasChoices(snapshot)) {
+        await clearOrderDraft();
+        return;
+      }
+      await saveOrderDraft(snapshot);
+    });
+  }
+
+  const artworkReady =
+    parsedQuote.ok &&
+    selectedColors.length === inkColorCount &&
+    selectedColors.every((id) => artworkFiles[id] instanceof File);
+  const orderReady = Boolean(user) && specPage.ok && validateOrderDetails(draft).ok;
+  const prepareMessage = !user
+    ? null
+    : createdOrderId
+      ? "訂單已寫入，按付款即可前往收款。"
+      : uploadStatus === "ready" && !orderReady
+        ? "稿件已送到。補完訂單資料後會寫入訂單。"
+        : uploadStatus === "uploading" || orderReady
+          ? "正在把稿件與訂單送出，完成後付款會直接前往收款。"
+          : null;
+
+  async function ensureUploads(): Promise<PreparedPlate[]> {
+    const key = artworkKey;
+    const current = uploadTask.current;
+    if (current?.key === key) return current.promise;
+    const plates = selectedColors.flatMap((id) => {
+      const file = artworkFiles[id];
+      return file ? [{ id, file }] : [];
+    });
+    let promise!: Promise<PreparedPlate[]>;
+    promise = (async () => {
+      const session = await refreshBrowserSession();
+      if (session === "signed-out") throw new Error("登入已過期，請重新登入後再送出訂單。");
+      const uploaded: PreparedPlate[] = [];
+      for (const plate of plates) {
+        uploaded.push({
+          id: plate.id,
+          file: plate.file,
+          presign: await presignAndUpload(plate.file, "artwork", true),
+        });
+      }
+      if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
+      return uploaded;
+    })();
+    uploadTask.current = { key, promise };
+    try {
+      return await promise;
+    } catch (caught) {
+      if (uploadTask.current?.promise === promise) uploadTask.current = null;
+      throw caught;
+    }
+  }
+
+  async function ensureOrder(): Promise<string> {
+    if (createdOrderId) return createdOrderId;
+    const key = orderKey;
+    const current = orderTask.current;
+    if (current?.key === key) return current.promise;
+    const inputs = orderInputs;
+    let promise!: Promise<string>;
+    promise = (async () => {
+      const uploaded = await ensureUploads();
+      if (orderTask.current?.promise !== promise) return "";
+      const primary = uploaded[0];
+      if (!primary?.presign.objectKey || !parsedQuote.ok || !fulfillmentMethod) {
+        throw new Error("請先完成印刷條件和訂購資料，再到付款。");
+      }
+      const orderResponse = await fetch("/api/orders", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          paperSize: parsedQuote.value.paperSize,
+          widthMm: parsedQuote.value.widthMm,
+          heightMm: parsedQuote.value.heightMm,
+          inkColorCount: parsedQuote.value.inkColorCount,
+          inkColorIds: selectedColors,
+          copyQuantity: parsedQuote.value.copyQuantity,
+          fileName: primary.file.name,
+          contentType: contentTypeForUpload(primary.file, "artwork"),
+          sizeBytes: primary.file.size,
+          objectKey: primary.presign.objectKey,
+          plates: uploaded.map((item) => ({
+            colorId: item.id,
+            fileName: item.file.name,
+            contentType: contentTypeForUpload(item.file, "artwork"),
+            sizeBytes: item.file.size,
+            objectKey: item.presign.objectKey,
+            uploadGrant: item.presign.headers?.["x-upload-grant"],
+          })),
+          fulfillmentMethod,
+          fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
+          fulfillAt: fulfillAtIso,
+        }),
+      });
+      const created = (await orderResponse.json()) as {
+        error?: string;
+        order?: { id: string };
+        guestAccessToken?: string;
+      };
+      if (!orderResponse.ok || !created.order) throw new Error(created.error ?? "建立訂單失敗。");
+      if (created.guestAccessToken) rememberGuestOrderToken(created.order.id, created.guestAccessToken);
+      if (orderTask.current?.promise === promise) setCreatedOrder({ id: created.order.id, inputs });
+      lockedOrderKey.current = key;
+      retainDraft.current = false;
+      await enqueueDraft(() => clearOrderDraft());
+      return created.order.id;
+    })();
+    orderTask.current = { key, promise };
+    try {
+      return await promise;
+    } catch (caught) {
+      if (orderTask.current?.promise === promise) orderTask.current = null;
+      throw caught;
+    }
+  }
+
+  useEffect(() => {
+    if (!user || loading || !artworkReady) return;
+    let cancelled = false;
+    setUploadStatus("uploading");
+    ensureUploads()
+      .then(() => {
+        if (!cancelled) setUploadStatus("ready");
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setUploadStatus("idle");
+        setError(caught instanceof Error ? caught.message : "檔案上傳失敗。");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, loading, artworkReady, artworkKey]);
+
+  useEffect(() => {
+    if (!user || loading || !orderReady || createdOrderId) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      ensureOrder()
+        .catch((caught: unknown) => {
+          if (cancelled) return;
+          setError(caught instanceof Error ? caught.message : "建立訂單失敗。");
+        });
+    }, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [user?.id, loading, orderReady, orderKey, createdOrderId]);
+
+  useEffect(() => {
+    if (phase !== "account") {
+      allowLeave.current = false;
+      return;
+    }
+    if (!isOrderPaymentGuard(history.state)) history.pushState(ORDER_PAYMENT_GUARD, "");
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (allowLeave.current) return;
+      event.preventDefault();
+      event.returnValue = LEAVE_ORDER_MESSAGE;
+    };
+    const onClick = (event: MouseEvent) => {
+      if (allowLeave.current || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+      const href = anchor.getAttribute("href");
+      if (!href || href.startsWith("#")) return;
+      let next: URL;
+      try {
+        next = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (next.origin === window.location.origin && next.pathname === window.location.pathname) return;
+      if (window.confirm(LEAVE_ORDER_MESSAGE)) {
+        allowLeave.current = true;
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onPop = () => {
+      if (allowLeave.current) return;
+      if (window.confirm(LEAVE_ORDER_MESSAGE)) {
+        allowLeave.current = true;
+        history.back();
+        return;
+      }
+      history.pushState(ORDER_PAYMENT_GUARD, "");
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadOrderDraft()
+      .then((parsed) => {
+        if (cancelled || !parsed) return;
+        const stored = parsed.draft;
+        setPaperSize(stored.paperSize);
+        setCustomWidth(stored.customWidth);
+        setCustomHeight(stored.customHeight);
+        setInkColorCount(stored.inkColorCount);
+        setSelectedColors(stored.selectedColors);
+        setCopyQuantity(stored.copyQuantity);
+        setFulfillmentMethod(stored.fulfillmentMethod);
+        setEditedFulfillAddress(stored.fulfillAddress ? stored.fulfillAddress : null);
+        setFulfillAtLocal(stored.fulfillAtLocal);
+        setArtworkFiles(filesFromDraft(stored.artwork));
+        setPhase(stored.phase);
+        setDraftNotice(parsed.artworkDropped
+          ? "稿件未能保留，請再選一次。紙張、墨色、印量與交收已恢復。"
+          : "已恢復上次選擇的規格、稿件與交收。");
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(caught instanceof Error ? caught.message : "草稿已過期或無法恢復，請重新選擇規格與稿件。");
+      })
+      .finally(() => {
+        if (!cancelled) setDraftHydrated(true);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydrated) return;
+    const timer = window.setTimeout(() => {
+      void persistDraftNow().catch(() => undefined);
+    }, 200);
+    const onHide = () => {
+      void persistDraftNow().catch(() => undefined);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [draftHydrated, paperSize, customWidth, customHeight, inkColorCount, selectedColors, copyQuantity, artworkFiles, fulfillmentMethod, editedFulfillAddress, fulfillAtLocal, phase]);
 
   useEffect(() => {
     currentSectionRef.current = currentSection;
@@ -266,7 +609,7 @@ export default function NewOrderPage() {
     );
     nodes.forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [showDetails]);
+  }, [showDetails, draftHydrated, phase]);
 
   function scrollToSection(section: ConfiguratorSectionId) {
     const node = document.getElementById(`order-section-${section}`);
@@ -331,6 +674,7 @@ export default function NewOrderPage() {
   }
 
   function chooseQuantity(quantity: number) {
+    if (!isCopyQuantity(quantity)) return;
     setCopyQuantity(quantity);
     maybeAdvance("quantity", isQuantitySectionComplete(quantity));
   }
@@ -411,53 +755,8 @@ export default function NewOrderPage() {
       if (session === "signed-out") {
         throw new Error("登入已過期，請重新登入後再送出訂單。");
       }
-      let orderId = createdOrderId;
-      if (!orderId) {
-        const uploaded = [];
-        for (const plate of plates) {
-          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork", Boolean(user)) });
-        }
-        const primaryUpload = uploaded[0];
-        if (!primaryUpload?.presign.objectKey) throw new Error("無法準備上傳。");
-        if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
-        const orderResponse = await fetch("/api/orders", {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            paperSize: parsedQuote.value.paperSize,
-            widthMm: parsedQuote.value.widthMm,
-            heightMm: parsedQuote.value.heightMm,
-            inkColorCount: parsedQuote.value.inkColorCount,
-            inkColorIds: selectedColors,
-            copyQuantity: parsedQuote.value.copyQuantity,
-            fileName: primary.file.name,
-            contentType: contentTypeForUpload(primary.file, "artwork"),
-            sizeBytes: primary.file.size,
-            objectKey: primaryUpload.presign.objectKey,
-            plates: uploaded.map((item) => ({
-              colorId: item.id,
-              fileName: item.file.name,
-              contentType: contentTypeForUpload(item.file, "artwork"),
-              sizeBytes: item.file.size,
-              objectKey: item.presign.objectKey,
-              uploadGrant: item.presign.headers?.["x-upload-grant"],
-            })),
-            fulfillmentMethod,
-            fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
-            fulfillAt: fulfillAtIso,
-          }),
-        });
-        const created = (await orderResponse.json()) as {
-          error?: string;
-          order?: { id: string };
-          guestAccessToken?: string;
-        };
-        if (!orderResponse.ok || !created.order) throw new Error(created.error ?? "建立訂單失敗。");
-        orderId = created.order.id;
-        setCreatedOrder({ id: orderId, inputs: orderInputs });
-        if (created.guestAccessToken) rememberGuestOrderToken(orderId, created.guestAccessToken);
-      }
+      const orderId = await ensureOrder();
+      if (!orderId) throw new Error("訂單資料已更改，請再按一次付款。");
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
         credentials: "include",
@@ -472,6 +771,7 @@ export default function NewOrderPage() {
       };
       if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
       const destination = checkoutDestination(checkout);
+      allowLeave.current = true;
       if (destination) {
         window.location.assign(destination);
         return;
@@ -516,8 +816,6 @@ export default function NewOrderPage() {
         .join(" · ")
     : fulfillAtSummary ?? "未選";
 
-  const specPage = canLeaveSpecPage(draft);
-
   function continueToAccount() {
     if (!specPage.ok) {
       setError(specPage.error);
@@ -551,8 +849,10 @@ export default function NewOrderPage() {
 
   return (
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
+      {!draftHydrated ? <p className="page-pad py-10 text-sm font-bold">正在讀取印單…</p> : null}
       <div
         ref={scrollerRef}
+        hidden={!draftHydrated}
         className="order-config-scroller min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:scroll-smooth lg:snap-y lg:snap-mandatory"
       >
         {phase === "account" ? (
@@ -567,6 +867,7 @@ export default function NewOrderPage() {
             <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
             <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">會員</h1>
             <p className="mt-4 max-w-xl text-sm leading-7">建立訂單需要會員。下面是上一頁選好的印刷規格。</p>
+            {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
             <dl className="mt-8 grid max-w-xl gap-4 text-sm">
               <div className="grid gap-1 border-t border-foreground pt-3">
                 <dt className="font-black">紙張</dt>
@@ -611,8 +912,9 @@ export default function NewOrderPage() {
                   ) : null}
                 </>
               ) : (
-                <MemberAuthForm inline returnTo="/orders/new" />
+                <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
               )}
+              {prepareMessage ? <p className="text-sm font-bold">{prepareMessage}</p> : null}
               {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
               {!user && !error ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
               {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
@@ -634,6 +936,7 @@ export default function NewOrderPage() {
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
+          {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
           <div className="mt-8 flex min-h-0 flex-1 flex-col">
             <SectionHeading title="紙張。選擇尺寸。" />
             <div className="grid min-h-0 flex-1 grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
@@ -861,18 +1164,12 @@ export default function NewOrderPage() {
               <span className="font-medium text-muted-foreground">最早可選下單後 5 個工作天；預設為一星期後。</span>
             </label>
           ) : null}
-          <div className="mt-8 grid max-w-xl gap-3">
-            {!specPage.ok ? <p role="alert" className="text-sm font-bold">{specPage.error}</p> : null}
-            <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
-              {user ? "下一步：確認訂單" : "下一步：登入或註冊"}
-            </Button>
-          </div>
         </section>
         </>
         ) : null}
       </div>
 
-      <aside className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
+      <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
         <div className="grid gap-6 px-6 py-8">
           <h2 className="text-2xl font-black">已選項目</h2>
           <dl className="grid gap-5">
@@ -911,6 +1208,7 @@ export default function NewOrderPage() {
           ) : (
             <p className="border-t border-white/35 pt-4 text-2xl font-black">合計 —</p>
           )}
+          {prepareMessage ? <p className="text-sm font-bold">{prepareMessage}</p> : null}
           {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
           {phase === "specs" ? (
             <>
