@@ -162,7 +162,36 @@ export function contentTypeFromFileName(fileName: string | null | undefined): st
 }
 
 export function contentTypeForUpload(file: { name: string; type: string }, kind: UploadKind = "artwork"): string {
-  return file.type || contentTypeFromFileName(file.name) || (kind === "artwork" ? "application/illustrator" : "image/png");
+  const fromName = contentTypeFromFileName(file.name);
+  const fromBrowser = file.type.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (fromName === "application/pdf" || fromName === "image/png" || fromName === "image/jpeg") return fromName;
+  if (fromName === "application/illustrator") {
+    return fromBrowser === "application/pdf" ? "application/pdf" : "application/illustrator";
+  }
+  if (fromBrowser) return fromBrowser;
+  return kind === "artwork" ? "application/illustrator" : "image/png";
+}
+
+const GENERIC_UPLOAD_TYPES = new Set([
+  "",
+  "application/octet-stream",
+  "application/x-download",
+  "application/binary",
+  "binary/octet-stream",
+]);
+
+export function storedUploadContentType(objectKey: string, declared: string): string | null {
+  const inferred = contentTypeFromFileName(objectKey);
+  if (!inferred) return null;
+  const type = declared.toLowerCase().split(";")[0]?.trim() ?? "";
+  if (GENERIC_UPLOAD_TYPES.has(type) || type === inferred) return inferred;
+  if (
+    inferred === "application/illustrator" &&
+    (type === "application/pdf" || type === "application/postscript" || type === "application/vnd.adobe.illustrator")
+  ) {
+    return inferred;
+  }
+  return null;
 }
 
 export function isUploadKind(value: unknown): value is UploadKind {

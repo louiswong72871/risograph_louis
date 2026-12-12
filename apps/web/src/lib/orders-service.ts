@@ -33,7 +33,6 @@ import {
   isGuestObjectKey,
   isGuestOwnerId,
   newGuestAccessToken,
-  newGuestOwnerId,
   ownerIdFromObjectKey,
   parseGuestContact,
   hashGuestAccessToken,
@@ -42,7 +41,9 @@ import {
 import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
+
 import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
+
 
 type ServiceError = {
   ok: false;
@@ -82,9 +83,11 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
     kind,
   );
   if (!upload.ok) return fail(400, upload.error);
+  if (!actor) return fail(401, "請先登入或註冊，才能上傳稿件。");
 
-  const ownerId = actor?.id ?? newGuestOwnerId();
+  const ownerId = actor.id;
   const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
+  const uploadGrant = await createUploadGrant(objectKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
   const status = integrationStatus();
   if (status.demoMode) {
     return {
@@ -119,6 +122,7 @@ export async function createOrder(
   actor: Actor | null,
   body: unknown,
 ): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
+  if (!actor) return fail(401, "請先登入或註冊，才能建立訂單。");
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,
@@ -141,7 +145,10 @@ export async function createOrder(
   });
   if (!artwork.ok) return fail(400, artwork.error);
 
+  const uploadSecret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
+  const plateGrants = readPlateGrants(record);
   let objectOwner: string | null = null;
+  let grantedMemberId: string | null = null;
   for (const plate of artwork.value.plates) {
     const owner = ownerIdFromObjectKey(plate.objectKey);
     if (!owner || !objectKeyBelongsToUser(plate.objectKey, owner)) {
@@ -156,7 +163,11 @@ export async function createOrder(
         return fail(400, "檔案路徑不屬於這位使用者。");
       }
     } else if (!isGuestObjectKey(plate.objectKey)) {
-      return fail(400, "檔案路徑不屬於這位使用者。");
+      const grant = plateGrants.get(plate.objectKey) ?? "";
+      if (!(await uploadGrantMatches(plate.objectKey, grant, uploadSecret))) {
+        return fail(400, "檔案路徑不屬於這位使用者。");
+      }
+      grantedMemberId = owner;
     }
   }
   if (!objectOwner) return fail(400, "檔案路徑不屬於這位使用者。");
@@ -191,7 +202,20 @@ export async function createOrder(
 
   let guestAccessToken: string | undefined;
   let guestContact: { name: string; email: string; phone: string } | null = null;
-  if (!actor) {
+  let grantedMember: Actor | null = null;
+  if (!actor && grantedMemberId) {
+    const profile = await getOrderRepository().getProfile(grantedMemberId);
+    if (!profile) return fail(401, "登入已過期，請重新登入後再送出訂單。");
+    grantedMember = {
+      id: profile.id,
+      email: profile.email,
+      displayName: profile.displayName,
+      role: profile.role,
+      source: "supabase",
+      phone: profile.phone ?? null,
+      address: profile.address ?? null,
+    };
+  } else if (!actor) {
     const parsed = parseGuestContact({
       name: record?.guestName ?? record?.name,
       email: record?.guestEmail ?? record?.email,
@@ -201,6 +225,7 @@ export async function createOrder(
     guestContact = parsed.value;
     guestAccessToken = newGuestAccessToken();
   }
+  const member = actor ?? grantedMember;
 
   const quote = quoteOrder(quoteInput.value);
   const now = new Date().toISOString();
@@ -208,10 +233,10 @@ export async function createOrder(
     id: crypto.randomUUID(),
     orderYear: hongKongOrderYear(now),
     orderSeq: 1,
-    userId: actor ? actor.id : null,
-    customerEmail: actor ? actor.email : guestContact?.email ?? "",
-    customerName: actor ? actor.displayName : guestContact?.name ?? "訪客",
-    customerPhone: actor ? (actor.phone ?? null) : (guestContact?.phone ?? null),
+    userId: member ? member.id : null,
+    customerEmail: member ? member.email : guestContact?.email ?? "",
+    customerName: member ? member.displayName : guestContact?.name ?? "訪客",
+    customerPhone: member ? (member.phone ?? null) : (guestContact?.phone ?? null),
     guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
     fulfillmentMethod: fulfillment.method,
     fulfillAddress: fulfillment.address,
@@ -650,18 +675,20 @@ function usableObjectKey(order: Order, colorId?: string | null): string | null {
 
 export async function storeR2UploadFor(
   actor: Actor | null,
-  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
+  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array; uploadGrant?: unknown },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) return fail(403, "示範模式請走示範上傳路徑。");
   if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法儲存稿件。");
-  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
+  const grantOk = typeof input.objectKey === "string"
+    && typeof input.uploadGrant === "string"
+    && await uploadGrantMatches(input.objectKey, input.uploadGrant, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey, grantOk)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
-  const type = input.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
-  const inferred = contentTypeFromFileName(input.objectKey);
-  if (!inferred || inferred !== type) return fail(400, "只接受 PDF、PNG 或 JPG。");
+  const type = storedUploadContentType(input.objectKey, input.contentType);
+  if (!type) return fail(400, "只接受 PDF、PNG 或 JPG。");
   const saved = await putObject({
     objectKey: input.objectKey,
     contentType: type,
@@ -671,9 +698,10 @@ export async function storeR2UploadFor(
   return { ok: true, data: { stored: true } };
 }
 
-function uploadKeyAllowed(actor: Actor | null, objectKey: string): boolean {
+function uploadKeyAllowed(actor: Actor | null, objectKey: string, grantOk = false): boolean {
   const ownerId = ownerIdFromObjectKey(objectKey);
   if (!ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return false;
+  if (grantOk) return true;
   if (actor) return ownerId === actor.id && !isGuestOwnerId(ownerId);
   return isGuestObjectKey(objectKey);
 }
@@ -983,6 +1011,19 @@ async function applyUsageCostsAfterDeduction(
   }
   if (Object.keys(patch).length === 0) return order;
   return (await repo.update(order.id, patch)) ?? { ...order, ...patch };
+}
+
+function readPlateGrants(record: Record<string, unknown> | null): Map<string, string> {
+  const grants = new Map<string, string>();
+  if (!record || !Array.isArray(record.plates)) return grants;
+  for (const plate of record.plates) {
+    if (!plate || typeof plate !== "object") continue;
+    const item = plate as { objectKey?: unknown; uploadGrant?: unknown };
+    if (typeof item.objectKey === "string" && typeof item.uploadGrant === "string" && item.uploadGrant) {
+      grants.set(item.objectKey, item.uploadGrant);
+    }
+  }
+  return grants;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

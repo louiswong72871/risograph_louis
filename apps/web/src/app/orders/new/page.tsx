@@ -1,12 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { RisoDrop } from "@/components/riso-drop";
+import { MemberAuthForm } from "@/components/member-auth-form";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ import {
 } from "@/lib/fulfill-time";
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
+import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
   CONFIGURATOR_SECTIONS,
   COPY_QUANTITIES,
@@ -36,6 +37,7 @@ import {
   PAPER_CHIP_SIZES,
   STANDARD_PAPER_MM,
   artworkSlotsForColors,
+  canLeaveSpecPage,
   canStartCheckout,
   isArtworkSectionComplete,
   isFulfillmentSectionComplete,
@@ -61,7 +63,7 @@ import {
   validateQuoteInput,
   type QuoteInput,
 } from "@/lib/pricing";
-import { contentTypeForUpload, validateUploadRequest } from "@/lib/upload-validation";
+import { contentTypeForUpload, MAX_UPLOAD_ERROR, validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 const PAPER_OPTIONS: {
@@ -79,12 +81,15 @@ const PAPER_OPTIONS: {
 
 const DEFAULT_PAPER = STANDARD_PAPER_MM.A4;
 
-async function presignAndUpload(file: File, kind: "artwork" | "proof") {
+async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn: boolean) {
   const contentType = contentTypeForUpload(file, kind);
+  const checked = validateUploadRequest({ fileName: file.name, contentType, sizeBytes: file.size }, kind);
+  if (!checked.ok) throw new Error(checked.error);
   const presignResponse = await fetch("/api/uploads/presign", {
     method: "POST",
+    credentials: "include",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind }),
+    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind, signedIn }),
   });
   const presign = (await presignResponse.json()) as {
     error?: string;
@@ -100,6 +105,7 @@ async function presignAndUpload(file: File, kind: "artwork" | "proof") {
   if (presign.uploadUrl) {
     const uploadResponse = await fetch(presign.uploadUrl, {
       method: "PUT",
+      credentials: "include",
       headers: presign.headers,
       body: file,
     });
@@ -159,6 +165,7 @@ export default function NewOrderPage() {
   const [editedFulfillAddress, setEditedFulfillAddress] = useState<string | null>(null);
   const [fulfillAtLocal, setFulfillAtLocal] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"specs" | "account">("specs");
   const [submitting, setSubmitting] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<{ id: string; inputs: readonly unknown[] } | null>(null);
 
@@ -393,20 +400,30 @@ export default function NewOrderPage() {
       setError("請為每個專色上傳稿件（PDF 或 AI）。");
       return;
     }
+    if (!user) {
+      setPhase("account");
+      setError("請先登入或註冊，才能建立訂單。");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
+      const session = await refreshBrowserSession();
+      if (session === "signed-out") {
+        throw new Error("登入已過期，請重新登入後再送出訂單。");
+      }
       let orderId = createdOrderId;
       if (!orderId) {
         const uploaded = [];
         for (const plate of plates) {
-          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork") });
+          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork", Boolean(user)) });
         }
         const primaryUpload = uploaded[0];
         if (!primaryUpload?.presign.objectKey) throw new Error("無法準備上傳。");
         if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
+          credentials: "include",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             paperSize: parsedQuote.value.paperSize,
@@ -425,13 +442,11 @@ export default function NewOrderPage() {
               contentType: contentTypeForUpload(item.file, "artwork"),
               sizeBytes: item.file.size,
               objectKey: item.presign.objectKey,
+              uploadGrant: item.presign.headers?.["x-upload-grant"],
             })),
             fulfillmentMethod,
             fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
             fulfillAt: fulfillAtIso,
-            ...(user
-              ? {}
-              : { guestName: guestName.trim(), guestEmail: guestEmail.trim(), guestPhone: guestPhone.trim() }),
           }),
         });
         const created = (await orderResponse.json()) as {
@@ -446,6 +461,7 @@ export default function NewOrderPage() {
       }
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ orderId, method: checkoutMethod }),
       });
@@ -495,12 +511,87 @@ export default function NewOrderPage() {
         .join(" · ")
     : fulfillAtSummary ?? "未選";
 
+  const specPage = canLeaveSpecPage(draft);
+
+  function continueToAccount() {
+    if (!specPage.ok) {
+      setError(specPage.error);
+      return;
+    }
+    setError(null);
+    setPhase("account");
+    scrollerRef.current?.scrollTo({ top: 0 });
+  }
+
   return (
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
       <div
         ref={scrollerRef}
         className="order-config-scroller min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:scroll-smooth lg:snap-y lg:snap-mandatory"
       >
+        {phase === "account" ? (
+          <section className="page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10">
+            <button
+              type="button"
+              className="w-fit text-sm font-black underline underline-offset-4"
+              onClick={() => setPhase("specs")}
+            >
+              返回修改規格
+            </button>
+            <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
+            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">會員</h1>
+            <p className="mt-4 max-w-xl text-sm leading-7">建立訂單需要會員。下面是上一頁選好的印刷規格。</p>
+            <dl className="mt-8 grid max-w-xl gap-4 text-sm">
+              <div className="grid gap-1 border-t border-foreground pt-3">
+                <dt className="font-black">紙張</dt>
+                <dd>{paperLabel}</dd>
+              </div>
+              <div className="grid gap-1 border-t border-foreground pt-3">
+                <dt className="font-black">墨色</dt>
+                <dd>{pickedColors.length === 0 ? "未選" : pickedColors.map((color) => color.name).join("、")}</dd>
+              </div>
+              <div className="grid gap-1 border-t border-foreground pt-3">
+                <dt className="font-black">印量</dt>
+                <dd>{copyQuantity} 張</dd>
+              </div>
+              <div className="grid gap-1 border-t border-foreground pt-3">
+                <dt className="font-black">稿件</dt>
+                <dd>{artworkSummary}</dd>
+              </div>
+              <div className="grid gap-1 border-t border-foreground pt-3">
+                <dt className="font-black">交收</dt>
+                <dd>{fulfillmentSummary}</dd>
+              </div>
+              {quote ? (
+                <div className="grid gap-1 border-t border-foreground pt-3">
+                  <dt className="font-black">合計</dt>
+                  <dd className="text-2xl font-black">{formatHkd(quote.revenueCents)}</dd>
+                </div>
+              ) : null}
+            </dl>
+            <div className="mt-8 grid max-w-xl gap-5">
+              {user ? (
+                <>
+                  <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
+                  {fulfillmentNeedsAddress(fulfillmentMethod) ? (
+                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
+                      {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
+                      <Input
+                        id="fulfill-address"
+                        value={fulfillAddress}
+                        onChange={(event) => setEditedFulfillAddress(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
+                </>
+              ) : (
+                <MemberAuthForm inline returnTo="/orders/new" />
+              )}
+            </div>
+          </section>
+        ) : null}
+        {phase === "specs" ? (
+        <>
         <section
           id="order-section-paper"
           data-order-section="paper"
@@ -735,65 +826,14 @@ export default function NewOrderPage() {
               <span className="font-medium text-muted-foreground">最早可選下單後 5 個工作天；預設為一星期後。</span>
             </label>
           ) : null}
+          <div className="mt-8 grid max-w-xl gap-3">
+            {!specPage.ok ? <p role="alert" className="text-sm font-bold">{specPage.error}</p> : null}
+            <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
+              {user ? "下一步：確認訂單" : "下一步：登入或註冊"}
+            </Button>
+          </div>
         </section>
-
-        {showDetails ? (
-          <section
-            id="order-section-details"
-            data-order-section="details"
-            className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
-          >
-            <SectionHeading title="訂購資料。" />
-            <div className="grid max-w-xl gap-5">
-              {!user ? (
-                <>
-                  <p className="text-sm">
-                    還沒有帳號的話，建議先
-                    <Link href="/login?next=/orders/new" className="mx-1 underline">
-                      建立會員
-                    </Link>
-                    ，之後可以查看自己的訂單。也可以不註冊，只為這張訂單留下稱呼、電郵和電話，方便通知。這不是帳號，之後不能用來查單。
-                  </p>
-                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-name">
-                    稱呼
-                    <Input
-                      id="guest-name"
-                      value={guestName}
-                      onChange={(event) => setGuestName(event.target.value)}
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-email">
-                    電郵
-                    <Input
-                      id="guest-email"
-                      type="email"
-                      value={guestEmail}
-                      onChange={(event) => setGuestEmail(event.target.value)}
-                    />
-                  </label>
-                  <label className="grid gap-2 text-sm font-black" htmlFor="guest-phone">
-                    電話
-                    <Input
-                      id="guest-phone"
-                      type="tel"
-                      value={guestPhone}
-                      onChange={(event) => setGuestPhone(event.target.value)}
-                    />
-                  </label>
-                </>
-              ) : null}
-              {fulfillmentNeedsAddress(fulfillmentMethod) ? (
-                <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
-                  {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
-                  <Input
-                    id="fulfill-address"
-                    value={fulfillAddress}
-                    onChange={(event) => setEditedFulfillAddress(event.target.value)}
-                  />
-                </label>
-              ) : null}
-            </div>
-          </section>
+        </>
         ) : null}
       </div>
 
@@ -824,13 +864,6 @@ export default function NewOrderPage() {
             <SummaryRow label="印量" value={`${copyQuantity} 張`} />
             <SummaryRow label="稿件" value={artworkSummary} />
             <SummaryRow label="交收" value={fulfillmentSummary} />
-            {!user ? (
-              <>
-                <SummaryRow label="稱呼" value={guestName.trim() || "未填"} />
-                <SummaryRow label="電郵" value={guestEmail.trim() || "未填"} />
-                <SummaryRow label="電話" value={guestPhone.trim() || "未填"} />
-              </>
-            ) : null}
           </dl>
           {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
           {quote && quoteInput ? (
@@ -843,29 +876,41 @@ export default function NewOrderPage() {
           ) : (
             <p className="border-t border-white/35 pt-4 text-2xl font-black">合計 —</p>
           )}
-          {error ? <p className="text-sm font-bold">{error}</p> : null}
-          {!stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
-          <div className="grid gap-3">
-            <Button
-              type="button"
-              size="lg"
-              className="w-full rounded-none"
-              disabled={submitting || loading || !stripeReady.ok}
-              onClick={() => void submit("stripe")}
-            >
-              {submitting ? "送出中…" : "Stripe 付款"}
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="w-full rounded-none border-foreground bg-foreground text-background hover:bg-foreground/90 hover:text-background"
-              disabled={submitting || loading || !paymeCheckoutReady.ok}
-              onClick={() => void submit("payme")}
-            >
-              {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
-            </Button>
-          </div>
+          {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
+          {phase === "specs" ? (
+            <>
+              {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
+              <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
+                {user ? "下一步：確認訂單" : "下一步：登入或註冊"}
+              </Button>
+            </>
+          ) : (
+            <>
+              {!user ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
+              {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
+              <div className="grid gap-3">
+                <Button
+                  type="button"
+                  size="lg"
+                  className="w-full rounded-none"
+                  disabled={submitting || loading || !user || !stripeReady.ok}
+                  onClick={() => void submit("stripe")}
+                >
+                  {submitting ? "送出中…" : "Stripe 付款"}
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="w-full rounded-none border-foreground bg-foreground text-background hover:bg-foreground/90 hover:text-background"
+                  disabled={submitting || loading || !user || !paymeCheckoutReady.ok}
+                  onClick={() => void submit("payme")}
+                >
+                  {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </aside>
     </main>

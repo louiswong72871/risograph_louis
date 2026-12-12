@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 
+import { rememberAuthCookies } from "@/lib/auth-cookies";
 import { adminEmails, integrationStatus } from "@/lib/env";
 import { json } from "@/lib/http";
 import { getOrderRepository } from "@/lib/orders-repo";

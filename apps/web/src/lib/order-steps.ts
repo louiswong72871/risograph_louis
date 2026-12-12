@@ -5,7 +5,6 @@ import {
   type FulfillmentMethod,
 } from "@/lib/fulfill-choice";
 import { parseFulfillAt } from "@/lib/fulfill-time";
-import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { CheckoutMethod } from "@/lib/payme";
 import { validateQuoteInput } from "@/lib/pricing";
@@ -21,7 +20,7 @@ export const ORDER_STEPS = [
   { id: 3, title: "付款" },
 ] as const;
 
-export const ORDER_STEP_FLOW_LABEL = "印刷條件 → 訂購資料 → 付款";
+export const ORDER_STEP_FLOW_LABEL = "印刷規格 → 會員登入 → 付款";
 
 export const COPY_QUANTITIES = [10, 50, 100] as const;
 
@@ -257,12 +256,31 @@ export function validateOrderDetails(
     if (!fulfillAt.ok) return fulfillAt;
   }
   if (!input.signedIn) {
-    const guest = parseGuestContact({
-      name: input.guestName,
-      email: input.guestEmail,
-      phone: input.guestPhone,
-    });
-    if (!guest.ok) return guest;
+    return { ok: false, error: "請先登入或註冊，才能建立訂單。" };
+  }
+  return { ok: true };
+}
+
+export function canLeaveSpecPage(
+  input: Pick<
+    OrderWizardDraft,
+    | "paperSize"
+    | "customWidth"
+    | "customHeight"
+    | "inkColorCount"
+    | "inkColorIds"
+    | "copyQuantity"
+    | "artworkByColor"
+    | "fulfillmentMethod"
+    | "fulfillAt"
+  >,
+): { ok: true } | { ok: false; error: string } {
+  const print = validatePrintConditions(input);
+  if (!print.ok) return print;
+  if (!input.fulfillmentMethod) return { ok: false, error: "請選擇交收方式。" };
+  if (fulfillmentNeedsCustomerTime(input.fulfillmentMethod)) {
+    const fulfillAt = parseFulfillAt(input.fulfillAt);
+    if (!fulfillAt.ok) return fulfillAt;
   }
   return { ok: true };
 }
