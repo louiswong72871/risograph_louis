@@ -42,7 +42,8 @@ import {
 import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
-import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
+import { createUploadGrant, uploadGrantMatches } from "@/lib/upload-grant";
+import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, storedUploadContentType, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
 
 type ServiceError = {
   ok: false;
@@ -85,6 +86,7 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
 
   const ownerId = actor?.id ?? newGuestOwnerId();
   const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
+  const uploadGrant = await createUploadGrant(objectKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
   const status = integrationStatus();
   if (status.demoMode) {
     return {
@@ -93,7 +95,11 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
         demo: true,
         objectKey,
         uploadUrl: uploadUrlFor("/api/uploads/demo", objectKey),
-        headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
+        headers: {
+          "content-type": upload.contentType,
+          "x-object-key": encodeObjectKeyHeader(objectKey),
+          "x-upload-grant": uploadGrant,
+        },
         expiresIn: 0,
         safeFileName: upload.safeFileName,
       },
@@ -108,7 +114,11 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
       demo: false,
       objectKey,
       uploadUrl: uploadUrlFor("/api/uploads", objectKey),
-      headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
+      headers: {
+        "content-type": upload.contentType,
+        "x-object-key": encodeObjectKeyHeader(objectKey),
+        "x-upload-grant": uploadGrant,
+      },
       expiresIn: 0,
       safeFileName: upload.safeFileName,
     },
@@ -650,18 +660,20 @@ function usableObjectKey(order: Order, colorId?: string | null): string | null {
 
 export async function storeR2UploadFor(
   actor: Actor | null,
-  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array },
+  input: { objectKey: unknown; contentType: unknown; bytes: Uint8Array; uploadGrant?: unknown },
 ): Promise<ServiceOk<{ stored: true }> | ServiceError> {
   const status = integrationStatus();
   if (status.demoMode) return fail(403, "示範模式請走示範上傳路徑。");
   if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法儲存稿件。");
-  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey)) {
+  const grantOk = typeof input.objectKey === "string"
+    && typeof input.uploadGrant === "string"
+    && await uploadGrantMatches(input.objectKey, input.uploadGrant, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
+  if (typeof input.objectKey !== "string" || !uploadKeyAllowed(actor, input.objectKey, grantOk)) {
     return fail(400, "檔案路徑不屬於這位使用者。");
   }
   if (typeof input.contentType !== "string") return fail(400, "請提供檔案類型。");
-  const type = input.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
-  const inferred = contentTypeFromFileName(input.objectKey);
-  if (!inferred || inferred !== type) return fail(400, "只接受 PDF、PNG 或 JPG。");
+  const type = storedUploadContentType(input.objectKey, input.contentType);
+  if (!type) return fail(400, "只接受 PDF、PNG 或 JPG。");
   const saved = await putObject({
     objectKey: input.objectKey,
     contentType: type,
@@ -671,9 +683,10 @@ export async function storeR2UploadFor(
   return { ok: true, data: { stored: true } };
 }
 
-function uploadKeyAllowed(actor: Actor | null, objectKey: string): boolean {
+function uploadKeyAllowed(actor: Actor | null, objectKey: string, grantOk = false): boolean {
   const ownerId = ownerIdFromObjectKey(objectKey);
   if (!ownerId || !objectKeyBelongsToUser(objectKey, ownerId)) return false;
+  if (grantOk) return true;
   if (actor) return ownerId === actor.id && !isGuestOwnerId(ownerId);
   return isGuestObjectKey(objectKey);
 }

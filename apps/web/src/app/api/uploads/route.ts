@@ -12,7 +12,12 @@ export async function PUT(request: NextRequest) {
   const contentType = request.headers.get("content-type");
   const bytes = new Uint8Array(await request.arrayBuffer());
   try {
-    const result = await storeR2UploadFor(actor, { objectKey, contentType, bytes });
+    const result = await storeR2UploadFor(actor, {
+      objectKey,
+      contentType,
+      bytes,
+      uploadGrant: request.headers.get("x-upload-grant"),
+    });
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(result.data, 200, request);
   } catch (error) {

@@ -7,7 +7,9 @@ import {
   uploadUrlFor,
   MAX_UPLOAD_BYTES,
   MAX_UPLOAD_ERROR,
+  contentTypeForUpload,
   contentTypeFromFileName,
+  storedUploadContentType,
   objectKeyBelongsToUser,
   validateUploadRequest,
 } from "@/lib/upload-validation";
@@ -71,6 +73,15 @@ describe("R2 upload validation", () => {
     ).toBe(true);
     expect(objectKeyBelongsToUser(`orders/${userId}/../../other/file.png`, userId)).toBe(false);
     expect(objectKeyBelongsToUser(`orders/other-user/file.png`, userId)).toBe(false);
+  });
+});
+
+describe("contentTypeForUpload", () => {
+  it("treats sample PDFs as PDF even when the browser omits the type", () => {
+    expect(contentTypeForUpload({ name: "sample2.pdf", type: "" })).toBe("application/pdf");
+    expect(contentTypeForUpload({ name: "sample22.pdf", type: "application/octet-stream" })).toBe("application/pdf");
+    expect(storedUploadContentType("orders/user/id-sample2.pdf", "application/octet-stream")).toBe("application/pdf");
+    expect(storedUploadContentType("orders/user/id-sample22.pdf", "application/pdf")).toBe("application/pdf");
   });
 });
 
