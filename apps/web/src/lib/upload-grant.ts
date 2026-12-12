@@ -33,5 +33,7 @@ export async function uploadGrantMatches(objectKey: string, grant: string, secre
   const bytes = base64UrlToBytes(grant);
   if (!bytes) return false;
   const key = await hmacKey(secret, ["verify"]);
-  return crypto.subtle.verify("HMAC", key, bytes, encoder.encode(`upload:${objectKey}`));
+  const signature = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+  signature.set(bytes);
+  return crypto.subtle.verify("HMAC", key, signature, encoder.encode(`upload:${objectKey}`));
 }

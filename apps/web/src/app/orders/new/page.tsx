@@ -29,6 +29,7 @@ import {
 } from "@/lib/fulfill-time";
 import type { CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
+import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
   CONFIGURATOR_SECTIONS,
   COPY_QUANTITIES,
@@ -61,7 +62,7 @@ import {
   validateQuoteInput,
   type QuoteInput,
 } from "@/lib/pricing";
-import { contentTypeForUpload, validateUploadRequest } from "@/lib/upload-validation";
+import { contentTypeForUpload, MAX_UPLOAD_ERROR, validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 const PAPER_OPTIONS: {
@@ -79,12 +80,15 @@ const PAPER_OPTIONS: {
 
 const DEFAULT_PAPER = STANDARD_PAPER_MM.A4;
 
-async function presignAndUpload(file: File, kind: "artwork" | "proof") {
+async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn: boolean) {
   const contentType = contentTypeForUpload(file, kind);
+  const checked = validateUploadRequest({ fileName: file.name, contentType, sizeBytes: file.size }, kind);
+  if (!checked.ok) throw new Error(checked.error);
   const presignResponse = await fetch("/api/uploads/presign", {
     method: "POST",
+    credentials: "include",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind }),
+    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind, signedIn }),
   });
   const presign = (await presignResponse.json()) as {
     error?: string;
@@ -100,10 +104,12 @@ async function presignAndUpload(file: File, kind: "artwork" | "proof") {
   if (presign.uploadUrl) {
     const uploadResponse = await fetch(presign.uploadUrl, {
       method: "PUT",
+      credentials: "include",
       headers: presign.headers,
       body: file,
     });
     if (!uploadResponse.ok) {
+      if (uploadResponse.status === 413) throw new Error(MAX_UPLOAD_ERROR);
       let detail = kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。";
       try {
         const body = (await uploadResponse.json()) as { error?: string };
@@ -396,17 +402,24 @@ export default function NewOrderPage() {
     setSubmitting(true);
     setError(null);
     try {
+      if (user) {
+        const session = await refreshBrowserSession();
+        if (session === "signed-out") {
+          throw new Error("登入已過期，請重新登入後再送出訂單。");
+        }
+      }
       let orderId = createdOrderId;
       if (!orderId) {
         const uploaded = [];
         for (const plate of plates) {
-          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork") });
+          uploaded.push({ id: plate.id, file: plate.file, presign: await presignAndUpload(plate.file, "artwork", Boolean(user)) });
         }
         const primaryUpload = uploaded[0];
         if (!primaryUpload?.presign.objectKey) throw new Error("無法準備上傳。");
         if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
         const orderResponse = await fetch("/api/orders", {
           method: "POST",
+          credentials: "include",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             paperSize: parsedQuote.value.paperSize,
@@ -425,6 +438,7 @@ export default function NewOrderPage() {
               contentType: contentTypeForUpload(item.file, "artwork"),
               sizeBytes: item.file.size,
               objectKey: item.presign.objectKey,
+              uploadGrant: item.presign.headers?.["x-upload-grant"],
             })),
             fulfillmentMethod,
             fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
@@ -446,6 +460,7 @@ export default function NewOrderPage() {
       }
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
+        credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ orderId, method: checkoutMethod }),
       });
@@ -843,7 +858,7 @@ export default function NewOrderPage() {
           ) : (
             <p className="border-t border-white/35 pt-4 text-2xl font-black">合計 —</p>
           )}
-          {error ? <p className="text-sm font-bold">{error}</p> : null}
+          {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
           {!stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
           <div className="grid gap-3">
             <Button

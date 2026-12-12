@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 
+import { rememberAuthCookies } from "@/lib/auth-cookies";
 import { adminEmails, integrationStatus } from "@/lib/env";
 import { json } from "@/lib/http";
 import { getOrderRepository } from "@/lib/orders-repo";
@@ -169,14 +170,18 @@ async function userFromCookies(
       setAll(cookiesToSet) {
         // An expired access token is refreshed here. The new cookies must be on
         // this response, or the next upload sees no session and rejects the key.
-        if (!cookieStore) return;
-        try {
+        let persisted = cookieStore != null;
+        if (cookieStore) {
           for (const cookie of cookiesToSet) {
-            cookieStore.set(cookie.name, cookie.value, cookie.options);
+            try {
+              cookieStore.set(cookie.name, cookie.value, cookie.options);
+            } catch (error) {
+              persisted = false;
+              console.error("auth cookie refresh failed", error instanceof Error ? error.message : "unknown");
+            }
           }
-        } catch (error) {
-          console.error("auth cookie refresh failed", error instanceof Error ? error.message : "unknown");
         }
+        if (!persisted) rememberAuthCookies(request, cookiesToSet);
       },
     },
   });
