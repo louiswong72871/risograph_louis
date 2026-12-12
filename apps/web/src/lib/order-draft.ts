@@ -8,7 +8,7 @@ const STORE = "drafts";
 const POINTER = "risograph-order-draft";
 export const DRAFT_LIFETIME_MS = 60 * 60 * 1000;
 
-const COPY_QUANTITIES = [10, 50, 100] as const;
+type CopyQuantity = 10 | 50 | 100;
 const GENERIC_BLOB_TYPES = new Set([
   "",
   "application/octet-stream",
@@ -34,7 +34,7 @@ export type OrderDraft = {
   customHeight: string;
   inkColorCount: 1 | 2 | 3;
   selectedColors: InkColorId[];
-  copyQuantity: (typeof COPY_QUANTITIES)[number];
+  copyQuantity: CopyQuantity;
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
   fulfillAtLocal: string;
@@ -48,7 +48,7 @@ export type OrderDraftInput = {
   customHeight: string;
   inkColorCount: 1 | 2 | 3;
   selectedColors: readonly InkColorId[];
-  copyQuantity: (typeof COPY_QUANTITIES)[number];
+  copyQuantity: CopyQuantity;
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
   fulfillAtLocal: string;
@@ -238,7 +238,7 @@ function isOrderablePaper(value: unknown): value is OrderablePaperSize {
   return typeof value === "string" && (ORDERABLE_PAPER_SIZES as readonly string[]).includes(value);
 }
 
-function isCopyQuantity(value: unknown): value is (typeof COPY_QUANTITIES)[number] {
+function isCopyQuantity(value: unknown): value is CopyQuantity {
   return value === 10 || value === 50 || value === 100;
 }
 

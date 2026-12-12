@@ -1,3 +1,7 @@
+import { revalidateTag, unstable_cache } from "next/cache";
+import { cache } from "react";
+
+import { STUDIO_TAGLINE } from "@/lib/brand";
 import {
   DEFAULT_SITE_COPY,
   isSiteContentKey,
@@ -13,6 +17,9 @@ import {
   type SiteContentStoreOptions,
 } from "@/lib/site-content-store";
 
+const SITE_CONTENT_CACHE_TAG = "rs-site-content";
+const PUBLISHED_COPY_REVALIDATE_SECONDS = 300;
+
 export type AdminSiteContent = {
   defaults: Record<SiteContentKey, string>;
   saved: Partial<Record<SiteContentKey, string>>;
@@ -22,18 +29,39 @@ export type AdminSiteContent = {
 
 export type SiteContentResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
+async function readPublishedSiteCopyFromStore(
+  repo?: SiteContentRepository,
+  options?: SiteContentStoreOptions,
+): Promise<Record<SiteContentKey, string>> {
+  const rows = await (repo ?? getSiteContentRepository(options)).list();
+  return resolveSiteCopy(savedMap(rows));
+}
+
+const readCachedPublishedSiteCopy = unstable_cache(
+  async () => readPublishedSiteCopyFromStore(),
+  ["rs-published-site-copy", STUDIO_TAGLINE],
+  { tags: [SITE_CONTENT_CACHE_TAG], revalidate: PUBLISHED_COPY_REVALIDATE_SECONDS },
+);
+
+const readPublishedSiteCopyCached = cache(async () => readCachedPublishedSiteCopy());
+
 export async function readPublishedSiteCopy(
   repo?: SiteContentRepository,
   options?: SiteContentStoreOptions,
 ): Promise<Record<SiteContentKey, string>> {
   try {
-    const rows = await (repo ?? getSiteContentRepository(options)).list();
-    return resolveSiteCopy(savedMap(rows));
+    if (repo || options) return await readPublishedSiteCopyFromStore(repo, options);
+    return await readPublishedSiteCopyCached();
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "read failed";
     console.error("rs_site_content read failed", message);
     return { ...DEFAULT_SITE_COPY };
   }
+}
+
+function invalidatePublishedSiteCopy(repo?: SiteContentRepository, options?: SiteContentStoreOptions) {
+  if (repo || options) return;
+  revalidateTag(SITE_CONTENT_CACHE_TAG, { expire: 0 });
 }
 
 export async function readAdminSiteContent(
@@ -70,6 +98,7 @@ export async function saveSiteContent(
   const store = repo ?? getSiteContentRepository(options);
   try {
     await store.upsert(record.key, valid.body, updatedBy);
+    invalidatePublishedSiteCopy(repo, options);
     return { ok: true, data: await readAdminSiteContent(store) };
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "儲存失敗。";
@@ -89,6 +118,7 @@ export async function restoreSiteContent(
   const store = repo ?? getSiteContentRepository(options);
   try {
     await store.delete(key);
+    invalidatePublishedSiteCopy(repo, options);
     return { ok: true, data: await readAdminSiteContent(store) };
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "還原失敗。";

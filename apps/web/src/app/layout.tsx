@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { SiteHeader } from "@/components/site-header";
 import { StudioProvider } from "@/components/studio-provider";
+import { readPublicConfig } from "@/lib/public-config";
 import { readPublishedSiteCopy } from "@/lib/site-content";
 
 import "./globals.css";
@@ -37,10 +38,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const copy = await readPublishedSiteCopy();
+  const publicConfig = readPublicConfig(copy.studio_name);
   return (
     <html lang="zh-Hant" className={`${noto.variable} ${archivo.variable} h-full`}>
       <body className="flex min-h-full flex-col antialiased">
-        <StudioProvider>
+        <StudioProvider initialConfig={publicConfig}>
           <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-card focus:p-4">
             跳至主要內容
           </a>

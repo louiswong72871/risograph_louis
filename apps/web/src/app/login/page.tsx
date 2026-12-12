@@ -14,7 +14,7 @@ import { mapSupabaseAuthError, messageForLoginAuthError } from "@/lib/login-auth
 import {
   MEMBER_DATA_NOTICE,
   MEMBER_DATA_NOTICE_CONFIRMATION,
-  canStartLogin,
+  canStartRegister,
 } from "@/lib/login-data-notice";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
@@ -68,12 +68,16 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const canSignIn = canStartLogin(noticeAccepted);
+  const canRegister = canStartRegister(noticeAccepted);
   const isRegister = formMode === "register";
   const isForgot = formMode === "forgot";
   const title = isSetPassword ? "設定新密碼" : isRegister ? "註冊會員" : isForgot ? "重設密碼" : "會員登入";
 
   function changeMode(next: typeof formMode) {
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setFormMode(next);
     setPassword("");
     setError(null);
@@ -97,7 +101,10 @@ function LoginForm() {
   }
 
   async function chooseDemo() {
-    if (!canStartLogin(noticeAccepted)) return;
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setPending(true);
     setError(null);
     setInfo(null);
@@ -122,7 +129,10 @@ function LoginForm() {
   }
 
   async function signInWithGoogle() {
-    if (!canStartLogin(noticeAccepted)) return;
+    if (pending) {
+      setError("正在處理，請稍候。");
+      return;
+    }
     setError(null);
     setInfo(null);
     setPending(true);
@@ -144,7 +154,7 @@ function LoginForm() {
   }
 
   async function signUpWithEmail() {
-    if (!canStartLogin(noticeAccepted)) return;
+    if (!canStartRegister(noticeAccepted)) return;
     setPending(true);
     setError(null);
     setInfo(null);
@@ -183,7 +193,6 @@ function LoginForm() {
   }
 
   async function signInWithEmail() {
-    if (!canStartLogin(noticeAccepted)) return;
     setPending(true);
     setError(null);
     setInfo(null);
@@ -288,7 +297,14 @@ function LoginForm() {
         ) : null}
         <form className="grid gap-4" onSubmit={(event) => {
           event.preventDefault();
-          if (pending) return;
+          if (pending) {
+            setError("正在處理，請稍候。");
+            return;
+          }
+          if (isRegister && !canRegister) {
+            setError("請先勾選會員資料用途，才能建立帳號。");
+            return;
+          }
           if (isSetPassword) void saveNewPassword();
           else if (isForgot) void requestPasswordReset();
           else if (isRegister) void signUpWithEmail();
@@ -315,13 +331,15 @@ function LoginForm() {
                   value={email} onChange={(event) => setEmail(event.target.value)} />
               </div>
               {!isForgot ? (
+                <div className="grid gap-2">
+                  <Label htmlFor="login-password">密碼</Label>
+                  <Input id="login-password" type="password" required
+                    autoComplete={isRegister ? "new-password" : "current-password"}
+                    value={password} onChange={(event) => setPassword(event.target.value)} />
+                </div>
+              ) : null}
+              {isRegister ? (
                 <>
-                  <div className="grid gap-2">
-                    <Label htmlFor="login-password">密碼</Label>
-                    <Input id="login-password" type="password" required
-                      autoComplete={isRegister ? "new-password" : "current-password"}
-                      value={password} onChange={(event) => setPassword(event.target.value)} />
-                  </div>
                   <details className="text-sm leading-6">
                     <summary className="cursor-pointer font-bold">會員資料用途</summary>
                     <p className="mt-2">{MEMBER_DATA_NOTICE}</p>
@@ -337,34 +355,34 @@ function LoginForm() {
               ) : null}
             </>
           )}
-          <Button type="submit" disabled={pending || (!isSetPassword && !isForgot && !canSignIn)}>
+          <Button type="submit" aria-busy={pending}>
             {isSetPassword ? "儲存新密碼" : isRegister ? "建立帳號" : isForgot ? "寄出重設連結" : "登入"}
           </Button>
         </form>
 
         {!isSetPassword && formMode === "login" ? (
           <div className="grid gap-3">
-            <Button type="button" variant="outline" disabled={pending || !canSignIn}
+            <Button type="button" variant="outline" aria-busy={pending}
               onClick={() => void signInWithGoogle()}>
               <GoogleMark className="size-4 shrink-0" />
               使用 Google 登入
             </Button>
             <div className="flex flex-wrap justify-between gap-3 text-sm font-bold">
-              <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending}
+              <button type="button" className="min-h-11 underline underline-offset-4"
                 onClick={() => changeMode("forgot")}>忘記密碼</button>
-              <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending}
+              <button type="button" className="min-h-11 underline underline-offset-4"
                 onClick={() => changeMode("register")}>註冊會員</button>
             </div>
           </div>
         ) : null}
         {!isSetPassword && formMode !== "login" ? (
           <button type="button" className="min-h-11 justify-self-start text-sm font-bold underline underline-offset-4"
-            disabled={pending} onClick={() => changeMode("login")}>返回登入</button>
+            onClick={() => changeMode("login")}>返回登入</button>
         ) : null}
         {config?.demoMode && !isSetPassword && formMode === "login" ? (
           <div className="grid gap-2 border-t border-foreground/20 pt-4">
             <p className="text-sm leading-6">本機示範可使用測試顧客身分。</p>
-            <Button type="button" variant="outline" disabled={pending || !canSignIn}
+            <Button type="button" variant="outline" aria-busy={pending}
               onClick={() => void chooseDemo()}>以示範顧客進入</Button>
           </div>
         ) : null}

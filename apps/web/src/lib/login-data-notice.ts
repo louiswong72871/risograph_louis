@@ -3,6 +3,6 @@ export const MEMBER_DATA_NOTICE =
 
 export const MEMBER_DATA_NOTICE_CONFIRMATION = "我已閱讀並明白上述資料收集用途。";
 
-export function canStartLogin(noticeAccepted: boolean): boolean {
+export function canStartRegister(noticeAccepted: boolean): boolean {
   return noticeAccepted;
 }

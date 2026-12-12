@@ -116,10 +116,20 @@ export default function MemberPage() {
               地址
               <Input id="member-address" value={address} onChange={(event) => setAddress(event.target.value)} />
             </label>
-            <Button type="button" disabled={savingProfile} onClick={() => void saveProfile()}>
+            <Button
+              type="button"
+              aria-busy={savingProfile}
+              onClick={() => {
+                if (savingProfile) {
+                  setProfileMessage("正在儲存，請稍候。");
+                  return;
+                }
+                void saveProfile();
+              }}
+            >
               {savingProfile ? "儲存中…" : "儲存資料"}
             </Button>
-            {profileMessage ? <p className="text-sm">{profileMessage}</p> : null}
+            {profileMessage ? <p role="status" className="text-sm">{profileMessage}</p> : null}
             </div>
           </CardContent>
         </Card>

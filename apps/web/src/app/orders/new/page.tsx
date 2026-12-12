@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RisoDrop } from "@/components/riso-drop";
 import { MemberAuthForm } from "@/components/member-auth-form";
@@ -148,7 +148,7 @@ type PreparedPlate = {
   presign: Awaited<ReturnType<typeof presignAndUpload>>;
 };
 
-const LEAVE_ORDER_MESSAGE = "你正在離開這次下單。尚未完成的安排會消失。";
+const LEAVE_ORDER_MESSAGE = "你正在離開這次下單。規格、交收和稿件會留在這個瀏覽器 1 小時，回來後可接續。";
 const ORDER_PAYMENT_GUARD = { rsOrderPayment: true };
 
 function isOrderPaymentGuard(state: unknown) {
@@ -207,6 +207,7 @@ export default function NewOrderPage() {
   const retainDraft = useRef(true);
   const lockedOrderKey = useRef<string | null>(null);
   const draftQueue = useRef(Promise.resolve());
+  const draftSerial = useRef(0);
   const allowLeave = useRef(false);
 
   const fulfillAddress = editedFulfillAddress ?? user?.address?.trim() ?? "";
@@ -281,19 +282,16 @@ export default function NewOrderPage() {
     fulfillAddress.trim(),
     fulfillmentMethod === "mail" ? "mail" : fulfillAtLocal,
   ].join("\n");
-  if (lockedOrderKey.current && lockedOrderKey.current !== orderKey) {
-    lockedOrderKey.current = null;
-    retainDraft.current = true;
-  }
 
-  function enqueueDraft(task: () => Promise<void>) {
+  const enqueueDraft = useCallback((task: () => Promise<void>) => {
     const run = draftQueue.current.then(task, task);
     draftQueue.current = run.then(() => undefined, () => undefined);
     return run;
-  }
+  }, []);
 
-  function currentDraftInput() {
-    return {
+  const persistDraftNow = useCallback(async () => {
+    const serial = ++draftSerial.current;
+    const snapshot = {
       paperSize,
       customWidth,
       customHeight,
@@ -306,19 +304,20 @@ export default function NewOrderPage() {
       phase,
       artwork: artworkFiles,
     };
-  }
-
-  async function persistDraftNow() {
-    const snapshot = currentDraftInput();
     await enqueueDraft(async () => {
-      if (!retainDraft.current) return;
+      if (serial !== draftSerial.current || !retainDraft.current) return;
       if (!orderDraftHasChoices(snapshot)) {
         await clearOrderDraft();
         return;
       }
       await saveOrderDraft(snapshot);
     });
-  }
+  }, [artworkFiles, copyQuantity, customHeight, customWidth, editedFulfillAddress, enqueueDraft, fulfillAtLocal, fulfillmentMethod, inkColorCount, paperSize, phase, selectedColors]);
+
+  const persistDraft = useRef<(() => Promise<void>)>(async () => undefined);
+  useEffect(() => {
+    persistDraft.current = persistDraftNow;
+  }, [persistDraftNow]);
 
   const artworkReady =
     parsedQuote.ok &&
@@ -343,8 +342,7 @@ export default function NewOrderPage() {
       const file = artworkFiles[id];
       return file ? [{ id, file }] : [];
     });
-    let promise!: Promise<PreparedPlate[]>;
-    promise = (async () => {
+    const promise = (async () => {
       const session = await refreshBrowserSession();
       if (session === "signed-out") throw new Error("登入已過期，請重新登入後再送出訂單。");
       const uploaded: PreparedPlate[] = [];
@@ -373,6 +371,8 @@ export default function NewOrderPage() {
     const current = orderTask.current;
     if (current?.key === key) return current.promise;
     const inputs = orderInputs;
+    // The task compares itself with this promise after the first await.
+    // eslint-disable-next-line prefer-const
     let promise!: Promise<string>;
     promise = (async () => {
       const uploaded = await ensureUploads();
@@ -494,7 +494,11 @@ export default function NewOrderPage() {
       }
       if (next.origin === window.location.origin && next.pathname === window.location.pathname) return;
       if (window.confirm(LEAVE_ORDER_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
         allowLeave.current = true;
+        const href = anchor.href;
+        void persistDraft.current().then(() => window.location.assign(href)).catch(() => window.location.assign(href));
         return;
       }
       event.preventDefault();
@@ -504,7 +508,7 @@ export default function NewOrderPage() {
       if (allowLeave.current) return;
       if (window.confirm(LEAVE_ORDER_MESSAGE)) {
         allowLeave.current = true;
-        history.back();
+        void persistDraft.current().then(() => history.back()).catch(() => history.back());
         return;
       }
       history.pushState(ORDER_PAYMENT_GUARD, "");
@@ -551,17 +555,20 @@ export default function NewOrderPage() {
   }, []);
 
   useEffect(() => {
+    if (!lockedOrderKey.current || lockedOrderKey.current === orderKey) return;
+    lockedOrderKey.current = null;
+    retainDraft.current = true;
+  }, [orderKey]);
+
+  useEffect(() => {
     if (!draftHydrated) return;
-    const timer = window.setTimeout(() => {
-      void persistDraftNow().catch(() => undefined);
-    }, 200);
-    const onHide = () => {
-      void persistDraftNow().catch(() => undefined);
-    };
-    window.addEventListener("pagehide", onHide);
+    const save = () => { void persistDraft.current().catch(() => undefined); };
+    const timer = window.setTimeout(save, 200);
+    window.addEventListener("pagehide", save);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pagehide", save);
+      save();
     };
   }, [draftHydrated, paperSize, customWidth, customHeight, inkColorCount, selectedColors, copyQuantity, artworkFiles, fulfillmentMethod, editedFulfillAddress, fulfillAtLocal, phase]);
 
