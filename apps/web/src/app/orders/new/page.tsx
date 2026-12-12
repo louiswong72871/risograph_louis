@@ -221,7 +221,6 @@ export default function NewOrderPage() {
     checkoutMethod: "stripe",
   };
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
-  const paymeCheckoutReady = canStartCheckout({ ...draft, checkoutMethod: "payme" }, paymeReady);
 
   useEffect(() => {
     currentSectionRef.current = currentSection;
@@ -523,6 +522,27 @@ export default function NewOrderPage() {
     scrollerRef.current?.scrollTo({ top: 0 });
   }
 
+  function beginCheckout(checkoutMethod: CheckoutMethod) {
+    if (loading) {
+      setError("正在確認登入狀態，請再按一次。");
+      return;
+    }
+    if (!user) {
+      setPhase("account");
+      setError("請先登入或註冊，才能建立訂單。");
+      scrollerRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+    const ready = canStartCheckout({ ...draft, checkoutMethod }, paymeReady);
+    if (!ready.ok) {
+      setPhase("account");
+      setError(ready.error);
+      scrollerRef.current?.scrollTo({ top: 0 });
+      return;
+    }
+    void submit(checkoutMethod);
+  }
+
   return (
     <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
       <div
@@ -587,6 +607,15 @@ export default function NewOrderPage() {
               ) : (
                 <MemberAuthForm inline returnTo="/orders/new" />
               )}
+              {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
+              {!user && !error ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
+              {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
+              <Button type="button" size="lg" className="w-full rounded-none" disabled={submitting} onClick={() => beginCheckout("stripe")}>
+                {submitting ? "送出中…" : "Stripe 付款"}
+              </Button>
+              <Button type="button" size="lg" variant="outline" className="w-full rounded-none" disabled={submitting} onClick={() => beginCheckout("payme")}>
+                {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
+              </Button>
             </div>
           </section>
         ) : null}
@@ -886,15 +915,15 @@ export default function NewOrderPage() {
             </>
           ) : (
             <>
-              {!user ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
+              {!user && !error ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
               {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
               <div className="grid gap-3">
                 <Button
                   type="button"
                   size="lg"
                   className="w-full rounded-none"
-                  disabled={submitting || loading || !user || !stripeReady.ok}
-                  onClick={() => void submit("stripe")}
+                  disabled={submitting}
+                  onClick={() => beginCheckout("stripe")}
                 >
                   {submitting ? "送出中…" : "Stripe 付款"}
                 </Button>
@@ -903,8 +932,8 @@ export default function NewOrderPage() {
                   size="lg"
                   variant="outline"
                   className="w-full rounded-none border-foreground bg-foreground text-background hover:bg-foreground/90 hover:text-background"
-                  disabled={submitting || loading || !user || !paymeCheckoutReady.ok}
-                  onClick={() => void submit("payme")}
+                  disabled={submitting}
+                  onClick={() => beginCheckout("payme")}
                 >
                   {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
                 </Button>
