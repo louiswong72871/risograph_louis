@@ -103,7 +103,16 @@ async function presignAndUpload(file: File, kind: "artwork" | "proof") {
       headers: presign.headers,
       body: file,
     });
-    if (!uploadResponse.ok) throw new Error(kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。");
+    if (!uploadResponse.ok) {
+      let detail = kind === "proof" ? "完稿預覽上傳失敗。" : "檔案上傳失敗。";
+      try {
+        const body = (await uploadResponse.json()) as { error?: string };
+        if (body.error) detail = body.error;
+      } catch {
+        // Keep the generic message when the response has no JSON error.
+      }
+      throw new Error(detail);
+    }
   }
   return presign;
 }
