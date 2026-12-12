@@ -110,6 +110,20 @@ export function buildObjectKey(userId: string, safeFileName: string, objectId: s
   return `orders/${userId}/${objectId}-${safeFileName}`;
 }
 
+/** Browsers reject fetch headers that contain characters outside ISO-8859-1. */
+export function encodeObjectKeyHeader(objectKey: string): string {
+  return encodeURIComponent(objectKey);
+}
+
+export function decodeObjectKeyHeader(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 export function objectKeyBelongsToUser(objectKey: string, userId: string): boolean {
   if (!USER_ID_PATTERN.test(userId)) return false;
   const prefix = `orders/${userId}/`;
