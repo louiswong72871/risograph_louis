@@ -1,4 +1,5 @@
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_UPLOAD_ERROR = "檔案不可超過 20 MB。";
 
 export type UploadKind = "artwork" | "proof";
 
@@ -73,7 +74,7 @@ export function validateUploadRequest(
     return { ok: false, error: "檔案大小不正確。" };
   }
   if (input.sizeBytes > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: "檔案不可超過 20 MB。" };
+    return { ok: false, error: MAX_UPLOAD_ERROR };
   }
 
   const baseName = input.fileName.replace(/\\/g, "/").split("/").pop() ?? "";
@@ -117,11 +118,17 @@ export function encodeObjectKeyHeader(objectKey: string): string {
 
 export function decodeObjectKeyHeader(value: string | null): string | null {
   if (!value) return null;
+  if (value.startsWith("orders/")) return value;
   try {
-    return decodeURIComponent(value);
+    const decoded = decodeURIComponent(value);
+    return decoded.startsWith("orders/") ? decoded : null;
   } catch {
     return null;
   }
+}
+
+export function uploadUrlFor(path: "/api/uploads" | "/api/uploads/demo", objectKey: string): string {
+  return `${path}?objectKey=${encodeObjectKeyHeader(objectKey)}`;
 }
 
 export function objectKeyBelongsToUser(objectKey: string, userId: string): boolean {

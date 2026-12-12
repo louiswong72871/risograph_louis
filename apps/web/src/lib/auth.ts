@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 
 import { adminEmails, integrationStatus } from "@/lib/env";
@@ -154,13 +155,28 @@ async function userFromCookies(
   url: string,
   anonKey: string,
 ): Promise<{ id: string; email: string; displayName: string } | null> {
+  let cookieStore: Awaited<ReturnType<typeof cookies>> | null = null;
+  try {
+    cookieStore = await cookies();
+  } catch {
+    cookieStore = null;
+  }
   const supabase = createServerClient(url, anonKey, {
     cookies: {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll() {
-        // Authorization reads the existing cookie. Refresh happens in /auth/callback.
+      setAll(cookiesToSet) {
+        // An expired access token is refreshed here. The new cookies must be on
+        // this response, or the next upload sees no session and rejects the key.
+        if (!cookieStore) return;
+        try {
+          for (const cookie of cookiesToSet) {
+            cookieStore.set(cookie.name, cookie.value, cookie.options);
+          }
+        } catch (error) {
+          console.error("auth cookie refresh failed", error instanceof Error ? error.message : "unknown");
+        }
       },
     },
   });
