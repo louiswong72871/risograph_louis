@@ -83,15 +83,23 @@ export default function AdminHomePage() {
     };
   }, [loading, user]);
 
-  if (!loading && user?.role !== "admin") {
+  if (loading) {
+    return <main className="mx-auto max-w-lg px-6 py-12" role="status">正在確認店務權限…</main>;
+  }
+
+  if (user?.role !== "admin") {
     return (
       <main className="mx-auto max-w-lg px-6 py-12">
         <Card>
           <CardContent className="grid gap-4 pt-5">
             <PngFrame alt="店務看板" className="aspect-[4/3]" />
-            <Button asChild>
-              <Link href="/login">登入</Link>
-            </Button>
+            {user ? (
+              <p role="status">此帳戶沒有店務權限。</p>
+            ) : (
+              <Button asChild>
+                <Link href="/login?next=%2Fadmin">登入</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       </main>

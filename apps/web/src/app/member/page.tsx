@@ -17,7 +17,7 @@ import { formatHkd } from "@/lib/money";
 import type { Order } from "@/lib/types";
 
 export default function MemberPage() {
-  const { user, loading, refresh } = useStudio();
+  const { user, loading, refresh, logout } = useStudio();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -92,7 +92,12 @@ export default function MemberPage() {
       {user ? (
         <Card>
           <CardHeader>
-            <CardTitle>{user.displayName}</CardTitle>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+              {user.displayName}
+              <Button type="button" variant="outline" size="sm" onClick={() => void logout()}>
+                登出
+              </Button>
+            </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
             <PngFrame alt={`${user.displayName}的會員`} className="aspect-square" />

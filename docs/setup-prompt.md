@@ -14,4 +14,6 @@
 
 本機秘密放在 `apps/web/.env.local`。Vercel 使用其專案的伺服器環境變數。Supabase service role、R2 金鑰、Resend key 與實際 PayMe 收款連結均由伺服器持有。示範模式清楚標示，正式寄信只使用已驗證的 Resend 寄件身分。
 
+會員重設密碼使用 Supabase Auth 的恢復連結。Resend 寄送透過共用 Supabase 專案的 Custom SMTP 設定，需先在 Resend 驗證寄件網域，並在確認共用專案的寄信影響後再設定。以實際測試帳戶驗收收信和重設回程。 [Supabase 與 Resend 整合](https://supabase.com/partners/resend)
+
 部署、遠端設定及資料庫結構變更要等獲得該步的授權。沿用 `apps/mobile`，其開發 API 網址使用電腦區網 IP。現有 n8n 流程維持停用。

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -319,18 +320,14 @@ export default function NewOrderPage() {
     maybeAdvance("quantity", isQuantitySectionComplete(quantity));
   }
 
-  function chooseArtwork(id: InkColorId, file: File | null) {
-    const nextFiles = { ...artworkFiles };
-    if (file) nextFiles[id] = file;
-    else delete nextFiles[id];
+  function chooseArtwork(id: InkColorId, file: File): string | null {
+    const checked = validateUploadRequest(artworkInput(file));
+    if (!checked.ok) return checked.error;
+    const nextFiles = { ...artworkFiles, [id]: file };
     setArtworkFiles(nextFiles);
-    if (file) {
-      const checked = validateUploadRequest(artworkInput(file));
-      setError(checked.ok ? null : checked.error);
-    } else {
-      setError(null);
-    }
+    setError(null);
     maybeAdvance("artwork", isArtworkSectionComplete(selectedColors, artworkByColorFromFiles(nextFiles)));
+    return null;
   }
 
   function chooseFulfillment(method: FulfillmentMethod) {
@@ -508,27 +505,28 @@ export default function NewOrderPage() {
               {PAPER_OPTIONS.map((item) => {
                 const selected = paperSize === item.size;
                 return (
-                  <button
-                    key={item.size}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => choosePaper(item.size)}
-                    className="flex min-h-0 w-full flex-col items-center gap-3 bg-transparent p-0 text-center"
-                  >
-                    <span
-                      className={`relative block w-full max-h-full min-h-36 aspect-[1600/1122] sm:min-h-44 ${selected ? "border-2 border-primary" : "border-2 border-transparent"}`}
+                  <RisoDrop key={item.size} active={selected} contentClassName="h-full">
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => choosePaper(item.size)}
+                      className={`flex h-full min-h-0 w-full flex-col items-center gap-3 border-2 bg-card px-1 pb-2 text-center ${selected ? "border-primary" : "border-foreground"}`}
                     >
-                      <Image
-                        src={item.src}
-                        alt={item.alt}
-                        fill
-                        unoptimized
-                        sizes="(min-width: 1024px) 20vw, 45vw"
-                        className="object-contain"
-                      />
-                    </span>
-                    <span className={`text-base font-black ${selected ? "text-primary" : ""}`}>{item.label}</span>
-                  </button>
+                      <span
+                        className="relative block aspect-[1600/1122] min-h-36 w-full sm:min-h-44"
+                      >
+                        <Image
+                          src={item.src}
+                          alt={item.alt}
+                          fill
+                          unoptimized
+                          sizes="(min-width: 1024px) 20vw, 45vw"
+                          className="object-contain"
+                        />
+                      </span>
+                      <span className={`text-base font-black ${selected ? "text-primary" : ""}`}>{item.label}</span>
+                    </button>
+                  </RisoDrop>
                 );
               })}
             </div>
@@ -577,41 +575,43 @@ export default function NewOrderPage() {
             {INK_COLOR_COUNTS.map((count) => {
               const selected = inkColorCount === count;
               return (
-                <button
-                  key={count}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => changeInkCount(count)}
-                  className={`min-h-14 border-2 px-4 text-base font-black ${
-                    selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
-                  }`}
-                >
-                  {count} 色
-                </button>
+                <RisoDrop key={count} active={selected}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => changeInkCount(count)}
+                    className={`min-h-14 w-full border-2 px-4 text-base font-black ${
+                      selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
+                    }`}
+                  >
+                    {count} 色
+                  </button>
+                </RisoDrop>
               );
             })}
           </div>
           <p className="mt-4 text-sm font-medium">
             已選 {selectedColors.length} 色，最多 {inkColorCount} 色。
           </p>
-          <div className="mt-5 grid grid-cols-2 gap-0 sm:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {INK_COLORS.map((color) => {
               const selected = selectedColors.includes(color.id);
               return (
-                <button
-                  key={color.id}
-                  type="button"
-                  aria-pressed={selected}
-                  aria-label={`${color.classic} ${color.name} ${color.hex}`}
-                  onClick={() => toggleColor(color.id)}
-                  className="relative aspect-square min-h-[7rem] text-center text-lg font-black"
-                  style={{ backgroundColor: color.hex, color: color.label }}
-                >
-                  {selected ? (
-                    <span className="absolute inset-2 border-2 border-white/90" aria-hidden />
-                  ) : null}
-                  <span className="relative">{color.name}</span>
-                </button>
+                <RisoDrop key={color.id} active={selected}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={`${color.classic} ${color.name} ${color.hex}`}
+                    onClick={() => toggleColor(color.id)}
+                    className="relative aspect-square min-h-[7rem] w-full text-center text-lg font-black"
+                    style={{ backgroundColor: color.hex, color: color.label }}
+                  >
+                    {selected ? (
+                      <span className="absolute inset-2 border-2 border-white/90" aria-hidden />
+                    ) : null}
+                    <span className="relative">{color.name}</span>
+                  </button>
+                </RisoDrop>
               );
             })}
           </div>
@@ -634,7 +634,7 @@ export default function NewOrderPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => chooseQuantity(quantity)}
-                    className={`flex min-h-[11rem] w-full flex-col items-start bg-card p-5 text-left ${selected ? "border-2 border-primary bg-primary text-primary-foreground" : "border-2 border-foreground"}`}
+                    className={`flex min-h-[11rem] w-full flex-col items-start border-2 p-5 text-left ${selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"}`}
                   >
                     <span className="flex items-baseline gap-2">
                       <span className="text-4xl font-black leading-none">{quantity}</span>
@@ -669,29 +669,16 @@ export default function NewOrderPage() {
             <p className="text-sm font-medium">請先在上一節選好專色，再為每個顏色上傳稿件。</p>
           ) : (
             <div className="grid gap-4">
-              {artworkSlots.map((slot) => {
-                const file = artworkFiles[slot.id];
-                return (
-                  <label
-                    key={slot.id}
-                    className="grid gap-2 border-2 border-foreground bg-card px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                  >
-                    <span className="text-base font-black">稿件 · {slot.name}</span>
-                    <span className="flex flex-wrap items-center gap-3">
-                      <span className="text-sm font-medium">{file ? file.name : "選擇稿件"}</span>
-                      <Input
-                        type="file"
-                        accept=".pdf,.ai,application/pdf,application/postscript,application/illustrator"
-                        className="max-w-xs cursor-pointer border-0 bg-transparent p-0 shadow-none ring-0"
-                        onChange={(event) => {
-                          chooseArtwork(slot.id, event.target.files?.[0] ?? null);
-                        }}
-                      />
-                    </span>
-                  </label>
-                );
-              })}
-              <p className="text-sm font-medium">每個專色一份 PDF 或 Adobe Illustrator（.ai）。</p>
+              {artworkSlots.map((slot) => (
+                <ArtworkDropZone
+                  key={slot.id}
+                  inkName={slot.name}
+                  file={artworkFiles[slot.id]}
+                  disabled={submitting}
+                  onSelect={(file) => chooseArtwork(slot.id, file)}
+                />
+              ))}
+              <p className="text-sm font-medium">每個專色一份 PDF 或 Adobe Illustrator（.ai），每份最多 20 MB。</p>
             </div>
           )}
         </section>
@@ -703,42 +690,23 @@ export default function NewOrderPage() {
         >
           <SectionHeading title="交收。選擇方式和時間。" />
           <div className="grid gap-3 sm:grid-cols-3">
-            <button
-              type="button"
-              aria-pressed={fulfillmentMethod === "pickup"}
-              onClick={() => chooseFulfillment("pickup")}
-              className={`min-h-14 border-2 px-4 text-base font-black ${
-                fulfillmentMethod === "pickup"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-foreground bg-card"
-              }`}
-            >
-              到店自取
-            </button>
-            <button
-              type="button"
-              aria-pressed={fulfillmentMethod === "meetup"}
-              onClick={() => chooseFulfillment("meetup")}
-              className={`min-h-14 border-2 px-4 text-base font-black ${
-                fulfillmentMethod === "meetup"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-foreground bg-card"
-              }`}
-            >
-              面交
-            </button>
-            <button
-              type="button"
-              aria-pressed={fulfillmentMethod === "mail"}
-              onClick={() => chooseFulfillment("mail")}
-              className={`min-h-14 border-2 px-4 text-base font-black ${
-                fulfillmentMethod === "mail"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-foreground bg-card"
-              }`}
-            >
-              郵寄到地址
-            </button>
+            {(["pickup", "meetup", "mail"] as const).map((method) => {
+              const selected = fulfillmentMethod === method;
+              return (
+                <RisoDrop key={method} active={selected}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => chooseFulfillment(method)}
+                    className={`min-h-14 w-full border-2 px-4 text-base font-black ${
+                      selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
+                    }`}
+                  >
+                    {fulfillmentMethodLabel(method)}
+                  </button>
+                </RisoDrop>
+              );
+            })}
           </div>
           {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
           {fulfillmentMethod === "mail" ? (
@@ -892,6 +860,73 @@ export default function NewOrderPage() {
         </div>
       </aside>
     </main>
+  );
+}
+
+function ArtworkDropZone({
+  inkName,
+  file,
+  disabled,
+  onSelect,
+}: {
+  inkName: string;
+  file?: File;
+  disabled: boolean;
+  onSelect: (file: File) => string | null;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function select(files: FileList) {
+    if (disabled || files.length === 0) return;
+    setError(files.length === 1 ? onSelect(files[0]) : "每個專色一次只能選一份稿件。");
+  }
+
+  return (
+    <div className="grid gap-2">
+      <RisoDrop active={dragging || Boolean(file)}>
+        <button
+          type="button"
+          disabled={disabled}
+          className={`flex min-h-24 w-full cursor-pointer items-center gap-4 border-2 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground disabled:cursor-wait ${
+            dragging ? "border-primary bg-primary/10" : "border-dashed border-foreground bg-card"
+          }`}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+            if (!disabled) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            select(event.dataTransfer.files);
+          }}
+        >
+          <Upload className="pointer-events-none size-5 shrink-0" aria-hidden="true" />
+          <span className="pointer-events-none grid min-w-0 gap-1">
+            <span className="text-base font-black">稿件 · {inkName}</span>
+            {file ? <span className="break-all text-sm font-bold">{file.name}</span> : null}
+            <span className="text-sm">{file ? "點擊或拖放以更換稿件" : "點擊選檔，或將稿件拖到這裡"}</span>
+          </span>
+        </button>
+      </RisoDrop>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,.ai"
+        hidden
+        disabled={disabled}
+        onChange={(event) => {
+          if (event.currentTarget.files) select(event.currentTarget.files);
+          event.currentTarget.value = "";
+        }}
+      />
+      {error ? <p role="alert" className="pt-1 text-sm font-bold text-destructive">{error}</p> : null}
+    </div>
   );
 }
 

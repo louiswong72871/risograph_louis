@@ -5,10 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useStudio } from "@/components/studio-provider";
 import { STUDIO_EN, STUDIO_NAME } from "@/lib/brand";
 import { ORDER_STEP_FLOW_LABEL } from "@/lib/order-steps";
-import { getSiteNavItems, type SiteNavItem } from "@/lib/site-nav";
+import { getSiteNavItems, type SiteNavLink } from "@/lib/site-nav";
 import { cn } from "@/lib/utils";
 
 const FOCUSABLE =
@@ -21,7 +20,6 @@ function getFocusable(root: HTMLElement) {
 }
 
 export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }) {
-  const { user, logout } = useStudio();
   const pathname = usePathname();
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -34,7 +32,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
     setMenuPath(pathname);
     setMenuOpen(false);
   }
-  const items = getSiteNavItems({ pathname, user });
+  const items = getSiteNavItems(pathname);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -109,7 +107,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
           <span className="block truncate text-lg font-black sm:text-xl">{studioName}</span>
         </Link>
         <nav className="hidden flex-wrap items-center justify-end gap-x-1 gap-y-2 text-xs font-black tracking-wide md:flex" aria-label="主要導覽">
-          <NavItems items={items} logout={logout} />
+          <NavItems items={items} />
         </nav>
         <Button
           ref={menuButtonRef}
@@ -155,7 +153,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
               </Button>
             </div>
             <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-4 text-sm font-black tracking-wide" aria-label="主要導覽">
-              <NavItems items={items} logout={logout} stacked onNavigate={closeMenu} />
+              <NavItems items={items} stacked onNavigate={closeMenu} />
             </nav>
           </div>
         </div>
@@ -166,65 +164,28 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
 
 function NavItems({
   items,
-  logout,
   stacked = false,
   onNavigate,
 }: {
-  items: SiteNavItem[];
-  logout: () => void | Promise<void>;
+  items: SiteNavLink[];
   stacked?: boolean;
   onNavigate?: () => void;
 }) {
-  return (
-    <>
-      {items.map((item) => {
-        if (item.kind === "action") {
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={cn("px-2.5 py-1 text-left", stacked && "min-h-11 w-full px-3 py-3")}
-              onClick={() => {
-                onNavigate?.();
-                void logout();
-              }}
-            >
-              {item.label}
-            </button>
-          );
-        }
-
-        if (item.emphasis) {
-          return (
-            <Button key={item.href} asChild size={stacked ? "lg" : "sm"} className={cn(stacked ? "mt-2 w-full" : "ml-1")}>
-              <Link
-                href={item.href}
-                aria-current={item.active ? "page" : undefined}
-                onClick={onNavigate}
-              >
-                {item.label}
-              </Link>
-            </Button>
-          );
-        }
-
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={item.active ? "page" : undefined}
-            onClick={onNavigate}
-            className={cn(
-              item.active ? "bg-primary px-2.5 py-1 text-primary-foreground" : "px-2.5 py-1",
-              stacked && "min-h-11 w-full px-3 py-3",
-            )}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </>
-  );
+  return items.map((item) => (
+    <Link
+      key={item.href}
+      href={item.href}
+      aria-current={item.active ? "page" : undefined}
+      onClick={onNavigate}
+      className={cn(
+        "px-3 py-2 hover:text-[#BC1465]",
+        item.active && "text-[#BC1465]",
+        stacked && "min-h-11 w-full py-3",
+      )}
+    >
+      {item.label}
+    </Link>
+  ));
 }
 
 function MenuGlyph() {
