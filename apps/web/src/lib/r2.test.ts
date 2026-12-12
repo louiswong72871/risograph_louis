@@ -48,14 +48,14 @@ afterEach(() => {
   delete process.env.R2_BUCKET;
 });
 
-describe("native R2 binding", () => {
-  it("does not treat leftover S3 API keys as a configured bucket", () => {
+describe("R2 storage", () => {
+  it("recognizes a complete S3-compatible R2 configuration", () => {
     process.env.R2_ACCOUNT_ID = "account";
     process.env.R2_ACCESS_KEY_ID = "id";
     process.env.R2_SECRET_ACCESS_KEY = "secret";
     process.env.R2_BUCKET = "risograph-prints";
-    expect(isDocumentsBucketBound()).toBe(false);
-    expect(integrationStatus().r2).toBe(false);
+    expect(isDocumentsBucketBound()).toBe(true);
+    expect(integrationStatus().r2).toBe(true);
   });
 
   it("puts, heads, and gets objects through the Worker binding", async () => {

@@ -1,23 +1,13 @@
 "use client";
 
-import { Suspense } from "react";
+import { createBrowserClient } from "@supabase/ssr";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-<<<<<<< HEAD
-import { MemberAuthForm } from "@/components/member-auth-form";
-=======
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 
-import { PngFrame } from "@/components/png-frame";
->>>>>>> origin/main
 import { useStudio } from "@/components/studio-provider";
-import { studioImage } from "@/lib/public-media";
 import { Button } from "@/components/ui/button";
-<<<<<<< HEAD
-=======
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { mapSupabaseAuthError, messageForLoginAuthError } from "@/lib/login-auth-errors";
@@ -27,7 +17,8 @@ import {
   canStartLogin,
 } from "@/lib/login-data-notice";
 import { sameOriginPath } from "@/lib/same-origin-path";
->>>>>>> origin/main
+
+const RESET_EMAIL_MESSAGE = "若此電郵已註冊，請到信箱查看重設連結，並用同一個瀏覽器開啟。";
 
 function GoogleMark({ className }: { className?: string }) {
   return (
@@ -54,33 +45,21 @@ function GoogleMark({ className }: { className?: string }) {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<main className="site-copy py-12">正在載入登入頁…</main>}>
-      <Login />
+    <Suspense fallback={<main className="px-4 py-12">登入</main>}>
+      <LoginForm />
     </Suspense>
   );
 }
 
-function Login() {
+function LoginForm() {
+  const { config, refresh, user } = useStudio();
+  const router = useRouter();
   const search = useSearchParams();
-<<<<<<< HEAD
-  const { user } = useStudio();
-  return (
-    <main className="grid min-h-[calc(100svh-var(--site-header,0px))] md:grid-cols-2">
-      <section className="flex flex-col justify-center px-6 py-10 sm:px-12 md:py-16">
-        <div className="mx-auto grid w-full max-w-md gap-5">
-          <h1 className="misregister text-4xl font-black md:text-5xl">會員</h1>
-          {user ? <div className="grid gap-4 border-y border-foreground/30 py-6"><p className="break-all">已登入 {user.displayName}</p><Button asChild className="w-fit text-foreground"><Link href="/member">前往會員頁</Link></Button></div> : <MemberAuthForm returnTo={search.get("next") ?? "/member"} initialError={Boolean(search.get("error"))} />}
-          <Link href="/orders/new" className="w-fit py-2 text-sm font-bold underline underline-offset-4">前往下單</Link>
-        </div>
-      </section>
-      <div className="relative hidden min-h-80 md:block">
-        <Image src={studioImage("print-flowers.webp")} alt="綠橙紫專色花卉印件示意" fill unoptimized sizes="50vw" className="object-cover" />
-      </div>
-=======
   const mode = search.get("mode");
   const isSetPassword = mode === "set-password";
 
   const initialError = useMemo(() => messageForLoginAuthError(search.get("error")), [search]);
+  const [formMode, setFormMode] = useState<"login" | "register" | "forgot">("login");
   const [error, setError] = useState<string | null>(initialError);
   const [info, setInfo] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -90,6 +69,16 @@ function Login() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const canSignIn = canStartLogin(noticeAccepted);
+  const isRegister = formMode === "register";
+  const isForgot = formMode === "forgot";
+  const title = isSetPassword ? "設定新密碼" : isRegister ? "註冊會員" : isForgot ? "重設密碼" : "會員登入";
+
+  function changeMode(next: typeof formMode) {
+    setFormMode(next);
+    setPassword("");
+    setError(null);
+    setInfo(null);
+  }
 
   function nextPath() {
     return sameOriginPath(search.get("next"), window.location.origin);
@@ -100,14 +89,14 @@ function Login() {
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!url || !key) {
       setError(
-        "這個前端打包時沒有 Supabase 公開設定。請把 NEXT_PUBLIC_SUPABASE_URL 與 ANON KEY 寫進 .env.local 後重新啟動。",
+        "會員服務目前未設定。",
       );
       return null;
     }
     return createBrowserClient(url, key);
   }
 
-  async function chooseDemo(role: "customer" | "admin") {
+  async function chooseDemo() {
     if (!canStartLogin(noticeAccepted)) return;
     setPending(true);
     setError(null);
@@ -116,7 +105,7 @@ function Login() {
       const response = await fetch("/api/demo-session", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify({ role: "customer" }),
       });
       const body = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -124,7 +113,7 @@ function Login() {
         return;
       }
       await refresh();
-      router.push(role === "admin" ? "/admin" : nextPath());
+      router.push(nextPath());
     } catch {
       setError("無法進入示範模式。");
     } finally {
@@ -136,16 +125,22 @@ function Login() {
     if (!canStartLogin(noticeAccepted)) return;
     setError(null);
     setInfo(null);
-    const supabase = createClientOrError();
-    if (!supabase) return;
-    const destination = nextPath();
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(destination)}`,
-      },
-    });
-    if (oauthError) setError(mapSupabaseAuthError(oauthError.message, "login"));
+    setPending(true);
+    try {
+      const supabase = createClientOrError();
+      if (!supabase) return;
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}`,
+        },
+      });
+      if (oauthError) setError(mapSupabaseAuthError(oauthError.message, "login"));
+    } catch {
+      setError("無法開始 Google 登入。請再試一次。");
+    } finally {
+      setPending(false);
+    }
   }
 
   async function signUpWithEmail() {
@@ -218,27 +213,26 @@ function Login() {
   }
 
   async function requestPasswordReset() {
-    if (!canStartLogin(noticeAccepted)) return;
     setPending(true);
     setError(null);
     setInfo(null);
     try {
       const trimmed = email.trim();
       if (!trimmed) {
-        setError("請先填寫電郵，再按忘記密碼。");
+        setError("請填寫你的會員電郵。");
         return;
       }
       const supabase = createClientOrError();
       if (!supabase) return;
-      const resetNext = "/login?mode=set-password";
+      const resetNext = `/login?mode=set-password&next=${encodeURIComponent(nextPath())}`;
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(trimmed, {
         redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(resetNext)}`,
       });
-      if (resetError) {
+      if (resetError && resetError.code !== "user_not_found") {
         setError(mapSupabaseAuthError(resetError.message, "reset"));
         return;
       }
-      setInfo("若這個電郵有帳號，我們已寄出重設密碼信。請到信箱點連結後設定新密碼。");
+      setInfo(RESET_EMAIL_MESSAGE);
     } catch {
       setError("無法寄出重設密碼信。請再試一次。");
     } finally {
@@ -277,137 +271,106 @@ function Login() {
   }
 
   return (
-    <main className="mx-auto max-w-lg px-6 py-16">
-      <Card>
-        <CardHeader>
-          <CardTitle>{isSetPassword ? "設定新密碼" : "登入"}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <PngFrame alt="孔版印務社的登入" className="aspect-[4/3]" />
-          {user && !isSetPassword ? (
-            <Button asChild variant="outline">
-              <Link href="/member">{user.displayName}</Link>
-            </Button>
-          ) : null}
-
+    <main className="grid w-full md:min-h-[calc(100svh-var(--site-header,0px))] md:grid-cols-2">
+      <div className="relative hidden overflow-hidden md:block">
+        <Image
+          src="/studio/prints-table.webp"
+          alt="桌面上的孔版印件與小誌"
+          fill
+          sizes="(min-width: 768px) 50vw, 1px"
+          className="object-cover"
+        />
+      </div>
+      <section className="mx-auto grid w-full max-w-lg gap-6 self-center px-6 py-10 sm:px-10 md:py-14" aria-labelledby="login-title">
+        <h1 id="login-title" className="text-3xl font-black">{title}</h1>
+        {user && !isSetPassword && formMode === "login" ? (
+          <Link href="/member" className="w-fit text-sm font-bold underline underline-offset-4">前往會員頁</Link>
+        ) : null}
+        <form className="grid gap-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (pending) return;
+          if (isSetPassword) void saveNewPassword();
+          else if (isForgot) void requestPasswordReset();
+          else if (isRegister) void signUpWithEmail();
+          else void signInWithEmail();
+        }}>
           {isSetPassword ? (
             <>
-              <p className="text-sm leading-6">請輸入新密碼。儲存後可繼續使用會員頁。</p>
               <div className="grid gap-2">
                 <Label htmlFor="login-new-password">新密碼</Label>
-                <Input
-                  id="login-new-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                />
+                <Input id="login-new-password" type="password" autoComplete="new-password" required
+                  value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="login-confirm-password">再輸入一次新密碼</Label>
-                <Input
-                  id="login-confirm-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                />
+                <Label htmlFor="login-confirm-password">確認新密碼</Label>
+                <Input id="login-confirm-password" type="password" autoComplete="new-password" required
+                  value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
               </div>
-              <Button disabled={pending} onClick={() => void saveNewPassword()}>
-                儲存新密碼
-              </Button>
             </>
           ) : (
             <>
-              <p className="text-sm leading-6">
-                還沒有帳號可以用電郵密碼或 Google 建立會員。建立後請到會員頁填寫稱呼、電話和地址。也可以先到
-                <Link href="/orders/new" className="mx-1 underline">
-                  下單
-                </Link>
-                ，不註冊也能下單。
-              </p>
-              <p className="text-sm leading-6">{MEMBER_DATA_NOTICE}</p>
-              <div className="flex items-start gap-2">
-                <input
-                  id="login-data-notice"
-                  type="checkbox"
-                  className="mt-1 size-4 accent-foreground"
-                  checked={noticeAccepted}
-                  onChange={(event) => setNoticeAccepted(event.target.checked)}
-                />
-                <Label htmlFor="login-data-notice" className="leading-6">
-                  {MEMBER_DATA_NOTICE_CONFIRMATION}
-                </Label>
-              </div>
-
               <div className="grid gap-2">
                 <Label htmlFor="login-email">電郵</Label>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
+                <Input id="login-email" type="email" autoComplete="email" required
+                  value={email} onChange={(event) => setEmail(event.target.value)} />
               </div>
-              <div className="grid gap-2">
-                <Label htmlFor="login-password">密碼</Label>
-                <Input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-2">
-                <Button disabled={pending || !canSignIn} onClick={() => void signUpWithEmail()}>
-                  建立帳號
-                </Button>
-                <Button
-                  disabled={pending || !canSignIn}
-                  variant="secondary"
-                  onClick={() => void signInWithEmail()}
-                >
-                  登入
-                </Button>
-              </div>
-              <Button
-                disabled={pending || !canSignIn}
-                variant="outline"
-                onClick={() => void requestPasswordReset()}
-              >
-                忘記密碼
-              </Button>
-
-              {config?.demoMode ? (
+              {!isForgot ? (
                 <>
-                  <Button disabled={pending || !canSignIn} onClick={() => void chooseDemo("customer")}>
-                    顧客
-                  </Button>
-                  <Button
-                    disabled={pending || !canSignIn}
-                    variant="secondary"
-                    onClick={() => void chooseDemo("admin")}
-                  >
-                    店務
-                  </Button>
+                  <div className="grid gap-2">
+                    <Label htmlFor="login-password">密碼</Label>
+                    <Input id="login-password" type="password" required
+                      autoComplete={isRegister ? "new-password" : "current-password"}
+                      value={password} onChange={(event) => setPassword(event.target.value)} />
+                  </div>
+                  <details className="text-sm leading-6">
+                    <summary className="cursor-pointer font-bold">會員資料用途</summary>
+                    <p className="mt-2">{MEMBER_DATA_NOTICE}</p>
+                  </details>
+                  <div className="flex items-start gap-2">
+                    <input id="login-data-notice" type="checkbox" className="mt-1 size-4 accent-foreground"
+                      checked={noticeAccepted} onChange={(event) => setNoticeAccepted(event.target.checked)} />
+                    <Label htmlFor="login-data-notice" className="leading-6">
+                      {MEMBER_DATA_NOTICE_CONFIRMATION}
+                    </Label>
+                  </div>
                 </>
-              ) : (
-                <Button disabled={!canSignIn} onClick={() => void signInWithGoogle()}>
-                  <GoogleMark className="size-4 shrink-0" />
-                  使用 Google 建立或登入
-                </Button>
-              )}
+              ) : null}
             </>
           )}
+          <Button type="submit" disabled={pending || (!isSetPassword && !isForgot && !canSignIn)}>
+            {isSetPassword ? "儲存新密碼" : isRegister ? "建立帳號" : isForgot ? "寄出重設連結" : "登入"}
+          </Button>
+        </form>
 
-          {info ? <p className="text-sm leading-6">{info}</p> : null}
-          {error ? <p className="text-sm font-bold text-destructive">{error}</p> : null}
-        </CardContent>
-      </Card>
->>>>>>> origin/main
+        {!isSetPassword && formMode === "login" ? (
+          <div className="grid gap-3">
+            <Button type="button" variant="outline" disabled={pending || !canSignIn}
+              onClick={() => void signInWithGoogle()}>
+              <GoogleMark className="size-4 shrink-0" />
+              使用 Google 登入
+            </Button>
+            <div className="flex flex-wrap justify-between gap-3 text-sm font-bold">
+              <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending}
+                onClick={() => changeMode("forgot")}>忘記密碼</button>
+              <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending}
+                onClick={() => changeMode("register")}>註冊會員</button>
+            </div>
+          </div>
+        ) : null}
+        {!isSetPassword && formMode !== "login" ? (
+          <button type="button" className="min-h-11 justify-self-start text-sm font-bold underline underline-offset-4"
+            disabled={pending} onClick={() => changeMode("login")}>返回登入</button>
+        ) : null}
+        {config?.demoMode && !isSetPassword && formMode === "login" ? (
+          <div className="grid gap-2 border-t border-foreground/20 pt-4">
+            <p className="text-sm leading-6">本機示範可使用測試顧客身分。</p>
+            <Button type="button" variant="outline" disabled={pending || !canSignIn}
+              onClick={() => void chooseDemo()}>以示範顧客進入</Button>
+          </div>
+        ) : null}
+        {info ? <p role="status" className="text-sm leading-6">{info}</p> : null}
+        {error ? <p role="alert" className="text-sm font-bold text-destructive">{error}</p> : null}
+      </section>
     </main>
   );
 }

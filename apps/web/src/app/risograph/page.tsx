@@ -97,12 +97,8 @@ export default function RisographIntroPage() {
 
       <article className="riso-intro mx-auto w-full max-w-[980px] px-[clamp(1.75rem,8vw,5.5rem)] py-8 md:py-12">
         <Section en="Output" zh="檔案">
-          <p>下單時請分別上傳：</p>
-          <ul className="list-disc space-y-3 pl-6">
-            <li>分色稿：PDF 或 Adobe Illustrator（.ai），一色一層。</li>
-            <li>完稿預覽：PNG 或 JPG，方便我們對照完成效果。</li>
-          </ul>
-          <p>尺寸、墨色和價錢在下單頁選擇與計算，這一頁不重複報價。</p>
+          <p>下單時，每種墨色各交一份 PDF 或 Adobe Illustrator（.ai），每份最多 20 MB。各色稿件使用相同頁面尺寸和對齊位置。</p>
+          <p><Link href="/about#print-process" className="font-bold underline underline-offset-4">查看下單與交稿流程</Link></p>
         </Section>
 
         <Section en="Paper" zh="紙張">

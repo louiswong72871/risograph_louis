@@ -1,8 +1,34 @@
 import { readDocumentsBucket } from "@/lib/r2-env";
 import { contentTypeFromFileName, MAX_UPLOAD_BYTES } from "@/lib/upload-validation";
 import type { DocumentsBucket } from "@/types/cloudflare-workers";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 let bucketOverride: DocumentsBucket | null | undefined;
+let s3Client: S3Client | null = null;
+
+function s3Config() {
+  const accountId = process.env.R2_ACCOUNT_ID?.trim();
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
+  const bucket = process.env.R2_BUCKET?.trim();
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
+  return {
+    bucket,
+    endpoint: process.env.R2_ENDPOINT?.trim() || `https://${accountId}.r2.cloudflarestorage.com`,
+    accessKeyId,
+    secretAccessKey,
+  };
+}
+
+function getS3Client(config: NonNullable<ReturnType<typeof s3Config>>): S3Client {
+  s3Client ??= new S3Client({
+    region: "auto",
+    endpoint: config.endpoint,
+    forcePathStyle: true,
+    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+  });
+  return s3Client;
+}
 
 export function setDocumentsBucketForTests(bucket: DocumentsBucket | null | undefined): void {
   bucketOverride = bucket;
@@ -14,7 +40,7 @@ export function getDocumentsBucket(): DocumentsBucket | null {
 }
 
 export function isDocumentsBucketBound(): boolean {
-  return getDocumentsBucket() != null;
+  return getDocumentsBucket() != null || s3Config() != null;
 }
 
 function missingConfig(): string {
@@ -31,14 +57,19 @@ export async function putObject(input: {
   bytes: Uint8Array;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const bucket = getDocumentsBucket();
-  if (!bucket) return { ok: false, error: missingConfig() };
+  const config = s3Config();
+  if (!bucket && !config) return { ok: false, error: missingConfig() };
   if (input.bytes.byteLength <= 0 || input.bytes.byteLength > MAX_UPLOAD_BYTES) {
     return { ok: false, error: "上傳的檔案大小不符合限制（最大 20 MB）。" };
   }
   try {
-    await bucket.put(input.objectKey, input.bytes, {
-      httpMetadata: { contentType: input.contentType },
-    });
+    if (bucket) {
+      await bucket.put(input.objectKey, input.bytes, { httpMetadata: { contentType: input.contentType } });
+    } else if (config) {
+      await getS3Client(config).send(new PutObjectCommand({
+        Bucket: config.bucket, Key: input.objectKey, Body: input.bytes, ContentType: input.contentType,
+      }));
+    }
     return { ok: true };
   } catch {
     return { ok: false, error: "無法把檔案存進 R2。" };
@@ -51,11 +82,17 @@ export async function assertUploadedObject(input: {
   sizeBytes: number;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const bucket = getDocumentsBucket();
-  if (!bucket) {
+  const config = s3Config();
+  if (!bucket && !config) {
     return { ok: false, error: "Cloudflare R2 尚未設定，無法確認檔案。" };
   }
   try {
-    const head = await bucket.head(input.objectKey);
+    const head = bucket
+      ? await bucket.head(input.objectKey)
+      : await getS3Client(config!).send(new HeadObjectCommand({ Bucket: config!.bucket, Key: input.objectKey })).then((result) => ({
+          size: result.ContentLength,
+          httpMetadata: { contentType: result.ContentType },
+        })).catch(() => null);
     if (!head) {
       return { ok: false, error: "在 R2 找不到這個檔案。請先完成上傳再建立訂單。" };
     }
@@ -80,16 +117,27 @@ export async function getObject(
   objectKey: string,
 ): Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false }> {
   const bucket = getDocumentsBucket();
-  if (!bucket) {
+  const config = s3Config();
+  if (!bucket && !config) {
     throw new Error("R2 is not configured.");
   }
   try {
-    const object = await bucket.get(objectKey);
-    if (!object) return { ok: false };
-    const bytes = new Uint8Array(await object.arrayBuffer());
+    let bytes: Uint8Array;
+    let storedContentType: string | undefined;
+    if (bucket) {
+      const object = await bucket.get(objectKey);
+      if (!object) return { ok: false };
+      bytes = new Uint8Array(await object.arrayBuffer());
+      storedContentType = object.httpMetadata?.contentType;
+    } else {
+      const object = await getS3Client(config!).send(new GetObjectCommand({ Bucket: config!.bucket, Key: objectKey }));
+      if (!object.Body) return { ok: false };
+      bytes = new Uint8Array(await object.Body.transformToByteArray());
+      storedContentType = object.ContentType;
+    }
     if (bytes.byteLength <= 0) return { ok: false };
     const contentType =
-      normalizeContentType(object.httpMetadata?.contentType) ||
+      normalizeContentType(storedContentType) ||
       contentTypeFromFileName(objectKey) ||
       "application/octet-stream";
     return { ok: true, bytes, contentType };

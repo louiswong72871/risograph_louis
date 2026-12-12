@@ -2,26 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-<<<<<<< HEAD
-import { useLayoutEffect, useRef } from "react";
-=======
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
->>>>>>> origin/main
 
-import { useStudio } from "@/components/studio-provider";
+import { Button } from "@/components/ui/button";
 import { STUDIO_EN, STUDIO_NAME } from "@/lib/brand";
 import { ORDER_STEP_FLOW_LABEL } from "@/lib/order-steps";
-import { getSiteNavItems, type SiteNavItem } from "@/lib/site-nav";
+import { getSiteNavItems, type SiteNavLink } from "@/lib/site-nav";
 import { cn } from "@/lib/utils";
 
-<<<<<<< HEAD
-const LINKS = [
-  { href: "/", label: "首頁" },
-  { href: "/orders/new", label: "下單" },
-] as const;
-
-export function SiteHeader() {
-=======
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -32,8 +20,6 @@ function getFocusable(root: HTMLElement) {
 }
 
 export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }) {
->>>>>>> origin/main
-  const { user, logout } = useStudio();
   const pathname = usePathname();
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -46,7 +32,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
     setMenuPath(pathname);
     setMenuOpen(false);
   }
-  const items = getSiteNavItems({ pathname, user });
+  const items = getSiteNavItems(pathname);
 
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -114,39 +100,6 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
   const closeMenu = () => setMenuOpen(false);
 
   return (
-<<<<<<< HEAD
-    <header ref={headerRef} className="sticky top-0 z-20 border-b border-foreground/15 bg-background">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-[clamp(1rem,4vw,4rem)] py-3 md:py-4">
-        <Link href="/" className="shrink-0 text-primary" aria-label={`${STUDIO_NAME}首頁`}>
-          <span className="font-latin block text-[10px]">{STUDIO_EN}</span>
-          <span className="block text-base font-black sm:text-xl">{STUDIO_NAME}</span>
-        </Link>
-        <nav className="flex flex-wrap items-center gap-1 text-sm font-bold md:gap-3" aria-label="主要導覽">
-          {LINKS.map((link) => (
-            <Link key={link.href} href={link.href} aria-current={isCurrent(pathname, link.href) ? "page" : undefined} className={linkClass(isCurrent(pathname, link.href))}>
-              {link.label}
-            </Link>
-          ))}
-          {user?.role === "admin" ? (
-            <Link href="/admin" aria-current={isCurrent(pathname, "/admin") ? "page" : undefined} className={linkClass(isCurrent(pathname, "/admin"))}>
-              店務
-            </Link>
-          ) : null}
-          {user ? (
-            <>
-              <Link href="/member" aria-current={isCurrent(pathname, "/member") ? "page" : undefined} className={linkClass(isCurrent(pathname, "/member"))}>
-                會員
-              </Link>
-              <button type="button" className="px-3 py-2" onClick={() => void logout()}>
-                登出
-              </button>
-            </>
-          ) : (
-            <Link href="/login" aria-current={isCurrent(pathname, "/login") ? "page" : undefined} className={linkClass(isCurrent(pathname, "/login"))}>
-              登入
-            </Link>
-          )}
-=======
     <header ref={headerRef} className="sticky top-0 z-20 border-b-2 border-foreground bg-background">
       <div className="page-pad flex items-center justify-between gap-4 py-4">
         <Link href="/" className="min-w-0 text-primary">
@@ -154,8 +107,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
           <span className="block truncate text-lg font-black sm:text-xl">{studioName}</span>
         </Link>
         <nav className="hidden flex-wrap items-center justify-end gap-x-1 gap-y-2 text-xs font-black tracking-wide md:flex" aria-label="主要導覽">
-          <NavItems items={items} logout={logout} />
->>>>>>> origin/main
+          <NavItems items={items} />
         </nav>
         <Button
           ref={menuButtonRef}
@@ -201,7 +153,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
               </Button>
             </div>
             <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-4 text-sm font-black tracking-wide" aria-label="主要導覽">
-              <NavItems items={items} logout={logout} stacked onNavigate={closeMenu} />
+              <NavItems items={items} stacked onNavigate={closeMenu} />
             </nav>
           </div>
         </div>
@@ -210,80 +162,30 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
   );
 }
 
-<<<<<<< HEAD
-function linkClass(active: boolean) {
-  return active ? "px-3 py-2 text-[#bc1465]" : "px-3 py-2 hover:text-[#bc1465]";
-}
-
-function isCurrent(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  if (href === "/member") {
-    return pathname === "/member" || (pathname.startsWith("/orders/") && !pathname.startsWith("/orders/new"));
-  }
-  if (href === "/login") return pathname === "/login" || pathname === "/reset-password";
-  return pathname === href || pathname.startsWith(`${href}/`);
-=======
 function NavItems({
   items,
-  logout,
   stacked = false,
   onNavigate,
 }: {
-  items: SiteNavItem[];
-  logout: () => void | Promise<void>;
+  items: SiteNavLink[];
   stacked?: boolean;
   onNavigate?: () => void;
 }) {
-  return (
-    <>
-      {items.map((item) => {
-        if (item.kind === "action") {
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={cn("px-2.5 py-1 text-left", stacked && "min-h-11 w-full px-3 py-3")}
-              onClick={() => {
-                onNavigate?.();
-                void logout();
-              }}
-            >
-              {item.label}
-            </button>
-          );
-        }
-
-        if (item.emphasis) {
-          return (
-            <Button key={item.href} asChild size={stacked ? "lg" : "sm"} className={cn(stacked ? "mt-2 w-full" : "ml-1")}>
-              <Link
-                href={item.href}
-                aria-current={item.active ? "page" : undefined}
-                onClick={onNavigate}
-              >
-                {item.label}
-              </Link>
-            </Button>
-          );
-        }
-
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={item.active ? "page" : undefined}
-            onClick={onNavigate}
-            className={cn(
-              item.active ? "bg-primary px-2.5 py-1 text-primary-foreground" : "px-2.5 py-1",
-              stacked && "min-h-11 w-full px-3 py-3",
-            )}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </>
-  );
+  return items.map((item) => (
+    <Link
+      key={item.href}
+      href={item.href}
+      aria-current={item.active ? "page" : undefined}
+      onClick={onNavigate}
+      className={cn(
+        "px-3 py-2 hover:text-[#BC1465]",
+        item.active && "text-[#BC1465]",
+        stacked && "min-h-11 w-full py-3",
+      )}
+    >
+      {item.label}
+    </Link>
+  ));
 }
 
 function MenuGlyph() {
@@ -294,5 +196,4 @@ function MenuGlyph() {
       <span className="block h-0.5 w-full bg-current" />
     </span>
   );
->>>>>>> origin/main
 }
