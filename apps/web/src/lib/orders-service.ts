@@ -42,7 +42,8 @@ import { hongKongOrderYear } from "@/lib/order-ref";
 import type { Actor, CustomerRecord, Order, OrderFileAccess, OrderPatch, PrintStatus, Profile } from "@/lib/types";
 import { inkUsageCost, paperUsageCost } from "@/lib/usage-cost";
 
-import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
+import { createUploadGrant, uploadGrantMatches } from "@/lib/upload-grant";
+import { buildObjectKey, contentTypeFromFileName, encodeObjectKeyHeader, isUploadKind, objectKeyBelongsToUser, storedUploadContentType, uploadUrlFor, validateUploadRequest } from "@/lib/upload-validation";
 
 
 type ServiceError = {
@@ -96,7 +97,11 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
         demo: true,
         objectKey,
         uploadUrl: uploadUrlFor("/api/uploads/demo", objectKey),
-        headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
+        headers: {
+          "content-type": upload.contentType,
+          "x-object-key": encodeObjectKeyHeader(objectKey),
+          "x-upload-grant": uploadGrant,
+        },
         expiresIn: 0,
         safeFileName: upload.safeFileName,
       },
@@ -111,7 +116,11 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
       demo: false,
       objectKey,
       uploadUrl: uploadUrlFor("/api/uploads", objectKey),
-      headers: { "content-type": upload.contentType, "x-object-key": encodeObjectKeyHeader(objectKey) },
+      headers: {
+        "content-type": upload.contentType,
+        "x-object-key": encodeObjectKeyHeader(objectKey),
+        "x-upload-grant": uploadGrant,
+      },
       expiresIn: 0,
       safeFileName: upload.safeFileName,
     },
