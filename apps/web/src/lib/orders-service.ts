@@ -14,11 +14,12 @@ import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory"
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
+import { sendOrderReceivedNotice } from "@/lib/shop-notices";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { canStartPayment } from "@/lib/payment-expiry";
 import { parseCostCents, isRealizedPayment, summarizeOrders } from "@/lib/profit";
-import { parseFulfillmentChoice } from "@/lib/fulfill-choice";
+import { parseFulfillmentChoice, parseFulfillmentMethod, type FulfillmentMethod } from "@/lib/fulfill-choice";
 import { defaultFulfillAtOneWeek, parseFulfillAt } from "@/lib/fulfill-time";
 import { customerEditBlockedReason, resolveFulfillmentEdit } from "@/lib/unpaid-order-edit";
 import { parseProfileContact } from "@/lib/profile-contact";
@@ -84,9 +85,14 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
     kind,
   );
   if (!upload.ok) return fail(400, upload.error);
-  if (!actor) return fail(401, "請先登入或註冊，才能上傳稿件。");
 
-  const ownerId = actor.id;
+  const requestedOwner = typeof record?.guestOwnerId === "string" ? record.guestOwnerId : "";
+  const ownerId = actor
+    ? actor.id
+    : isGuestOwnerId(requestedOwner) && /^guest-[a-zA-Z0-9-]+$/.test(requestedOwner)
+      ? requestedOwner
+      : null;
+  if (!ownerId) return fail(400, "無法準備上傳。");
   const objectKey = buildObjectKey(ownerId, upload.safeFileName, crypto.randomUUID());
   const uploadGrant = await createUploadGrant(objectKey, process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "");
   const status = integrationStatus();
@@ -131,7 +137,6 @@ export async function createOrder(
   actor: Actor | null,
   body: unknown,
 ): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
-  if (!actor) return fail(401, "請先登入或註冊，才能建立訂單。");
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,
@@ -194,19 +199,26 @@ export async function createOrder(
     }
   }
 
-  const fulfillment = parseFulfillmentChoice({
-    method: record?.fulfillmentMethod,
-    address: record?.fulfillAddress,
-  });
-  if (!fulfillment.ok) return fail(400, fulfillment.error);
-  const orderNow = new Date();
-  let fulfillAtIso: string;
-  if (fulfillment.method === "mail") {
-    fulfillAtIso = defaultFulfillAtOneWeek(orderNow).toISOString();
-  } else {
-    const fulfillAt = parseFulfillAt(record?.fulfillAt, { now: orderNow });
-    if (!fulfillAt.ok) return fail(400, fulfillAt.error);
-    fulfillAtIso = fulfillAt.iso;
+  const requestedMethod = parseFulfillmentMethod(record?.fulfillmentMethod);
+  let fulfillmentMethod: FulfillmentMethod | null = null;
+  let fulfillAddress: string | null = null;
+  let fulfillAtIso: string | null = null;
+  if (requestedMethod) {
+    const fulfillment = parseFulfillmentChoice({
+      method: requestedMethod,
+      address: record?.fulfillAddress,
+    });
+    if (!fulfillment.ok) return fail(400, fulfillment.error);
+    const orderNow = new Date();
+    fulfillmentMethod = fulfillment.method;
+    fulfillAddress = fulfillment.address;
+    if (fulfillment.method === "mail") {
+      fulfillAtIso = defaultFulfillAtOneWeek(orderNow).toISOString();
+    } else {
+      const fulfillAt = parseFulfillAt(record?.fulfillAt, { now: orderNow });
+      if (!fulfillAt.ok) return fail(400, fulfillAt.error);
+      fulfillAtIso = fulfillAt.iso;
+    }
   }
 
   let guestAccessToken: string | undefined;
@@ -247,8 +259,8 @@ export async function createOrder(
     customerName: member ? member.displayName : guestContact?.name ?? "訪客",
     customerPhone: member ? (member.phone ?? null) : (guestContact?.phone ?? null),
     guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
-    fulfillmentMethod: fulfillment.method,
-    fulfillAddress: fulfillment.address,
+    fulfillmentMethod,
+    fulfillAddress,
     fulfillAt: fulfillAtIso,
     paperSize: quoteInput.value.paperSize,
     widthMm: quoteInput.value.widthMm,
@@ -284,6 +296,7 @@ export async function createOrder(
         paperCostSource: "pending",
       })) ?? { ...inserted, inkCostCents: 0, paperCostCents: 0, otherCostCents: 0, inkCostSource: "pending", paperCostSource: "pending" })
     : inserted;
+  await sendOrderReceivedNotice(order);
   return {
     ok: true,
     data: {

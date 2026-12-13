@@ -13,6 +13,8 @@ export const SITE_CONTENT_KEYS = [
   "home_step_3_title",
   "home_step_3_body",
   "services_body",
+  "site_banner",
+  "site_banner_status",
 ] as const;
 
 export type SiteContentKey = (typeof SITE_CONTENT_KEYS)[number];
@@ -44,7 +46,15 @@ export const DEFAULT_SITE_COPY: Record<SiteContentKey, string> = {
   home_step_3_title: "關於",
   home_step_3_body: "這裡做小量專色的孔版印刷。",
   services_body: "下單前先看規格、檔案怎麼交，以及孔版會有的不完美。",
+  site_banner: "",
+  site_banner_status: "draft",
 };
+
+export const SITE_BANNER_MAX_LENGTH = 280;
+
+export const SITE_BANNER_STATUSES = ["draft", "published"] as const;
+
+export type SiteBannerStatus = (typeof SITE_BANNER_STATUSES)[number];
 
 export const SITE_CONTENT_FIELDS: { key: SiteContentKey; label: string; multiline: boolean }[] = [
   { key: "studio_name", label: "工作室名稱", multiline: false },
@@ -102,4 +112,43 @@ export function validateSiteContentBody(
     return { ok: false, status: 400, error: "這個欄位不能存放付款連結或秘密。" };
   }
   return { ok: true, body };
+}
+
+export function isSiteBannerStatus(value: unknown): value is SiteBannerStatus {
+  return value === "draft" || value === "published";
+}
+
+export function siteBannerStatus(value: string): SiteBannerStatus {
+  return value === "published" ? "published" : "draft";
+}
+
+/** Published text is shown under the site header. Draft, blank, and whitespace stay off the public site. */
+export function visibleSiteBanner(copy: {
+  site_banner: string;
+  site_banner_status: string;
+}): string | null {
+  if (siteBannerStatus(copy.site_banner_status) !== "published") return null;
+  const text = copy.site_banner.trim();
+  return text.length > 0 ? text : null;
+}
+
+export function validateSiteBannerBody(
+  body: unknown,
+  env: NodeJS.Dict<string> = process.env,
+): SiteContentValidation {
+  const valid = validateSiteContentBody(body, env);
+  if (!valid.ok) return valid;
+  if (valid.body.length > SITE_BANNER_MAX_LENGTH) {
+    return { ok: false, status: 400, error: `橫幅不能超過 ${SITE_BANNER_MAX_LENGTH} 字。` };
+  }
+  return { ok: true, body: valid.body.trim() };
+}
+
+export type SiteBannerStatusValidation =
+  | { ok: true; publication: SiteBannerStatus }
+  | { ok: false; status: 400; error: string };
+
+export function validateSiteBannerStatus(status: unknown): SiteBannerStatusValidation {
+  if (isSiteBannerStatus(status)) return { ok: true, publication: status };
+  return { ok: false, status: 400, error: "橫幅狀態只可以是發佈或草稿。" };
 }

@@ -7,7 +7,10 @@ import {
   isSiteContentKey,
   resolveSiteCopy,
   savedBodyOverridesDefault,
+  validateSiteBannerBody,
+  validateSiteBannerStatus,
   validateSiteContentBody,
+  type SiteBannerStatus,
   type SiteContentKey,
 } from "@/lib/site-copy";
 import {
@@ -88,23 +91,29 @@ export async function saveSiteContent(
   options?: SiteContentStoreOptions,
   env: NodeJS.Dict<string> = process.env,
 ): Promise<SiteContentResult<AdminSiteContent>> {
-  const record = payload && typeof payload === "object" ? (payload as { key?: unknown; body?: unknown }) : null;
+  const record =
+    payload && typeof payload === "object"
+      ? (payload as { key?: unknown; body?: unknown; status?: unknown })
+      : null;
   if (!record) return { ok: false, status: 400, error: "請提供要儲存的欄位。" };
   if (!isSiteContentKey(record.key)) {
     return { ok: false, status: 400, error: "不接受這個內容欄位。" };
   }
+  if (record.status !== undefined && record.key !== "site_banner") {
+    return { ok: false, status: 400, error: "只有網站橫幅可以設定發佈或草稿。" };
+  }
+  const store = repo ?? getSiteContentRepository(options);
+  if (record.key === "site_banner") {
+    return writeSiteBanner(store, record.body, record.status, updatedBy, env, repo, options);
+  }
+  if (record.key === "site_banner_status") {
+    const publication = validateSiteBannerStatus(record.body);
+    if (!publication.ok) return publication;
+    return writeContent(store, record.key, publication.publication, updatedBy, repo, options);
+  }
   const valid = validateSiteContentBody(record.body, env);
   if (!valid.ok) return valid;
-  const store = repo ?? getSiteContentRepository(options);
-  try {
-    await store.upsert(record.key, valid.body, updatedBy);
-    invalidatePublishedSiteCopy(repo, options);
-    return { ok: true, data: await readAdminSiteContent(store) };
-  } catch (caught) {
-    const message = caught instanceof Error ? caught.message : "儲存失敗。";
-    console.error("rs_site_content write failed", message);
-    return { ok: false, status: 500, error: "無法儲存網站內容。" };
-  }
+  return writeContent(store, record.key, valid.body, updatedBy, repo, options);
 }
 
 export async function restoreSiteContent(
@@ -118,12 +127,61 @@ export async function restoreSiteContent(
   const store = repo ?? getSiteContentRepository(options);
   try {
     await store.delete(key);
+    if (key === "site_banner") await store.delete("site_banner_status");
     invalidatePublishedSiteCopy(repo, options);
     return { ok: true, data: await readAdminSiteContent(store) };
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "還原失敗。";
     console.error("rs_site_content restore failed", message);
     return { ok: false, status: 500, error: "無法還原預設文案。" };
+  }
+}
+
+async function writeSiteBanner(
+  store: SiteContentRepository,
+  body: unknown,
+  status: unknown,
+  updatedBy: string | null,
+  env: NodeJS.Dict<string>,
+  repo?: SiteContentRepository,
+  options?: SiteContentStoreOptions,
+): Promise<SiteContentResult<AdminSiteContent>> {
+  const valid = validateSiteBannerBody(body, env);
+  if (!valid.ok) return valid;
+  let publication: SiteBannerStatus | null = null;
+  if (status !== undefined) {
+    const parsed = validateSiteBannerStatus(status);
+    if (!parsed.ok) return parsed;
+    publication = parsed.publication;
+  }
+  try {
+    await store.upsert("site_banner", valid.body, updatedBy);
+    if (publication) await store.upsert("site_banner_status", publication, updatedBy);
+    invalidatePublishedSiteCopy(repo, options);
+    return { ok: true, data: await readAdminSiteContent(store) };
+  } catch (caught) {
+    const message = caught instanceof Error ? caught.message : "儲存失敗。";
+    console.error("rs_site_content write failed", message);
+    return { ok: false, status: 500, error: "無法儲存網站內容。" };
+  }
+}
+
+async function writeContent(
+  store: SiteContentRepository,
+  key: SiteContentKey,
+  body: string,
+  updatedBy: string | null,
+  repo?: SiteContentRepository,
+  options?: SiteContentStoreOptions,
+): Promise<SiteContentResult<AdminSiteContent>> {
+  try {
+    await store.upsert(key, body, updatedBy);
+    invalidatePublishedSiteCopy(repo, options);
+    return { ok: true, data: await readAdminSiteContent(store) };
+  } catch (caught) {
+    const message = caught instanceof Error ? caught.message : "儲存失敗。";
+    console.error("rs_site_content write failed", message);
+    return { ok: false, status: 500, error: "無法儲存網站內容。" };
   }
 }
 

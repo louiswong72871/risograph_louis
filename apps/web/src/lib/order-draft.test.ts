@@ -44,6 +44,11 @@ const emptyInput = (): OrderDraftInput => ({
   fulfillmentMethod: null,
   fulfillAddress: "",
   fulfillAtLocal: "",
+  guestName: "",
+  guestEmail: "",
+  guestPhone: "",
+  orderId: null,
+  orderRecordKey: "",
   phase: "specs",
   artwork: {},
 });
