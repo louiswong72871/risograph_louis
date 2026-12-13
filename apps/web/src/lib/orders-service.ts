@@ -33,10 +33,7 @@ import {
   guestTokenMatchesHash,
   isGuestObjectKey,
   isGuestOwnerId,
-  newGuestAccessToken,
   ownerIdFromObjectKey,
-  parseGuestContact,
-  hashGuestAccessToken,
   toClientOrder,
 } from "@/lib/guest-order";
 import { hongKongOrderYear } from "@/lib/order-ref";
@@ -85,6 +82,7 @@ export async function createPresign(actor: Actor | null, body: unknown): Promise
     kind,
   );
   if (!upload.ok) return fail(400, upload.error);
+  if (kind === "artwork" && !actor) return fail(401, "請先登入或註冊，才能上傳稿件。");
 
   const requestedOwner = typeof record?.guestOwnerId === "string" ? record.guestOwnerId : "";
   const ownerId = actor
@@ -137,6 +135,7 @@ export async function createOrder(
   actor: Actor | null,
   body: unknown,
 ): Promise<ServiceOk<{ order: Order; guestAccessToken?: string }> | ServiceError> {
+  if (!actor) return fail(401, "請先登入或註冊，才能建立訂單。");
   const record = asRecord(body);
   const quoteInput = validateQuoteInput({
     paperSize: record?.paperSize,
@@ -159,10 +158,7 @@ export async function createOrder(
   });
   if (!artwork.ok) return fail(400, artwork.error);
 
-  const uploadSecret = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
-  const plateGrants = readPlateGrants(record);
   let objectOwner: string | null = null;
-  let grantedMemberId: string | null = null;
   for (const plate of artwork.value.plates) {
     const owner = ownerIdFromObjectKey(plate.objectKey);
     if (!owner || !objectKeyBelongsToUser(plate.objectKey, owner)) {
@@ -172,16 +168,8 @@ export async function createOrder(
       return fail(400, "檔案路徑不屬於這位使用者。");
     }
     objectOwner = owner;
-    if (actor) {
-      if (owner !== actor.id || isGuestOwnerId(owner)) {
-        return fail(400, "檔案路徑不屬於這位使用者。");
-      }
-    } else if (!isGuestObjectKey(plate.objectKey)) {
-      const grant = plateGrants.get(plate.objectKey) ?? "";
-      if (!(await uploadGrantMatches(plate.objectKey, grant, uploadSecret))) {
-        return fail(400, "檔案路徑不屬於這位使用者。");
-      }
-      grantedMemberId = owner;
+    if (owner !== actor.id || isGuestOwnerId(owner)) {
+      return fail(400, "檔案路徑不屬於這位使用者。");
     }
   }
   if (!objectOwner) return fail(400, "檔案路徑不屬於這位使用者。");
@@ -221,44 +209,17 @@ export async function createOrder(
     }
   }
 
-  let guestAccessToken: string | undefined;
-  let guestContact: { name: string; email: string; phone: string } | null = null;
-  let grantedMember: Actor | null = null;
-  if (!actor && grantedMemberId) {
-    const profile = await getOrderRepository().getProfile(grantedMemberId);
-    if (!profile) return fail(401, "登入已過期，請重新登入後再送出訂單。");
-    grantedMember = {
-      id: profile.id,
-      email: profile.email,
-      displayName: profile.displayName,
-      role: profile.role,
-      source: "supabase",
-      phone: profile.phone ?? null,
-      address: profile.address ?? null,
-    };
-  } else if (!actor) {
-    const parsed = parseGuestContact({
-      name: record?.guestName ?? record?.name,
-      email: record?.guestEmail ?? record?.email,
-      phone: record?.guestPhone ?? record?.phone,
-    });
-    if (!parsed.ok) return fail(400, parsed.error);
-    guestContact = parsed.value;
-    guestAccessToken = newGuestAccessToken();
-  }
-  const member = actor ?? grantedMember;
-
   const quote = quoteOrder(quoteInput.value);
   const now = new Date().toISOString();
   const draft: Order = {
     id: crypto.randomUUID(),
     orderYear: hongKongOrderYear(now),
     orderSeq: 1,
-    userId: member ? member.id : null,
-    customerEmail: member ? member.email : guestContact?.email ?? "",
-    customerName: member ? member.displayName : guestContact?.name ?? "訪客",
-    customerPhone: member ? (member.phone ?? null) : (guestContact?.phone ?? null),
-    guestAccessTokenHash: guestAccessToken ? await hashGuestAccessToken(guestAccessToken) : null,
+    userId: actor.id,
+    customerEmail: actor.email,
+    customerName: actor.displayName,
+    customerPhone: actor.phone ?? null,
+    guestAccessTokenHash: null,
     fulfillmentMethod,
     fulfillAddress,
     fulfillAt: fulfillAtIso,
@@ -301,7 +262,6 @@ export async function createOrder(
     ok: true,
     data: {
       order: toClientOrder(order),
-      guestAccessToken,
     },
   };
 }
@@ -1033,19 +993,6 @@ async function applyUsageCostsAfterDeduction(
   }
   if (Object.keys(patch).length === 0) return order;
   return (await repo.update(order.id, patch)) ?? { ...order, ...patch };
-}
-
-function readPlateGrants(record: Record<string, unknown> | null): Map<string, string> {
-  const grants = new Map<string, string>();
-  if (!record || !Array.isArray(record.plates)) return grants;
-  for (const plate of record.plates) {
-    if (!plate || typeof plate !== "object") continue;
-    const item = plate as { objectKey?: unknown; uploadGrant?: unknown };
-    if (typeof item.objectKey === "string" && typeof item.uploadGrant === "string" && item.uploadGrant) {
-      grants.set(item.objectKey, item.uploadGrant);
-    }
-  }
-  return grants;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

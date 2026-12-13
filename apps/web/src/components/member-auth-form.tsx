@@ -152,12 +152,12 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
     <section aria-labelledby={`${prefix}-title`} className="grid gap-5">
       <div className="grid gap-2">
         <h2 id={`${prefix}-title`} className="text-2xl font-black">{TITLES[mode]}</h2>
-        <p className="text-sm leading-7">{mode === "forgot" ? "輸入註冊 email，我們會寄送重設密碼連結。" : mode === "reset" ? "請設定新的會員密碼。" : inline ? "登入或註冊後可接續這張印單。規格、交收和稿件會留在這個瀏覽器。也可以在下面以訪客完成。" : "使用 Google 或 email 與密碼登入，查看印單或繼續下單。"}</p>
+        {mode === "forgot" ? <p className="text-sm leading-7">輸入註冊 email，我們會寄送重設密碼連結。</p> : null}
+        {mode === "reset" ? <p className="text-sm leading-7">請設定新的會員密碼。</p> : null}
       </div>
       {mode === "login" || mode === "register" ? <div className="grid gap-3">
         <Button type="button" aria-busy={pending} variant="outline" className="h-auto min-h-11 border-current py-3 text-inherit hover:bg-foreground/10" onClick={() => void googleLogin()}>使用 Google 登入</Button>
-        {inline ? <p className="text-sm leading-7">離開這個頁面前會先暫存規格、交收和稿件。草稿在這個瀏覽器保留 1 小時。稿件若留不住，要再選一次。不會自動付款。</p> : null}
-        <p className="text-center text-sm">或使用 email</p>
+        <hr className="border-foreground" />
       </div> : null}
       <form onSubmit={(event) => void submit(event)} className="grid gap-4" aria-busy={pending}>
         <fieldset className="grid min-w-0 gap-4">

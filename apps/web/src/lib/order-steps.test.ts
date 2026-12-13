@@ -84,7 +84,7 @@ describe("validatePrintConditions", () => {
 });
 
 describe("validateOrderDetails", () => {
-  it("keeps guest and member XOR and existing fulfillment rules, and requires a handover time", () => {
+  it("requires a signed-in member and existing fulfillment rules, including a handover time", () => {
     expect(validateOrderDetails(baseDraft({ fulfillmentMethod: null })).ok).toBe(false);
     expect(validateOrderDetails(baseDraft({ fulfillmentMethod: "meetup", fulfillAddress: "" })).ok).toBe(
       false,
@@ -111,13 +111,13 @@ describe("validateOrderDetails", () => {
     ).toEqual({ ok: false, error: "請填寫郵寄地址。" });
     expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" }))).toEqual({
       ok: false,
-      error: "請填寫有效的電郵。",
+      error: "請先登入或註冊。",
     });
     expect(validateOrderDetails(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }))).toEqual({
       ok: false,
-      error: "請填寫稱呼。",
+      error: "請先登入或註冊。",
     });
-    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(true);
+    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(false);
     expect(
       validateOrderDetails(
         baseDraft({
@@ -140,9 +140,9 @@ describe("canStartCheckout", () => {
     expect(canStartCheckout(baseDraft({ fulfillAt: "" }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }), true)).toEqual({
       ok: false,
-      error: "請填寫稱呼。",
+      error: "請先登入或註冊。",
     });
-    expect(canStartCheckout(baseDraft({ signedIn: false }), true).ok).toBe(true);
+    expect(canStartCheckout(baseDraft({ signedIn: false }), true).ok).toBe(false);
     expect(canLeaveSpecPage(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" })).ok).toBe(
       true,
     );

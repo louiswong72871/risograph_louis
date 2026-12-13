@@ -5,7 +5,6 @@ import {
   type FulfillmentMethod,
 } from "@/lib/fulfill-choice";
 import { parseFulfillAt } from "@/lib/fulfill-time";
-import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { CheckoutMethod } from "@/lib/payme";
 import { validateQuoteInput } from "@/lib/pricing";
@@ -255,14 +254,7 @@ export function validateOrderDetails(
     const fulfillAt = parseFulfillAt(input.fulfillAt);
     if (!fulfillAt.ok) return fulfillAt;
   }
-  if (!input.signedIn) {
-    const guest = parseGuestContact({
-      name: input.guestName,
-      email: input.guestEmail,
-      phone: input.guestPhone,
-    });
-    if (!guest.ok) return guest;
-  }
+  if (!input.signedIn) return { ok: false, error: "請先登入或註冊。" };
   return { ok: true };
 }
 

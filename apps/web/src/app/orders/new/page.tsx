@@ -29,7 +29,7 @@ import {
 } from "@/lib/fulfill-time";
 import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
-import { newGuestOwnerId, parseGuestContact } from "@/lib/guest-order";
+import { newGuestOwnerId } from "@/lib/guest-order";
 import { clearOrderDraft, loadOrderDraft, orderDraftHasChoices, saveOrderDraft, type OrderDraft } from "@/lib/order-draft";
 import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
@@ -264,7 +264,7 @@ export default function NewOrderPage() {
   };
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
   const specPage = canLeaveSpecPage(draft);
-  const identityReady = Boolean(user) || parseGuestContact({ name: guestName, email: guestEmail, phone: guestPhone }).ok;
+  const identityReady = Boolean(user);
   const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
   const fulfillmentReady = fulfillmentChoice.ok && parsedFulfillAt.ok;
   const paperComplete = isPaperSectionComplete(paperSize);
@@ -467,9 +467,6 @@ export default function NewOrderPage() {
                 fulfillAt: fulfillment.fulfillAt,
               }
             : {}),
-          guestName: user ? undefined : guestName.trim(),
-          guestEmail: user ? undefined : guestEmail.trim(),
-          guestPhone: user ? undefined : guestPhone.trim(),
         }),
       });
       const created = (await orderResponse.json()) as {
@@ -906,9 +903,9 @@ export default function NewOrderPage() {
       setError("正在確認登入狀態，請再按一次。");
       return;
     }
-    if (!user && !parseGuestContact({ name: guestName, email: guestEmail, phone: guestPhone }).ok) {
+    if (!user) {
       setPhase("account");
-      setError("請先登入、註冊，或填寫稱呼、電話和電郵。");
+      setError("請先登入或註冊。");
       scrollerRef.current?.scrollTo({ top: 0 });
       return;
     }
@@ -941,33 +938,16 @@ export default function NewOrderPage() {
             </button>
             <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
             <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">訂購資料</h1>
-            <p className="mt-4 max-w-xl text-sm leading-7">先登入、註冊，或填寫稱呼、電話和電郵。上一項未完成時，下面的選項不能使用。</p>
             {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
             {error ? <p role="alert" className="mt-4 max-w-xl text-sm font-bold">{error}</p> : null}
             <div className="mt-8 grid max-w-xl gap-8">
-              {user ? (
+              {loading ? <p className="text-sm font-bold">正在確認登入狀態。</p> : null}
+              {!loading && user ? (
                 <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
-              ) : (
-                <>
-                  <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
-                  <div className="grid gap-4 border-t border-foreground pt-5">
-                    <h2 className="text-lg font-black">或以訪客完成</h2>
-                    <p className="text-sm leading-7">填寫稱呼、電話和電郵。</p>
-                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-name">
-                      稱呼
-                      <Input id="guest-name" autoComplete="name" value={guestName} onChange={(event) => setGuestName(event.target.value)} />
-                    </label>
-                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-phone">
-                      電話
-                      <Input id="guest-phone" type="tel" autoComplete="tel" value={guestPhone} onChange={(event) => setGuestPhone(event.target.value)} />
-                    </label>
-                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-email">
-                      電郵
-                      <Input id="guest-email" type="email" autoComplete="email" value={guestEmail} onChange={(event) => setGuestEmail(event.target.value)} />
-                    </label>
-                  </div>
-                </>
-              )}
+              ) : null}
+              {!loading && !user ? (
+                <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
+              ) : null}
               <LockedBlock locked={!identityReady}>
                 <div className="grid gap-2 border-t border-foreground pt-5">
                   <h2 className="text-lg font-black">交收</h2>
@@ -979,9 +959,7 @@ export default function NewOrderPage() {
                         type="button"
                         aria-pressed={selected}
                         onClick={() => chooseFulfillment(method)}
-                        className={`min-h-12 w-full border-2 px-3 text-left text-sm font-black ${
-                          selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
-                        }`}
+                        className={`min-h-12 w-full border-2 px-3 text-left text-sm font-black ${optionFace(selected)}`}
                       >
                         {fulfillmentMethodLabel(method)}
                       </button>
@@ -1056,7 +1034,7 @@ export default function NewOrderPage() {
           {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
           <div className="mt-8 flex min-h-0 flex-1 flex-col">
             <SectionHeading title="紙張。選擇尺寸。" />
-            <div className="grid min-h-0 flex-1 grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
               {PAPER_OPTIONS.map((item) => {
                 const selected = paperSize === item.size;
                 return (
@@ -1065,21 +1043,9 @@ export default function NewOrderPage() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => choosePaper(item.size)}
-                      className={`flex h-full min-h-0 w-full flex-col items-center gap-3 border-2 bg-card px-1 pb-2 text-center ${selected ? "border-primary" : "border-foreground"}`}
+                      className={`flex h-full min-h-14 w-full items-center justify-center border-2 px-3 text-base font-black ${optionFace(selected)}`}
                     >
-                      <span
-                        className="relative block aspect-[1600/1122] min-h-36 w-full sm:min-h-44"
-                      >
-                        <Image
-                          src={item.src}
-                          alt={item.alt}
-                          fill
-                          unoptimized
-                          sizes="(min-width: 1024px) 20vw, 45vw"
-                          className="object-contain"
-                        />
-                      </span>
-                      <span className={`text-base font-black ${selected ? "text-primary" : ""}`}>{item.label}</span>
+                      {item.label}
                     </button>
                   </RisoDrop>
                 );
@@ -1088,7 +1054,7 @@ export default function NewOrderPage() {
             <div className="mt-6 grid max-w-xl shrink-0 gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
-                  寬
+                  寬（mm）
                   <Input
                     id="custom-width-mm"
                     inputMode="numeric"
@@ -1100,7 +1066,7 @@ export default function NewOrderPage() {
                   />
                 </label>
                 <label className="grid gap-2 text-sm font-black" htmlFor="custom-height-mm">
-                  高
+                  高（mm）
                   <Input
                     id="custom-height-mm"
                     inputMode="numeric"
@@ -1112,7 +1078,6 @@ export default function NewOrderPage() {
                   />
                 </label>
               </div>
-              <p className="text-sm font-medium">單位：mm。選紙種會帶入，也可自行輸入。</p>
               {quoteError && paperSize === "custom" ? (
                 <p className="text-sm font-black text-destructive">{quoteError}</p>
               ) : null}
@@ -1136,9 +1101,7 @@ export default function NewOrderPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => changeInkCount(count)}
-                    className={`min-h-14 w-full border-2 px-4 text-base font-black ${
-                      selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
-                    }`}
+                    className={`min-h-14 w-full border-2 px-4 text-base font-black ${optionFace(selected)}`}
                   >
                     {count} 色
                   </button>
@@ -1146,27 +1109,23 @@ export default function NewOrderPage() {
               );
             })}
           </div>
-          <p className="mt-4 text-sm font-medium">
-            已選 {selectedColors.length} 色，最多 {inkColorCount} 色。
-          </p>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {INK_COLORS.map((color) => {
               const selected = selectedColors.includes(color.id);
               return (
                 <RisoDrop key={color.id} active={selected}>
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    aria-label={`${color.classic} ${color.name} ${color.hex}`}
-                    onClick={() => toggleColor(color.id)}
-                    className="relative aspect-square min-h-[7rem] w-full text-center text-lg font-black"
-                    style={{ backgroundColor: color.hex, color: color.label }}
-                  >
-                    {selected ? (
-                      <span className="absolute inset-2 border-2 border-white/90" aria-hidden />
-                    ) : null}
-                    <span className="relative">{color.name}</span>
-                  </button>
+                  <span className={selected ? "block bg-white p-2" : "block"}>
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`${color.classic} ${color.name} ${color.hex}`}
+                      onClick={() => toggleColor(color.id)}
+                      className="relative aspect-square min-h-[7rem] w-full text-center text-lg font-black"
+                      style={{ backgroundColor: color.hex, color: color.label }}
+                    >
+                      <span className="relative">{color.name}</span>
+                    </button>
+                  </span>
                 </RisoDrop>
               );
             })}
@@ -1192,7 +1151,7 @@ export default function NewOrderPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => chooseQuantity(quantity)}
-                    className={`flex min-h-[11rem] w-full flex-col items-start border-2 p-5 text-left ${selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"}`}
+                    className={`flex min-h-[11rem] w-full flex-col items-start border-2 p-5 text-left ${optionFace(selected)}`}
                   >
                     <span className="flex items-baseline gap-2">
                       <span className="text-4xl font-black leading-none">{quantity}</span>
@@ -1225,9 +1184,7 @@ export default function NewOrderPage() {
         >
           <SectionHeading title="稿件。每色一份。" />
           <LockedBlock locked={!artworkUnlocked}>
-          {artworkSlots.length === 0 ? (
-            <p className="text-sm font-medium">請先在上一節選好專色，再為每個顏色上傳稿件。</p>
-          ) : (
+          {artworkSlots.length === 0 ? null : (
             <div className="grid gap-4">
               {artworkSlots.map((slot) => (
                 <ArtworkDropZone
@@ -1254,6 +1211,39 @@ export default function NewOrderPage() {
         </>
         ) : null}
       </div>
+
+      {phase === "specs" ? (
+        <aside hidden={!draftHydrated} className="bg-background lg:flex lg:h-full lg:w-[24rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
+          <div className="grid gap-6 px-6 py-8">
+            {PAPER_OPTIONS.map((item) => {
+              const selected = paperSize === item.size;
+              return (
+                <figure key={item.size} className="grid gap-2">
+                  <figcaption className="text-lg font-black">{item.label}</figcaption>
+                  <button
+                    type="button"
+                    aria-label={item.label}
+                    aria-pressed={selected}
+                    onClick={() => choosePaper(item.size)}
+                    className={`border-2 p-3 ${optionFace(selected)}`}
+                  >
+                    <span className="relative block aspect-[1600/1122] w-full">
+                      <Image
+                        src={item.src}
+                        alt={item.alt}
+                        fill
+                        unoptimized
+                        sizes="24rem"
+                        className="object-contain"
+                      />
+                    </span>
+                  </button>
+                </figure>
+              );
+            })}
+          </div>
+        </aside>
+      ) : null}
 
       {phase === "account" ? (
       <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
@@ -1330,7 +1320,7 @@ function ArtworkDropZone({
           type="button"
           disabled={disabled}
           className={`flex min-h-24 w-full cursor-pointer items-center gap-4 border-2 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground disabled:cursor-wait ${
-            dragging ? "border-primary bg-primary/10" : "border-dashed border-foreground bg-card"
+            dragging ? "border-primary bg-white" : file ? "border-foreground bg-white" : "border-dashed border-foreground bg-card"
           }`}
           onClick={() => inputRef.current?.click()}
           onDragOver={(event) => {
@@ -1368,6 +1358,10 @@ function ArtworkDropZone({
       {error ? <p role="alert" className="pt-1 text-sm font-bold text-destructive">{error}</p> : null}
     </div>
   );
+}
+
+function optionFace(selected: boolean) {
+  return selected ? "border-foreground bg-white text-foreground" : "border-foreground bg-card text-foreground";
 }
 
 function LockedBlock({ locked, children }: { locked: boolean; children: ReactNode }) {
