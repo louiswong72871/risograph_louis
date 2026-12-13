@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/site-header";
 import { StudioProvider } from "@/components/studio-provider";
 import { readPublicConfig } from "@/lib/public-config";
 import { readPublishedSiteCopy } from "@/lib/site-content";
+import { visibleSiteBanner } from "@/lib/site-copy";
 
 import "./globals.css";
 
@@ -46,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-card focus:p-4">
             跳至主要內容
           </a>
-          <SiteHeader studioName={copy.studio_name} />
+          <SiteHeader studioName={copy.studio_name} banner={visibleSiteBanner(copy)} />
           <div id="main-content" tabIndex={-1} className="flex-1">{children}</div>
           <footer className="bg-secondary text-secondary-foreground">
             <div className="page-pad flex w-full flex-wrap items-center justify-between gap-4 py-6 text-sm font-black">

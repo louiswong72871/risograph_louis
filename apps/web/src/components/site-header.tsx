@@ -19,7 +19,13 @@ function getFocusable(root: HTMLElement) {
   );
 }
 
-export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }) {
+export function SiteHeader({
+  studioName = STUDIO_NAME,
+  banner = null,
+}: {
+  studioName?: string;
+  banner?: string | null;
+}) {
   const pathname = usePathname();
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -101,6 +107,7 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
 
   return (
     <header ref={headerRef} className="sticky top-0 z-20 border-b-2 border-foreground bg-background">
+      {banner ? <SiteBanner text={banner} /> : null}
       <div className="page-pad flex items-center justify-between gap-4 py-4">
         <Link href="/" className="min-w-0 text-primary">
           <span className="font-display block text-[11px] tracking-[0.18em] uppercase">{STUDIO_EN}</span>
@@ -159,6 +166,17 @@ export function SiteHeader({ studioName = STUDIO_NAME }: { studioName?: string }
         </div>
       ) : null}
     </header>
+  );
+}
+
+function SiteBanner({ text }: { text: string }) {
+  return (
+    <p
+      role="status"
+      className="page-pad border-b-2 border-foreground bg-primary py-2.5 text-sm leading-6 font-bold whitespace-pre-wrap text-primary-foreground"
+    >
+      {text}
+    </p>
   );
 }
 

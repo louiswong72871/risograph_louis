@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { requestConfirmedRegistration } from "@/lib/register-account";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
 type Mode = "login" | "register" | "forgot" | "reset";
@@ -129,13 +130,15 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
         setMode("login"); setMessage("密碼已更新，請使用新密碼登入。");
         return;
       }
-      const result = mode === "register"
-        ? await client.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: callback.toString() } })
-        : await client.auth.signInWithPassword({ email: email.trim(), password });
-      if (result.error) { setError(authMessage(result.error.code)); return; }
+      if (mode === "register") {
+        const failure = await requestConfirmedRegistration(email.trim(), password);
+        if (failure) { setError(failure); return; }
+      }
+      const result = await client.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) { setError(mode === "register" ? "帳號已建立，請用剛才的密碼登入。" : authMessage(result.error.code)); return; }
       setPassword(""); setConfirmation("");
       if (!result.data.session) {
-        setMessage("請查看信箱中的驗證郵件，完成後再登入。若已註冊，可直接登入或重設密碼。");
+        setMessage("帳號已建立，請用剛才的密碼登入。規格會留在這個瀏覽器。");
         return;
       }
       await refresh();
@@ -149,7 +152,7 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
     <section aria-labelledby={`${prefix}-title`} className="grid gap-5">
       <div className="grid gap-2">
         <h2 id={`${prefix}-title`} className="text-2xl font-black">{TITLES[mode]}</h2>
-        <p className="text-sm leading-7">{mode === "forgot" ? "輸入註冊 email，我們會寄送重設密碼連結。" : mode === "reset" ? "請設定新的會員密碼。" : inline ? "建立訂單前需登入會員。規格、交收和稿件會留在這個瀏覽器，登入或註冊後可接續。" : "使用 Google 或 email 與密碼登入，查看印單或繼續下單。"}</p>
+        <p className="text-sm leading-7">{mode === "forgot" ? "輸入註冊 email，我們會寄送重設密碼連結。" : mode === "reset" ? "請設定新的會員密碼。" : inline ? "登入或註冊後可接續這張印單。規格、交收和稿件會留在這個瀏覽器。也可以在下面以訪客完成。" : "使用 Google 或 email 與密碼登入，查看印單或繼續下單。"}</p>
       </div>
       {mode === "login" || mode === "register" ? <div className="grid gap-3">
         <Button type="button" aria-busy={pending} variant="outline" className="h-auto min-h-11 border-current py-3 text-inherit hover:bg-foreground/10" onClick={() => void googleLogin()}>使用 Google 登入</Button>

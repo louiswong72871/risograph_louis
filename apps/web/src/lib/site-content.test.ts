@@ -20,8 +20,10 @@ import {
 } from "@/lib/site-content-store";
 import {
   DEFAULT_SITE_COPY,
+  SITE_BANNER_MAX_LENGTH,
   SITE_CONTENT_MAX_LENGTH,
   validateSiteContentBody,
+  visibleSiteBanner,
 } from "@/lib/site-copy";
 
 const tempDirs: string[] = [];
@@ -143,6 +145,70 @@ describe("demo mode site content store", () => {
     expect(restored.data.content.studio_name).toBe(STUDIO_NAME);
     expect(JSON.parse(fs.readFileSync(filePath, "utf8")).entries.studio_name).toBeUndefined();
     expect(supabaseCalls).toBe(0);
+  });
+});
+
+describe("site banner publication", () => {
+  it("stays off the public site until it is published with text", async () => {
+    const repo = demoRepo();
+    expect(visibleSiteBanner(await readPublishedSiteCopy(repo))).toBeNull();
+
+    const drafted = await saveSiteContent(
+      { key: "site_banner", body: "本週四休息", status: "draft" },
+      "admin",
+      repo,
+    );
+    expect(drafted.ok).toBe(true);
+    expect(visibleSiteBanner(await readPublishedSiteCopy(repo))).toBeNull();
+
+    const published = await saveSiteContent(
+      { key: "site_banner", body: "本週四休息", status: "published" },
+      "admin",
+      repo,
+    );
+    expect(published.ok).toBe(true);
+    expect(visibleSiteBanner(await readPublishedSiteCopy(repo))).toBe("本週四休息");
+  });
+
+  it("hides a published banner that is only whitespace", async () => {
+    const repo = demoRepo();
+    const saved = await saveSiteContent(
+      { key: "site_banner", body: "   ", status: "published" },
+      "admin",
+      repo,
+    );
+    expect(saved.ok).toBe(true);
+    expect(visibleSiteBanner(await readPublishedSiteCopy(repo))).toBeNull();
+  });
+
+  it("rejects an unknown publication, an oversized banner, and publication on other fields", async () => {
+    const repo = demoRepo();
+    expect(
+      await saveSiteContent({ key: "site_banner", body: "公告", status: "live" }, "admin", repo),
+    ).toMatchObject({ ok: false, status: 400, error: "橫幅狀態只可以是發佈或草稿。" });
+    expect(
+      await saveSiteContent(
+        { key: "site_banner", body: "甲".repeat(SITE_BANNER_MAX_LENGTH + 1), status: "published" },
+        "admin",
+        repo,
+      ),
+    ).toMatchObject({ ok: false, status: 400 });
+    expect(
+      await saveSiteContent({ key: "studio_name", body: "名稱", status: "published" }, "admin", repo),
+    ).toMatchObject({ ok: false, status: 400, error: "只有網站橫幅可以設定發佈或草稿。" });
+    expect(await repo.list()).toEqual([]);
+  });
+
+  it("clears the banner text and publication together", async () => {
+    const repo = demoRepo();
+    await saveSiteContent({ key: "site_banner", body: "本週四休息", status: "published" }, "admin", repo);
+    const restored = await restoreSiteContent("site_banner", repo);
+    expect(restored.ok).toBe(true);
+    const copy = await readPublishedSiteCopy(repo);
+    expect(copy.site_banner).toBe("");
+    expect(copy.site_banner_status).toBe("draft");
+    expect(visibleSiteBanner(copy)).toBeNull();
+    expect(await repo.list()).toEqual([]);
   });
 });
 

@@ -18,6 +18,7 @@ import {
   fulfillmentMethodLabel,
   fulfillmentNeedsAddress,
   fulfillmentNeedsCustomerTime,
+  parseFulfillmentChoice,
   type FulfillmentMethod,
 } from "@/lib/fulfill-choice";
 import {
@@ -29,6 +30,7 @@ import {
 } from "@/lib/fulfill-time";
 import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
+import { newGuestOwnerId, parseGuestContact } from "@/lib/guest-order";
 import { clearOrderDraft, loadOrderDraft, orderDraftHasChoices, saveOrderDraft, type OrderDraft } from "@/lib/order-draft";
 import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
@@ -84,7 +86,7 @@ const PAPER_OPTIONS: {
 
 const DEFAULT_PAPER = STANDARD_PAPER_MM.A4;
 
-async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn: boolean) {
+async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn: boolean, guestOwnerId: string) {
   const contentType = contentTypeForUpload(file, kind);
   const checked = validateUploadRequest({ fileName: file.name, contentType, sizeBytes: file.size }, kind);
   if (!checked.ok) throw new Error(checked.error);
@@ -92,7 +94,14 @@ async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn:
     method: "POST",
     credentials: "include",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ fileName: file.name, contentType, sizeBytes: file.size, kind, signedIn }),
+    body: JSON.stringify({
+      fileName: file.name,
+      contentType,
+      sizeBytes: file.size,
+      kind,
+      signedIn,
+      guestOwnerId: signedIn ? undefined : guestOwnerId,
+    }),
   });
   const presign = (await presignResponse.json()) as {
     error?: string;
@@ -178,6 +187,7 @@ export default function NewOrderPage() {
   const { user, loading, config } = useStudio();
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const guestOwnerId = useRef(newGuestOwnerId());
   const currentSectionRef = useRef<ConfiguratorSectionId>("paper");
   const completedRef = useRef<Partial<Record<ConfiguratorSectionId, boolean>>>({});
   const [currentSection, setCurrentSection] = useState<ConfiguratorSectionId>("paper");
@@ -200,8 +210,7 @@ export default function NewOrderPage() {
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "ready">("idle");
-  const [createdOrder, setCreatedOrder] = useState<{ id: string; inputs: readonly unknown[] } | null>(null);
+  const [savedOrder, setSavedOrder] = useState<{ id: string; recordKey: string } | null>(null);
   const uploadTask = useRef<{ key: string; promise: Promise<PreparedPlate[]> } | null>(null);
   const orderTask = useRef<{ key: string; promise: Promise<string> } | null>(null);
   const retainDraft = useRef(true);
@@ -211,14 +220,6 @@ export default function NewOrderPage() {
   const allowLeave = useRef(false);
 
   const fulfillAddress = editedFulfillAddress ?? user?.address?.trim() ?? "";
-  const orderInputs = [
-    user?.id, paperSize, customWidth, customHeight, inkColorCount, selectedColors, copyQuantity,
-    artworkFiles, fulfillmentMethod, fulfillAddress, fulfillAtLocal, guestName, guestEmail, guestPhone,
-  ] as const;
-  const createdOrderId = createdOrder && orderInputs.every((value, index) => value === createdOrder.inputs[index])
-    ? createdOrder.id
-    : null;
-  if (createdOrder && !createdOrderId) setCreatedOrder(null);
 
   const parsedQuote = validateQuoteInput({
     paperSize,
@@ -263,6 +264,7 @@ export default function NewOrderPage() {
   };
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
   const specPage = canLeaveSpecPage(draft);
+  const identityReady = Boolean(user) || parseGuestContact({ name: guestName, email: guestEmail, phone: guestPhone }).ok;
   const artworkKey = selectedColors
     .map((id) => {
       const file = artworkFiles[id];
@@ -281,7 +283,24 @@ export default function NewOrderPage() {
     fulfillmentMethod ?? "",
     fulfillAddress.trim(),
     fulfillmentMethod === "mail" ? "mail" : fulfillAtLocal,
+    user ? "" : guestName.trim(),
+    user ? "" : guestEmail.trim(),
+    user ? "" : guestPhone.trim(),
   ].join("\n");
+  const recordKey = [
+    user?.id ?? "",
+    paperSize,
+    customWidth,
+    customHeight,
+    String(inkColorCount),
+    selectedColors.join(","),
+    String(copyQuantity),
+    artworkKey,
+    user ? "" : guestName.trim(),
+    user ? "" : guestEmail.trim(),
+    user ? "" : guestPhone.trim(),
+  ].join("\n");
+  const createdOrderId = savedOrder?.recordKey === recordKey ? savedOrder.id : null;
   const enqueueDraft = useCallback((task: () => Promise<void>) => {
     const run = draftQueue.current.then(task, task);
     draftQueue.current = run.then(() => undefined, () => undefined);
@@ -300,6 +319,11 @@ export default function NewOrderPage() {
       fulfillmentMethod,
       fulfillAddress: editedFulfillAddress ?? "",
       fulfillAtLocal,
+      guestName,
+      guestEmail,
+      guestPhone,
+      orderId: savedOrder?.recordKey === recordKey ? savedOrder.id : null,
+      orderRecordKey: savedOrder?.recordKey === recordKey ? recordKey : "",
       phase,
       artwork: artworkFiles,
     };
@@ -311,7 +335,7 @@ export default function NewOrderPage() {
       }
       await saveOrderDraft(snapshot);
     });
-  }, [artworkFiles, copyQuantity, customHeight, customWidth, editedFulfillAddress, enqueueDraft, fulfillAtLocal, fulfillmentMethod, inkColorCount, paperSize, phase, selectedColors]);
+  }, [artworkFiles, copyQuantity, customHeight, customWidth, editedFulfillAddress, enqueueDraft, fulfillAtLocal, fulfillmentMethod, guestEmail, guestName, guestPhone, inkColorCount, paperSize, phase, recordKey, savedOrder, selectedColors]);
 
   const persistDraft = useRef<(() => Promise<void>)>(async () => undefined);
   useEffect(() => {
@@ -322,16 +346,11 @@ export default function NewOrderPage() {
     parsedQuote.ok &&
     selectedColors.length === inkColorCount &&
     selectedColors.every((id) => artworkFiles[id] instanceof File);
-  const orderReady = Boolean(user) && specPage.ok && validateOrderDetails(draft).ok;
-  const prepareMessage = !user
-    ? null
-    : createdOrderId
-      ? "訂單已寫入，按付款即可前往收款。"
-      : uploadStatus === "ready" && !orderReady
-        ? "稿件已送到。補完訂單資料後會寫入訂單。"
-        : uploadStatus === "uploading" || orderReady
-          ? "正在把稿件與訂單送出，完成後付款會直接前往收款。"
-          : null;
+  const prepareMessage = createdOrderId
+    ? "印單已寫入，可繼續選交收和付款。"
+    : phase === "account" && identityReady && artworkReady
+      ? "正在把印單寫入。"
+      : null;
 
   async function ensureUploads(): Promise<PreparedPlate[]> {
     const key = artworkKey;
@@ -343,13 +362,13 @@ export default function NewOrderPage() {
     });
     const promise = (async () => {
       const session = await refreshBrowserSession();
-      if (session === "signed-out") throw new Error("登入已過期，請重新登入後再送出訂單。");
+      if (user && session === "signed-out") throw new Error("登入已過期，請重新登入後再送出訂單。");
       const uploaded: PreparedPlate[] = [];
       for (const plate of plates) {
         uploaded.push({
           id: plate.id,
           file: plate.file,
-          presign: await presignAndUpload(plate.file, "artwork", true),
+          presign: await presignAndUpload(plate.file, "artwork", Boolean(user), guestOwnerId.current),
         });
       }
       if (uploaded.some((item) => !item.presign.objectKey)) throw new Error("無法準備上傳。");
@@ -364,12 +383,41 @@ export default function NewOrderPage() {
     }
   }
 
+  function readyFulfillment(): { method: FulfillmentMethod; address: string | null; fulfillAt: string } | null {
+    if (!fulfillmentMethod) return null;
+    const choice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
+    if (!choice.ok) return null;
+    if (choice.method === "mail") {
+      return { method: choice.method, address: choice.address, fulfillAt: mailSendOutIso };
+    }
+    if (!parsedFulfillAt.ok) return null;
+    return { method: choice.method, address: choice.address, fulfillAt: parsedFulfillAt.iso };
+  }
+
+  async function syncFulfillment(orderId: string): Promise<void> {
+    const ready = readyFulfillment();
+    if (!ready) return;
+    const response = await fetch(`/api/orders/${orderId}/fulfillment`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        fulfillmentMethod: ready.method,
+        fulfillAddress: ready.address,
+        fulfillAt: ready.fulfillAt,
+      }),
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error ?? "無法更新交收。");
+    }
+  }
+
   async function ensureOrder(): Promise<string> {
     if (createdOrderId) return createdOrderId;
-    const key = orderKey;
+    const key = recordKey;
     const current = orderTask.current;
     if (current?.key === key) return current.promise;
-    const inputs = orderInputs;
     // The task compares itself with this promise after the first await.
     // eslint-disable-next-line prefer-const
     let promise!: Promise<string>;
@@ -377,9 +425,10 @@ export default function NewOrderPage() {
       const uploaded = await ensureUploads();
       if (orderTask.current?.promise !== promise) return "";
       const primary = uploaded[0];
-      if (!primary?.presign.objectKey || !parsedQuote.ok || !fulfillmentMethod) {
-        throw new Error("請先完成印刷條件和訂購資料，再到付款。");
+      if (!primary?.presign.objectKey || !parsedQuote.ok) {
+        throw new Error("請先完成印刷條件，再寫入印單。");
       }
+      const fulfillment = readyFulfillment();
       const orderResponse = await fetch("/api/orders", {
         method: "POST",
         credentials: "include",
@@ -403,9 +452,16 @@ export default function NewOrderPage() {
             objectKey: item.presign.objectKey,
             uploadGrant: item.presign.headers?.["x-upload-grant"],
           })),
-          fulfillmentMethod,
-          fulfillAddress: fulfillmentNeedsAddress(fulfillmentMethod) ? fulfillAddress.trim() : null,
-          fulfillAt: fulfillAtIso,
+          ...(fulfillment
+            ? {
+                fulfillmentMethod: fulfillment.method,
+                fulfillAddress: fulfillment.address,
+                fulfillAt: fulfillment.fulfillAt,
+              }
+            : {}),
+          guestName: user ? undefined : guestName.trim(),
+          guestEmail: user ? undefined : guestEmail.trim(),
+          guestPhone: user ? undefined : guestPhone.trim(),
         }),
       });
       const created = (await orderResponse.json()) as {
@@ -415,10 +471,8 @@ export default function NewOrderPage() {
       };
       if (!orderResponse.ok || !created.order) throw new Error(created.error ?? "建立訂單失敗。");
       if (created.guestAccessToken) rememberGuestOrderToken(created.order.id, created.guestAccessToken);
-      if (orderTask.current?.promise === promise) setCreatedOrder({ id: created.order.id, inputs });
+      if (orderTask.current?.promise === promise) setSavedOrder({ id: created.order.id, recordKey: key });
       lockedOrderKey.current = key;
-      retainDraft.current = false;
-      await enqueueDraft(() => clearOrderDraft());
       return created.order.id;
     })();
     orderTask.current = { key, promise };
@@ -433,14 +487,9 @@ export default function NewOrderPage() {
   useEffect(() => {
     if (!user || loading || !artworkReady) return;
     let cancelled = false;
-    setUploadStatus("uploading");
     ensureUploads()
-      .then(() => {
-        if (!cancelled) setUploadStatus("ready");
-      })
       .catch((caught: unknown) => {
         if (cancelled) return;
-        setUploadStatus("idle");
         setError(caught instanceof Error ? caught.message : "檔案上傳失敗。");
       });
     return () => {
@@ -449,20 +498,36 @@ export default function NewOrderPage() {
   }, [user?.id, loading, artworkReady, artworkKey]);
 
   useEffect(() => {
-    if (!user || loading || !orderReady || createdOrderId) return;
+    if (phase !== "account" || loading || !identityReady || !artworkReady || !specPage.ok || createdOrderId) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      ensureOrder()
-        .catch((caught: unknown) => {
-          if (cancelled) return;
-          setError(caught instanceof Error ? caught.message : "建立訂單失敗。");
-        });
+      ensureOrder().catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(caught instanceof Error ? caught.message : "建立訂單失敗。");
+      });
     }, 600);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [user?.id, loading, orderReady, orderKey, createdOrderId]);
+  }, [phase, loading, identityReady, artworkReady, specPage.ok, createdOrderId, recordKey]);
+
+  useEffect(() => {
+    if (!createdOrderId) return;
+    const ready = readyFulfillment();
+    if (!ready) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      syncFulfillment(createdOrderId).catch((caught: unknown) => {
+        if (cancelled) return;
+        setError(caught instanceof Error ? caught.message : "無法更新交收。");
+      });
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [createdOrderId, fulfillmentMethod, fulfillAddress, fulfillAtLocal]);
 
   useEffect(() => {
     if (phase !== "account") {
@@ -537,6 +602,12 @@ export default function NewOrderPage() {
         setFulfillmentMethod(stored.fulfillmentMethod);
         setEditedFulfillAddress(stored.fulfillAddress ? stored.fulfillAddress : null);
         setFulfillAtLocal(stored.fulfillAtLocal);
+        setGuestName(stored.guestName);
+        setGuestEmail(stored.guestEmail);
+        setGuestPhone(stored.guestPhone);
+        if (stored.orderId && stored.orderRecordKey) {
+          setSavedOrder({ id: stored.orderId, recordKey: stored.orderRecordKey });
+        }
         setArtworkFiles(filesFromDraft(stored.artwork));
         setPhase(stored.phase);
         setDraftNotice(parsed.artworkDropped
@@ -749,20 +820,16 @@ export default function NewOrderPage() {
       setError("請為每個專色上傳稿件（PDF 或 AI）。");
       return;
     }
-    if (!user) {
-      setPhase("account");
-      setError("請先登入或註冊，才能建立訂單。");
-      return;
-    }
     setSubmitting(true);
     setError(null);
     try {
       const session = await refreshBrowserSession();
-      if (session === "signed-out") {
+      if (user && session === "signed-out") {
         throw new Error("登入已過期，請重新登入後再送出訂單。");
       }
       const orderId = await ensureOrder();
       if (!orderId) throw new Error("訂單資料已更改，請再按一次付款。");
+      await syncFulfillment(orderId);
       const checkoutResponse = await fetch("/api/checkout", {
         method: "POST",
         credentials: "include",
@@ -776,6 +843,8 @@ export default function NewOrderPage() {
         demo?: boolean;
       };
       if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
+      retainDraft.current = false;
+      await clearOrderDraft();
       const destination = checkoutDestination(checkout);
       allowLeave.current = true;
       if (destination) {
@@ -837,9 +906,9 @@ export default function NewOrderPage() {
       setError("正在確認登入狀態，請再按一次。");
       return;
     }
-    if (!user) {
+    if (!user && !parseGuestContact({ name: guestName, email: guestEmail, phone: guestPhone }).ok) {
       setPhase("account");
-      setError("請先登入或註冊，才能建立訂單。");
+      setError("請先登入、註冊，或填寫稱呼、電話和電郵。");
       scrollerRef.current?.scrollTo({ top: 0 });
       return;
     }
@@ -871,8 +940,8 @@ export default function NewOrderPage() {
               返回修改規格
             </button>
             <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
-            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">會員</h1>
-            <p className="mt-4 max-w-xl text-sm leading-7">建立訂單需要會員。下面是上一頁選好的印刷規格。</p>
+            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">印單</h1>
+            <p className="mt-4 max-w-xl text-sm leading-7">這次選擇記在這裡。登入、註冊，或填寫稱呼、電話和電郵，再選交收和付款。</p>
             {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
             <dl className="mt-8 grid max-w-xl gap-4 text-sm">
               <div className="grid gap-1 border-t border-foreground pt-3">
@@ -904,32 +973,28 @@ export default function NewOrderPage() {
             </dl>
             <div className="mt-8 grid max-w-xl gap-5">
               {user ? (
-                <>
-                  <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
-                  {fulfillmentNeedsAddress(fulfillmentMethod) ? (
-                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
-                      {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
-                      <Input
-                        id="fulfill-address"
-                        value={fulfillAddress}
-                        onChange={(event) => setEditedFulfillAddress(event.target.value)}
-                      />
-                    </label>
-                  ) : null}
-                </>
+                <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
               ) : (
-                <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
+                <>
+                  <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
+                  <div className="grid gap-4 border-t border-foreground pt-5">
+                    <h2 className="text-lg font-black">或以訪客完成</h2>
+                    <p className="text-sm leading-7">填寫稱呼、電話和電郵。交收會在這之後出現。</p>
+                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-name">
+                      稱呼
+                      <Input id="guest-name" autoComplete="name" value={guestName} onChange={(event) => setGuestName(event.target.value)} />
+                    </label>
+                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-phone">
+                      電話
+                      <Input id="guest-phone" type="tel" autoComplete="tel" value={guestPhone} onChange={(event) => setGuestPhone(event.target.value)} />
+                    </label>
+                    <label className="grid gap-2 text-sm font-black" htmlFor="guest-email">
+                      電郵
+                      <Input id="guest-email" type="email" autoComplete="email" value={guestEmail} onChange={(event) => setGuestEmail(event.target.value)} />
+                    </label>
+                  </div>
+                </>
               )}
-              {prepareMessage ? <p className="text-sm font-bold">{prepareMessage}</p> : null}
-              {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
-              {!user && !error ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
-              {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
-              <Button type="button" size="lg" className="w-full rounded-none" disabled={submitting} onClick={() => beginCheckout("stripe")}>
-                {submitting ? "送出中…" : "Stripe 付款"}
-              </Button>
-              <Button type="button" size="lg" variant="outline" className="w-full rounded-none" disabled={submitting} onClick={() => beginCheckout("payme")}>
-                {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
-              </Button>
             </div>
           </section>
         ) : null}
@@ -1127,50 +1192,6 @@ export default function NewOrderPage() {
           )}
         </section>
 
-        <section
-          id="order-section-fulfillment"
-          data-order-section="fulfillment"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
-        >
-          <SectionHeading title="交收。選擇方式和時間。" />
-          <div className="grid gap-3 sm:grid-cols-3">
-            {(["pickup", "meetup", "mail"] as const).map((method) => {
-              const selected = fulfillmentMethod === method;
-              return (
-                <RisoDrop key={method} active={selected}>
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => chooseFulfillment(method)}
-                    className={`min-h-14 w-full border-2 px-4 text-base font-black ${
-                      selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
-                    }`}
-                  >
-                    {fulfillmentMethodLabel(method)}
-                  </button>
-                </RisoDrop>
-              );
-            })}
-          </div>
-          {fulfillmentMethod === "pickup" ? <p className="mt-4 text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
-          {fulfillmentMethod === "mail" ? (
-            <p className="mt-4 text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p>
-          ) : null}
-          {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
-            <label className="mt-5 grid max-w-xl gap-2 text-sm font-black" htmlFor="fulfill-at">
-              交收時間
-              <Input
-                id="fulfill-at"
-                type="datetime-local"
-                required
-                min={hongKongDateTimeLocalMin()}
-                value={fulfillAtLocal}
-                onChange={(event) => changeFulfillAt(event.target.value)}
-              />
-              <span className="font-medium text-muted-foreground">最早可選下單後 5 個工作天；預設為一星期後。</span>
-            </label>
-          ) : null}
-        </section>
         </>
         ) : null}
       </div>
@@ -1201,7 +1222,7 @@ export default function NewOrderPage() {
             </div>
             <SummaryRow label="印量" value={`${copyQuantity} 張`} />
             <SummaryRow label="稿件" value={artworkSummary} />
-            <SummaryRow label="交收" value={fulfillmentSummary} />
+            {phase === "specs" ? null : <SummaryRow label="交收" value={fulfillmentSummary} />}
           </dl>
           {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
           {quote && quoteInput ? (
@@ -1220,14 +1241,59 @@ export default function NewOrderPage() {
             <>
               {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
               <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
-                {user ? "下一步：確認訂單" : "下一步：登入或註冊"}
+                下一步：查看印單
               </Button>
             </>
           ) : (
             <>
-              {!user && !error ? <p className="text-sm font-bold">請先登入或註冊，才能建立訂單。</p> : null}
-              {user && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
+              {!identityReady ? <p className="text-sm font-bold">請先登入、註冊，或填寫稱呼、電話和電郵。交收會在這之後出現。</p> : null}
+              {identityReady ? <div className="grid gap-2">
+                <p className="text-sm font-black">交收</p>
+                {(["pickup", "meetup", "mail"] as const).map((method) => {
+                  const selected = fulfillmentMethod === method;
+                  return (
+                    <button
+                      key={method}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => chooseFulfillment(method)}
+                      className={`min-h-12 w-full border-2 px-3 text-left text-sm font-black ${
+                        selected ? "border-primary bg-primary text-primary-foreground" : "border-white bg-transparent"
+                      }`}
+                    >
+                      {fulfillmentMethodLabel(method)}
+                    </button>
+                  );
+                })}
+                {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+                {fulfillmentMethod === "mail" ? <p className="text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p> : null}
+                {fulfillmentNeedsAddress(fulfillmentMethod) ? (
+                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
+                    {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
+                    <Input
+                      id="fulfill-address"
+                      value={fulfillAddress}
+                      onChange={(event) => setEditedFulfillAddress(event.target.value)}
+                    />
+                  </label>
+                ) : null}
+                {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
+                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-at-pay">
+                    交收時間
+                    <Input
+                      id="fulfill-at-pay"
+                      type="datetime-local"
+                      required
+                      min={hongKongDateTimeLocalMin()}
+                      value={fulfillAtLocal}
+                      onChange={(event) => changeFulfillAt(event.target.value)}
+                    />
+                  </label>
+                ) : null}
+              </div> : null}
               <div className="grid gap-3">
+                <p className="text-sm font-black">付款</p>
+                {identityReady && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
                 <Button
                   type="button"
                   size="lg"

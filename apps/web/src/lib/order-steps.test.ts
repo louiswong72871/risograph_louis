@@ -111,9 +111,13 @@ describe("validateOrderDetails", () => {
     ).toEqual({ ok: false, error: "請填寫郵寄地址。" });
     expect(validateOrderDetails(baseDraft({ signedIn: false, guestEmail: "not-an-email" }))).toEqual({
       ok: false,
-      error: "請先登入或註冊，才能建立訂單。",
+      error: "請填寫有效的電郵。",
     });
-    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(false);
+    expect(validateOrderDetails(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }))).toEqual({
+      ok: false,
+      error: "請填寫稱呼。",
+    });
+    expect(validateOrderDetails(baseDraft({ signedIn: false })).ok).toBe(true);
     expect(
       validateOrderDetails(
         baseDraft({
@@ -134,14 +138,15 @@ describe("canStartCheckout", () => {
     expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
     expect(canStartCheckout(baseDraft({ fulfillAt: "" }), true).ok).toBe(false);
-    expect(canStartCheckout(baseDraft({ signedIn: false, guestEmail: "" }), true)).toEqual({
+    expect(canStartCheckout(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }), true)).toEqual({
       ok: false,
-      error: "請先登入或註冊，才能建立訂單。",
+      error: "請填寫稱呼。",
     });
+    expect(canStartCheckout(baseDraft({ signedIn: false }), true).ok).toBe(true);
     expect(canLeaveSpecPage(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" })).ok).toBe(
       true,
     );
-    expect(canLeaveSpecPage(baseDraft({ fulfillmentMethod: null })).ok).toBe(false);
+    expect(canLeaveSpecPage(baseDraft({ fulfillmentMethod: null })).ok).toBe(true);
     expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), false)).toEqual({
       ok: false,
       error: "PayMe 尚未設定。不會把這張訂單標成已付款。",
@@ -279,18 +284,10 @@ describe("auto-advance conditions", () => {
     expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "meetup" })).toBe(true);
     expect(needsOrderDetailsSection({ signedIn: true, fulfillmentMethod: "mail" })).toBe(true);
     expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(null);
-    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "meetup" })).toBe(
-      "details",
-    );
-    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "mail" })).toBe(
-      "details",
-    );
-    expect(nextConfiguratorSection("fulfillment", { signedIn: false, fulfillmentMethod: "pickup" })).toBe(
-      "details",
-    );
+    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "meetup" })).toBe(null);
+    expect(nextConfiguratorSection("fulfillment", { signedIn: true, fulfillmentMethod: "mail" })).toBe(null);
+    expect(nextConfiguratorSection("fulfillment", { signedIn: false, fulfillmentMethod: "pickup" })).toBe(null);
     expect(nextConfiguratorSection("details", { signedIn: false, fulfillmentMethod: "meetup" })).toBe(null);
-    expect(nextConfiguratorSection("artwork", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(
-      "fulfillment",
-    );
+    expect(nextConfiguratorSection("artwork", { signedIn: true, fulfillmentMethod: "pickup" })).toBe(null);
   });
 });

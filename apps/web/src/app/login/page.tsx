@@ -16,6 +16,7 @@ import {
   MEMBER_DATA_NOTICE_CONFIRMATION,
   canStartRegister,
 } from "@/lib/login-data-notice";
+import { requestConfirmedRegistration } from "@/lib/register-account";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
 const RESET_EMAIL_MESSAGE = "若此電郵已註冊，請到信箱查看重設連結，並用同一個瀏覽器開啟。";
@@ -167,24 +168,21 @@ function LoginForm() {
       const supabase = createClientOrError();
       if (!supabase) return;
       const destination = nextPath();
-      const { data, error: signUpError } = await supabase.auth.signUp({
+      const failure = await requestConfirmedRegistration(trimmed, password);
+      if (failure) {
+        setError(failure);
+        return;
+      }
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: trimmed,
         password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(destination)}`,
-        },
       });
-      if (signUpError) {
-        setError(mapSupabaseAuthError(signUpError.message, "signup"));
+      if (signInError || !data.session) {
+        setError("帳號已建立，請用剛才的密碼登入。");
         return;
       }
-      if (data.session) {
-        await refresh();
-        router.push(destination);
-        return;
-      }
-      setInfo("帳號已建立。請到信箱點確認連結，完成後再回來登入。");
-      setPassword("");
+      await refresh();
+      router.push(destination);
     } catch {
       setError("無法建立帳號。請再試一次。");
     } finally {

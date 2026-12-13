@@ -38,6 +38,11 @@ export type OrderDraft = {
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
   fulfillAtLocal: string;
+  guestName: string;
+  guestEmail: string;
+  guestPhone: string;
+  orderId: string | null;
+  orderRecordKey: string;
   phase: OrderDraftPhase;
   artwork: Partial<Record<InkColorId, OrderDraftFile>>;
 };
@@ -52,6 +57,11 @@ export type OrderDraftInput = {
   fulfillmentMethod: FulfillmentMethod | null;
   fulfillAddress: string;
   fulfillAtLocal: string;
+  guestName: string;
+  guestEmail: string;
+  guestPhone: string;
+  orderId: string | null;
+  orderRecordKey: string;
   phase: OrderDraftPhase;
   artwork: Partial<Record<InkColorId, File | null>>;
 };
@@ -71,6 +81,9 @@ export function orderDraftHasChoices(input: OrderDraftInput): boolean {
     || input.fulfillmentMethod !== null
     || input.fulfillAddress.trim() !== ""
     || input.fulfillAtLocal !== ""
+    || input.guestName.trim() !== ""
+    || input.guestEmail.trim() !== ""
+    || input.guestPhone.trim() !== ""
     || artworkPresent;
 }
 
@@ -90,6 +103,14 @@ export function parseOrderDraft(value: unknown, now = Date.now()): ParsedOrderDr
   if (fulfillmentMethod === undefined) return null;
   if (typeof record.fulfillAddress !== "string" || record.fulfillAddress.length > 300) return null;
   if (!isFulfillAtLocal(record.fulfillAtLocal)) return null;
+  const guestName = optionalContact(record.guestName, 80);
+  const guestEmail = optionalContact(record.guestEmail, 200);
+  const guestPhone = optionalContact(record.guestPhone, 40);
+  if (guestName === null || guestEmail === null || guestPhone === null) return null;
+  const orderId = optionalOrderId(record.orderId);
+  const orderRecordKey = optionalContact(record.orderRecordKey, 2000);
+  if (orderId === undefined || orderRecordKey === null) return null;
+  if (orderId && !orderRecordKey) return null;
   if (!isDraftPhase(record.phase)) return null;
   const artwork = parseArtwork(record.artwork, selectedColors);
   if (!artwork) return null;
@@ -106,6 +127,11 @@ export function parseOrderDraft(value: unknown, now = Date.now()): ParsedOrderDr
       fulfillmentMethod,
       fulfillAddress: record.fulfillAddress,
       fulfillAtLocal: record.fulfillAtLocal,
+      guestName,
+      guestEmail,
+      guestPhone,
+      orderId,
+      orderRecordKey,
       phase: record.phase,
       artwork: artwork.files,
     },
@@ -164,6 +190,11 @@ export async function saveOrderDraft(input: OrderDraftInput): Promise<void> {
     fulfillmentMethod: input.fulfillmentMethod,
     fulfillAddress: input.fulfillAddress,
     fulfillAtLocal: input.fulfillAtLocal,
+    guestName: input.guestName,
+    guestEmail: input.guestEmail,
+    guestPhone: input.guestPhone,
+    orderId: input.orderId,
+    orderRecordKey: input.orderRecordKey,
     phase: input.phase,
     artwork,
   };
@@ -240,6 +271,18 @@ function isOrderablePaper(value: unknown): value is OrderablePaperSize {
 
 function isCopyQuantity(value: unknown): value is CopyQuantity {
   return value === 10 || value === 50 || value === 100;
+}
+
+function optionalOrderId(value: unknown): string | null | undefined {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || !/^[0-9a-f-]{36}$/i.test(value)) return undefined;
+  return value;
+}
+
+function optionalContact(value: unknown, max: number): string | null {
+  if (value == null) return "";
+  if (typeof value !== "string" || value.length > max) return null;
+  return value;
 }
 
 function isDraftPhase(value: unknown): value is OrderDraftPhase {

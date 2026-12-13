@@ -5,6 +5,7 @@ import {
   type FulfillmentMethod,
 } from "@/lib/fulfill-choice";
 import { parseFulfillAt } from "@/lib/fulfill-time";
+import { parseGuestContact } from "@/lib/guest-order";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import type { CheckoutMethod } from "@/lib/payme";
 import { validateQuoteInput } from "@/lib/pricing";
@@ -20,7 +21,7 @@ export const ORDER_STEPS = [
   { id: 3, title: "付款" },
 ] as const;
 
-export const ORDER_STEP_FLOW_LABEL = "印刷規格 → 會員登入 → 付款";
+export const ORDER_STEP_FLOW_LABEL = "印刷規格 → 印單 → 付款";
 
 export const COPY_QUANTITIES = [10, 50, 100] as const;
 
@@ -187,10 +188,9 @@ export function needsOrderDetailsSection(input: {
 
 export function nextConfiguratorSection(
   current: ConfiguratorSectionId,
-  context: { signedIn: boolean; fulfillmentMethod: FulfillmentMethod | null },
+  _context: { signedIn: boolean; fulfillmentMethod: FulfillmentMethod | null },
 ): ConfiguratorSectionId | null {
-  const sections: ConfiguratorSectionId[] = ["paper", "inks", "quantity", "artwork", "fulfillment"];
-  if (needsOrderDetailsSection(context)) sections.push("details");
+  const sections: ConfiguratorSectionId[] = ["paper", "inks", "quantity", "artwork"];
   const index = sections.indexOf(current);
   if (index < 0 || index === sections.length - 1) return null;
   return sections[index + 1] ?? null;
@@ -256,7 +256,12 @@ export function validateOrderDetails(
     if (!fulfillAt.ok) return fulfillAt;
   }
   if (!input.signedIn) {
-    return { ok: false, error: "請先登入或註冊，才能建立訂單。" };
+    const guest = parseGuestContact({
+      name: input.guestName,
+      email: input.guestEmail,
+      phone: input.guestPhone,
+    });
+    if (!guest.ok) return guest;
   }
   return { ok: true };
 }
@@ -271,17 +276,10 @@ export function canLeaveSpecPage(
     | "inkColorIds"
     | "copyQuantity"
     | "artworkByColor"
-    | "fulfillmentMethod"
-    | "fulfillAt"
   >,
 ): { ok: true } | { ok: false; error: string } {
   const print = validatePrintConditions(input);
   if (!print.ok) return print;
-  if (!input.fulfillmentMethod) return { ok: false, error: "請選擇交收方式。" };
-  if (fulfillmentNeedsCustomerTime(input.fulfillmentMethod)) {
-    const fulfillAt = parseFulfillAt(input.fulfillAt);
-    if (!fulfillAt.ok) return fulfillAt;
-  }
   return { ok: true };
 }
 
