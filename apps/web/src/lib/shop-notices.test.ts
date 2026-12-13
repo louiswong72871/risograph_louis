@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { deliverMail } from "@/lib/gmail-mail";
-import { orderReceivedNotice, registrationNotice } from "@/lib/shop-notices";
+import { orderReceivedNotice, paymentFinishedNotice, registrationNotice } from "@/lib/shop-notices";
 import type { Order } from "@/lib/types";
 
 const originalEnv = {
@@ -60,6 +60,17 @@ describe("shop notices", () => {
     expect(notice.text).toContain("應付金額：HK$120.00");
     expect(notice.text).toContain("付款狀態：未付款");
     expect(notice.text).toContain("http://127.0.0.1:43123/orders/11111111-1111-4111-8111-111111111111");
+  });
+
+  it("writes the paid confirmation without asking the customer to open PayMe", () => {
+    const notice = paymentFinishedNotice({ ...sampleOrder(), paymentStatus: "paid" }, "http://127.0.0.1:43123");
+    expect(notice.subject).toBe("付款已確認 Or-007");
+    expect(notice.text).toContain("已確認這張訂單的付款");
+    expect(notice.text).toContain("訂單編號：Or-007");
+    expect(notice.text).toContain("已付金額：HK$120.00");
+    expect(notice.text).toContain("付款狀態：已付款");
+    expect(notice.text).toContain("http://127.0.0.1:43123/orders/11111111-1111-4111-8111-111111111111");
+    expect(notice.text).not.toContain("前往 PayMe");
   });
 
   it("writes the registration login link without a password", () => {
