@@ -118,8 +118,53 @@ body {
   animation: spot-marquee 36s linear infinite;
 }
 
+@keyframes order-section-image-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes order-section-image-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.order-section-image-in {
+  z-index: 1;
+  animation: order-section-image-in 0.55s ease-in both;
+}
+
+.order-section-image-out {
+  z-index: 2;
+  pointer-events: none;
+  animation: order-section-image-out 0.55s ease-out both;
+}
+
+@keyframes order-nudge {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(0.35rem);
+  }
+}
+
+.order-nudge {
+  animation: order-nudge 0.9s ease-in-out infinite alternate;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .marquee-track {
+  .marquee-track,
+  .order-section-image-in,
+  .order-section-image-out,
+  .order-nudge {
     animation: none;
   }
 }
@@ -169,9 +214,33 @@ body {
     scroll-snap-type: y mandatory;
   }
 
+  html.order-config-lock .order-configurator.order-config-specs .order-config-options {
+    position: relative;
+    display: flex;
+    flex: 0 0 clamp(26rem, 40%, 36rem);
+    flex-direction: column;
+    width: clamp(26rem, 40%, 36rem);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  html.order-config-lock .order-configurator.order-config-specs .order-config-options .order-config-scroller {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+  }
+
+  html.order-config-lock .order-config-gallery {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
   html.order-config-lock .order-config-section {
     box-sizing: border-box;
-    height: 100%;
+    height: auto;
     min-height: 100%;
     scroll-snap-align: start;
     scroll-snap-stop: always;
@@ -179,6 +248,18 @@ body {
 }
 
 @media (max-width: 1023px) {
+  .order-configurator.order-config-specs {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .order-config-gallery {
+    order: -1;
+    position: relative;
+    height: min(72vw, 28rem);
+    overflow: hidden;
+  }
+
   html.order-config-mobile {
     scroll-padding-top: var(--site-header, 0px);
     scroll-snap-type: none;

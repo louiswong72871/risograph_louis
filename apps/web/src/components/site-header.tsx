@@ -106,7 +106,7 @@ export function SiteHeader({
   const closeMenu = () => setMenuOpen(false);
 
   return (
-    <header ref={headerRef} className="sticky top-0 z-20 border-b-2 border-foreground bg-background">
+    <header ref={headerRef} className="sticky top-0 z-20 bg-white">
       {banner ? <SiteBanner text={banner} /> : null}
       <div className="page-pad flex items-center justify-between gap-4 py-4">
         <Link href="/" className="min-w-0 text-primary">
@@ -132,7 +132,7 @@ export function SiteHeader({
         </Button>
       </div>
       {pathname.startsWith("/orders/new") ? (
-        <p className="page-pad border-t border-foreground/15 bg-muted py-1.5 text-center text-[10px] font-bold tracking-[0.28em]">
+        <p className="page-pad py-1.5 text-center text-[10px] font-bold tracking-[0.28em]">
           {ORDER_STEP_FLOW_LABEL}
         </p>
       ) : null}
@@ -196,8 +196,8 @@ function NavItems({
       aria-current={item.active ? "page" : undefined}
       onClick={onNavigate}
       className={cn(
-        "px-3 py-2 hover:text-[#BC1465]",
-        item.active && "text-[#BC1465]",
+        "px-3 py-2 hover:text-primary",
+        item.active && "text-primary",
         stacked && "min-h-11 w-full py-3",
       )}
     >

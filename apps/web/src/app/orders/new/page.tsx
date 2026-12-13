@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Upload } from "lucide-react";
+import { ChevronDown, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -42,17 +42,13 @@ import {
   canLeaveSpecPage,
   canStartCheckout,
   validateOrderDetails,
-  isArtworkSectionComplete,
   isCopyQuantity,
-  isFulfillmentSectionComplete,
   isInkSectionComplete,
   isPaperSectionComplete,
   isQuantitySectionComplete,
   limitSelectedInks,
   needsOrderDetailsSection,
-  nextConfiguratorSection,
   paperSizeForDimensions,
-  shouldAutoAdvanceSection,
   toInkColorCount,
   toggleSelectedInk,
   type ConfiguratorSectionId,
@@ -85,6 +81,7 @@ const PAPER_OPTIONS: {
 ];
 
 const DEFAULT_PAPER = STANDARD_PAPER_MM.A4;
+const INK_COUNT_MISMATCH = "所選墨色數量必須與色數相同。";
 
 async function presignAndUpload(file: File, kind: "artwork" | "proof", signedIn: boolean, guestOwnerId: string) {
   const contentType = contentTypeForUpload(file, kind);
@@ -188,8 +185,6 @@ export default function NewOrderPage() {
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const guestOwnerId = useRef(newGuestOwnerId());
-  const currentSectionRef = useRef<ConfiguratorSectionId>("paper");
-  const completedRef = useRef<Partial<Record<ConfiguratorSectionId, boolean>>>({});
   const [currentSection, setCurrentSection] = useState<ConfiguratorSectionId>("paper");
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState(String(DEFAULT_PAPER.width));
@@ -199,6 +194,7 @@ export default function NewOrderPage() {
   const [copyQuantity, setCopyQuantity] = useState<(typeof COPY_QUANTITIES)[number]>(50);
   const [artworkFiles, setArtworkFiles] = useState<Partial<Record<InkColorId, File>>>({});
   const [colorMessage, setColorMessage] = useState<string | null>(null);
+  const [quantityMessage, setQuantityMessage] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -267,12 +263,18 @@ export default function NewOrderPage() {
   const identityReady = Boolean(user);
   const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
   const fulfillmentReady = fulfillmentChoice.ok && parsedFulfillAt.ok;
-  const paperComplete = isPaperSectionComplete(paperSize);
+  const paperComplete = paperSize === "custom" ? Boolean(quoteInput) : isPaperSectionComplete(paperSize);
   const inksComplete = isInkSectionComplete(inkColorCount, selectedColors);
   const quantityComplete = isQuantitySectionComplete(copyQuantity);
   const inksUnlocked = paperComplete;
   const quantityUnlocked = paperComplete && inksComplete;
   const artworkUnlocked = quantityUnlocked && quantityComplete;
+  const nudgeSection = specNudge({
+    section: currentSection,
+    paperComplete,
+    inksComplete,
+    quantityComplete,
+  });
   const artworkKey = selectedColors
     .map((id) => {
       const file = artworkFiles[id];
@@ -648,10 +650,6 @@ export default function NewOrderPage() {
   }, [draftHydrated, paperSize, customWidth, customHeight, inkColorCount, selectedColors, copyQuantity, artworkFiles, fulfillmentMethod, editedFulfillAddress, fulfillAtLocal, phase]);
 
   useEffect(() => {
-    currentSectionRef.current = currentSection;
-  }, [currentSection]);
-
-  useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia("(min-width: 1024px)");
     const apply = () => {
@@ -707,31 +705,17 @@ export default function NewOrderPage() {
     node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   }
 
-  function maybeAdvance(
-    section: ConfiguratorSectionId,
-    isComplete: boolean,
-    context?: { signedIn: boolean; fulfillmentMethod: FulfillmentMethod | null },
-  ) {
-    const should = shouldAutoAdvanceSection({
-      section,
-      currentSection: currentSectionRef.current,
-      wasComplete: Boolean(completedRef.current[section]),
-      isComplete,
-    });
-    completedRef.current[section] = isComplete;
-    if (!should) return;
-    const next = nextConfiguratorSection(section, context ?? { signedIn: Boolean(user), fulfillmentMethod });
-    if (!next) return;
-    scrollToSection(next);
-  }
-
   function choosePaper(size: PaperChipSize) {
     const mm = STANDARD_PAPER_MM[size];
     setPaperSize(size);
     setCustomWidth(String(mm.width));
     setCustomHeight(String(mm.height));
     setError(null);
-    maybeAdvance("paper", true);
+  }
+
+  function chooseCustom() {
+    setPaperSize("custom");
+    setError(null);
   }
 
   function changeDimension(field: "width" | "height", value: string) {
@@ -743,34 +727,44 @@ export default function NewOrderPage() {
   }
 
   function changeInkCount(count: InkColorCount) {
-    if (!inksUnlocked) return;
+    if (!inksUnlocked) {
+      setColorMessage("請先選好紙張尺寸。");
+      return;
+    }
     setInkColorCount(count);
     setSelectedColors((current) => limitSelectedInks(current, count));
     setColorMessage(null);
+    setQuantityMessage(null);
   }
 
   function toggleColor(id: InkColorId) {
-    if (!inksUnlocked) return;
+    if (!inksUnlocked) {
+      setColorMessage("請先選好紙張尺寸。");
+      return;
+    }
     const result = toggleSelectedInk(selectedColors, id, inkColorCount);
     setSelectedColors(result.selected);
     setColorMessage(result.error ?? null);
-    maybeAdvance("inks", isInkSectionComplete(inkColorCount, result.selected));
+    if (isInkSectionComplete(inkColorCount, result.selected)) setQuantityMessage(null);
   }
 
   function chooseQuantity(quantity: number) {
-    if (!quantityUnlocked || !isCopyQuantity(quantity)) return;
+    if (!quantityUnlocked) {
+      setQuantityMessage("請先選好墨色。");
+      return;
+    }
+    if (!isCopyQuantity(quantity)) return;
     setCopyQuantity(quantity);
-    maybeAdvance("quantity", isQuantitySectionComplete(quantity));
+    setQuantityMessage(null);
   }
 
   function chooseArtwork(id: InkColorId, file: File): string | null {
-    if (!artworkUnlocked) return null;
+    if (!artworkUnlocked) return "請先選好印量。";
     const checked = validateUploadRequest(artworkInput(file));
     if (!checked.ok) return checked.error;
     const nextFiles = { ...artworkFiles, [id]: file };
     setArtworkFiles(nextFiles);
     setError(null);
-    maybeAdvance("artwork", isArtworkSectionComplete(selectedColors, artworkByColorFromFiles(nextFiles)));
     return null;
   }
 
@@ -778,25 +772,11 @@ export default function NewOrderPage() {
     if (!identityReady) return;
     setFulfillmentMethod(method);
     setError(null);
-    let nextLocal = fulfillAtLocal;
     if (fulfillmentNeedsCustomerTime(method)) {
-      if (!nextLocal) {
-        nextLocal = hongKongDateTimeLocalDefault();
-        setFulfillAtLocal(nextLocal);
-      }
+      if (!fulfillAtLocal) setFulfillAtLocal(hongKongDateTimeLocalDefault());
     } else {
-      nextLocal = "";
       setFulfillAtLocal("");
     }
-    const parsed = fulfillmentNeedsCustomerTime(method) ? parseFulfillAt(nextLocal) : { ok: true as const, iso: "" };
-    maybeAdvance(
-      "fulfillment",
-      isFulfillmentSectionComplete(method, parsed.ok ? parsed.iso || nextLocal : nextLocal),
-      {
-        signedIn: Boolean(user),
-        fulfillmentMethod: method,
-      },
-    );
   }
 
   function changeFulfillAt(value: string) {
@@ -804,10 +784,6 @@ export default function NewOrderPage() {
     setFulfillAtLocal(value);
     const parsed = parseFulfillAt(value);
     setError(parsed.ok || value === "" ? null : parsed.error);
-    maybeAdvance("fulfillment", isFulfillmentSectionComplete(fulfillmentMethod, parsed.ok ? parsed.iso : value), {
-      signedIn: Boolean(user),
-      fulfillmentMethod,
-    });
   }
 
   async function submit(checkoutMethod: CheckoutMethod) {
@@ -890,7 +866,7 @@ export default function NewOrderPage() {
 
   function continueToAccount() {
     if (!specPage.ok) {
-      setError(specPage.error);
+      if (specPage.error !== INK_COUNT_MISMATCH) setError(specPage.error);
       return;
     }
     setError(null);
@@ -920,8 +896,14 @@ export default function NewOrderPage() {
   }
 
   return (
-    <main className="order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden">
+    <main className={`order-configurator lg:flex lg:h-full lg:min-h-0 lg:overflow-hidden${phase === "specs" ? " order-config-specs" : ""}`}>
       {!draftHydrated ? <p className="page-pad py-10 text-sm font-bold">正在讀取印單…</p> : null}
+      {phase === "specs" ? (
+        <aside hidden={!draftHydrated} className="order-config-gallery bg-background">
+          <SectionFigure section={currentSection} />
+        </aside>
+      ) : null}
+      <div className={phase === "specs" ? "order-config-options relative flex min-h-0 min-w-0 flex-col" : "contents"}>
       <div
         ref={scrollerRef}
         hidden={!draftHydrated}
@@ -1027,30 +1009,48 @@ export default function NewOrderPage() {
         <section
           id="order-section-paper"
           data-order-section="paper"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
           {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
           <div className="mt-8 flex min-h-0 flex-1 flex-col">
             <SectionHeading title="紙張。選擇尺寸。" />
-            <div className="grid grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
+            <div className="grid gap-3">
               {PAPER_OPTIONS.map((item) => {
                 const selected = paperSize === item.size;
                 return (
-                  <RisoDrop key={item.size} active={selected} contentClassName="h-full">
+                  <RisoDrop key={item.size} active={selected}>
                     <button
                       type="button"
                       aria-pressed={selected}
                       onClick={() => choosePaper(item.size)}
-                      className={`flex h-full min-h-14 w-full items-center justify-center border-2 px-3 text-base font-black ${optionFace(selected)}`}
+                      className={`flex min-h-16 w-full items-center gap-4 border-2 px-3 py-2 text-left ${optionFace(selected)}`}
                     >
-                      {item.label}
+                      <span className="relative block h-16 w-24 shrink-0">
+                        <Image src={item.src} alt="" fill sizes="6rem" className="object-contain" />
+                      </span>
+                      <span className="text-base font-black">{item.label}</span>
+                      <span className="ml-auto text-sm font-black">{item.mm} mm</span>
                     </button>
                   </RisoDrop>
                 );
               })}
+              <RisoDrop active={paperSize === "custom"}>
+                <button
+                  type="button"
+                  aria-pressed={paperSize === "custom"}
+                  onClick={chooseCustom}
+                  className={`flex min-h-16 w-full items-center gap-4 border-2 px-3 py-2 text-left ${optionFace(paperSize === "custom")}`}
+                >
+                  <span className="relative block h-16 w-24 shrink-0">
+                    <Image src="/paper-sizes/paper-custom.webp" alt="" fill sizes="6rem" className="object-contain" />
+                  </span>
+                  <span className="text-base font-black">自訂</span>
+                </button>
+              </RisoDrop>
             </div>
+            {paperSize === "custom" ? (
             <div className="mt-6 grid max-w-xl shrink-0 gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-2 text-sm font-black" htmlFor="custom-width-mm">
@@ -1078,20 +1078,21 @@ export default function NewOrderPage() {
                   />
                 </label>
               </div>
-              {quoteError && paperSize === "custom" ? (
+              {quoteError ? (
                 <p className="text-sm font-black text-destructive">{quoteError}</p>
               ) : null}
             </div>
+            ) : null}
           </div>
         </section>
 
         <section
           id="order-section-inks"
           data-order-section="inks"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="墨色。選擇專色。" />
-          <LockedBlock locked={!inksUnlocked}>
+          <div className={inksUnlocked ? undefined : "opacity-40"}>
           <div className="grid grid-cols-3 gap-3">
             {INK_COLOR_COUNTS.map((count) => {
               const selected = inkColorCount === count;
@@ -1109,7 +1110,7 @@ export default function NewOrderPage() {
               );
             })}
           </div>
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3">
             {INK_COLORS.map((color) => {
               const selected = selectedColors.includes(color.id);
               return (
@@ -1130,18 +1131,18 @@ export default function NewOrderPage() {
               );
             })}
           </div>
+          </div>
           {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
-          </LockedBlock>
         </section>
 
         <section
           id="order-section-quantity"
           data-order-section="quantity"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="印量。選擇張數。" />
-          <LockedBlock locked={!quantityUnlocked}>
-          <div className="grid gap-5 sm:grid-cols-3">
+          <div className={quantityUnlocked ? undefined : "opacity-40"}>
+          <div className="grid gap-3">
             {COPY_QUANTITIES.map((quantity) => {
               const selected = copyQuantity === quantity;
               const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
@@ -1151,19 +1152,19 @@ export default function NewOrderPage() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => chooseQuantity(quantity)}
-                    className={`flex min-h-[11rem] w-full flex-col items-start border-2 p-5 text-left ${optionFace(selected)}`}
+                    className={`flex min-h-16 w-full items-center justify-between gap-4 border-2 px-4 py-3 text-left ${optionFace(selected)}`}
                   >
                     <span className="flex items-baseline gap-2">
-                      <span className="text-4xl font-black leading-none">{quantity}</span>
+                      <span className="text-3xl font-black leading-none">{quantity}</span>
                       <span className="text-base font-black">張</span>
                     </span>
                     {priced ? (
-                      <span className="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-6">
-                        <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
-                        <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                      <span className="text-right">
+                        <span className="block text-lg font-black">{formatHkd(priced.totalCents)}</span>
+                        <span className="block text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
                       </span>
                     ) : (
-                      <span className="mt-auto pt-6 text-sm font-black">
+                      <span className="text-sm font-black">
                         {PAPER_CHIP_SIZES.includes(paperSize as PaperChipSize) || paperSize === "custom"
                           ? "請先選墨色"
                           : "請先填尺寸"}
@@ -1174,16 +1175,17 @@ export default function NewOrderPage() {
               );
             })}
           </div>
-          </LockedBlock>
+          </div>
+          {quantityMessage ? <p className="mt-3 text-sm font-black">{quantityMessage}</p> : null}
         </section>
 
         <section
           id="order-section-artwork"
           data-order-section="artwork"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="稿件。每色一份。" />
-          <LockedBlock locked={!artworkUnlocked}>
+          <div className={artworkUnlocked ? undefined : "opacity-40"}>
           {artworkSlots.length === 0 ? null : (
             <div className="grid gap-4">
               {artworkSlots.map((slot) => (
@@ -1195,15 +1197,16 @@ export default function NewOrderPage() {
                   onSelect={(file) => chooseArtwork(slot.id, file)}
                 />
               ))}
-              <p className="text-sm font-medium">每個專色一份 PDF 或 Adobe Illustrator（.ai），每份最多 20 MB。</p>
             </div>
           )}
-          </LockedBlock>
+          </div>
           <div className="mt-8 grid max-w-xl gap-3">
-            {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
-            {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
+            {error && error !== INK_COUNT_MISMATCH ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
+            {!specPage.ok && !error && specPage.error !== INK_COUNT_MISMATCH ? (
+              <p className="text-sm font-bold">{specPage.error}</p>
+            ) : null}
             <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
-              下一步：查看印單
+              查看印單
             </Button>
           </div>
         </section>
@@ -1211,39 +1214,17 @@ export default function NewOrderPage() {
         </>
         ) : null}
       </div>
-
-      {phase === "specs" ? (
-        <aside hidden={!draftHydrated} className="bg-background lg:flex lg:h-full lg:w-[24rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
-          <div className="grid gap-6 px-6 py-8">
-            {PAPER_OPTIONS.map((item) => {
-              const selected = paperSize === item.size;
-              return (
-                <figure key={item.size} className="grid gap-2">
-                  <figcaption className="text-lg font-black">{item.label}</figcaption>
-                  <button
-                    type="button"
-                    aria-label={item.label}
-                    aria-pressed={selected}
-                    onClick={() => choosePaper(item.size)}
-                    className={`border-2 p-3 ${optionFace(selected)}`}
-                  >
-                    <span className="relative block aspect-[1600/1122] w-full">
-                      <Image
-                        src={item.src}
-                        alt={item.alt}
-                        fill
-                        unoptimized
-                        sizes="24rem"
-                        className="object-contain"
-                      />
-                    </span>
-                  </button>
-                </figure>
-              );
-            })}
-          </div>
-        </aside>
+      {phase === "specs" && nudgeSection ? (
+        <button
+          type="button"
+          className="fixed bottom-5 left-1/2 z-30 -translate-x-1/2 bg-transparent p-2 text-primary lg:absolute"
+          onClick={() => scrollToSection(nudgeSection)}
+          aria-label="下一項"
+        >
+          <ChevronDown className="order-nudge size-8" aria-hidden="true" />
+        </button>
       ) : null}
+      </div>
 
       {phase === "account" ? (
       <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
@@ -1336,12 +1317,13 @@ function ArtworkDropZone({
             select(event.dataTransfer.files);
           }}
         >
-          <Upload className="pointer-events-none size-5 shrink-0" aria-hidden="true" />
-          <span className="pointer-events-none grid min-w-0 gap-1">
+          <span className="pointer-events-none grid min-w-0 flex-1 gap-1">
             <span className="text-base font-black">稿件 · {inkName}</span>
             {file ? <span className="break-all text-sm font-bold">{file.name}</span> : null}
             <span className="text-sm">{file ? "點擊或拖放以更換稿件" : "點擊選檔，或將稿件拖到這裡"}</span>
+            <span className="text-sm">20 MB的PDF 或 Adobe Illustrator（.ai）</span>
           </span>
+          <Upload className="pointer-events-none size-5 shrink-0" aria-hidden="true" />
         </button>
       </RisoDrop>
       <input
@@ -1358,6 +1340,93 @@ function ArtworkDropZone({
       {error ? <p role="alert" className="pt-1 text-sm font-bold text-destructive">{error}</p> : null}
     </div>
   );
+}
+
+function SectionFigure({ section }: { section: ConfiguratorSectionId }) {
+  const shownRef = useRef(section);
+  const [shown, setShown] = useState(section);
+  const [leaving, setLeaving] = useState<ConfiguratorSectionId | null>(null);
+
+  useEffect(() => {
+    if (section === shownRef.current) return;
+    const previous = shownRef.current;
+    shownRef.current = section;
+    if (prefersReducedMotion()) {
+      setLeaving(null);
+      setShown(section);
+      return;
+    }
+    setLeaving(previous);
+    setShown(section);
+    const timer = window.setTimeout(() => setLeaving(null), 560);
+    return () => window.clearTimeout(timer);
+  }, [section]);
+
+  return (
+    <>
+      <SectionPhoto section={shown} motion="in" />
+      {leaving ? <SectionPhoto section={leaving} motion="out" /> : null}
+    </>
+  );
+}
+
+function SectionPhoto({ section, motion }: { section: ConfiguratorSectionId; motion: "in" | "out" }) {
+  const figure = sectionFigure(section);
+  return (
+    <figure key={`${motion}-${section}`} className={`absolute inset-0 ${motion === "in" ? "order-section-image-in" : "order-section-image-out"}`}>
+      <Image
+        src={figure.src}
+        alt={figure.alt}
+        fill
+        sizes="(min-width: 1024px) 62vw, 100vw"
+        className="object-cover"
+      />
+    </figure>
+  );
+}
+
+function sectionFigure(section: ConfiguratorSectionId): { src: string; alt: string } {
+  switch (section) {
+    case "paper":
+      return { src: "/studio/riso-machine.webp", alt: "Risograph 印刷機" };
+    case "inks":
+      return { src: "/studio/ink-bottles.webp", alt: "孔版墨色" };
+    case "quantity":
+      return { src: "/studio/prints-table.webp", alt: "印好的紙張" };
+    case "artwork":
+      return { src: "/studio/print-flowers.webp", alt: "孔版印刷作品" };
+    case "fulfillment":
+    case "details":
+      return { src: "/studio/riso-machine.webp", alt: "Risograph 印刷機" };
+    default: {
+      const exhaustive: never = section;
+      return exhaustive;
+    }
+  }
+}
+
+function specNudge(input: {
+  section: ConfiguratorSectionId;
+  paperComplete: boolean;
+  inksComplete: boolean;
+  quantityComplete: boolean;
+}): ConfiguratorSectionId | null {
+  switch (input.section) {
+    case "paper":
+      return input.paperComplete ? "inks" : null;
+    case "inks":
+      return input.inksComplete ? "quantity" : null;
+    case "quantity":
+      return input.quantityComplete ? "artwork" : null;
+    case "artwork":
+    case "fulfillment":
+    case "details":
+      return null;
+    default: {
+      const exhaustive: never = input.section;
+      return exhaustive;
+    }
+  }
 }
 
 function optionFace(selected: boolean) {

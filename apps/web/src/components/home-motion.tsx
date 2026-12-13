@@ -2,7 +2,17 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
-export function HomeMotion({ children }: { children: ReactNode }) {
+import { cn } from "@/lib/utils";
+
+export function HomeMotion({
+  children,
+  className,
+  threshold = 0.06,
+}: {
+  children: ReactNode;
+  className?: string;
+  threshold?: number;
+}) {
   const container = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -29,7 +39,7 @@ export function HomeMotion({ children }: { children: ReactNode }) {
           target.dataset.motionState = "entered";
           observer?.unobserve(target);
         }
-      }, { threshold: 0.06 });
+      }, { threshold });
 
       for (const target of targets) {
         // Content that has already appeared stays visible, including on a restored scroll position.
@@ -50,7 +60,7 @@ export function HomeMotion({ children }: { children: ReactNode }) {
       observer?.disconnect();
       targets.forEach((target) => target.removeAttribute("data-motion-state"));
     };
-  }, []);
+  }, [threshold]);
 
-  return <main ref={container} className="riso-home">{children}</main>;
+  return <main ref={container} className={cn("riso-home", className)}>{children}</main>;
 }
