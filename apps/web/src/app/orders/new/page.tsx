@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { RisoDrop } from "@/components/riso-drop";
 import { MemberAuthForm } from "@/components/member-auth-form";
@@ -23,7 +23,6 @@ import {
 } from "@/lib/fulfill-choice";
 import {
   defaultFulfillAtOneWeek,
-  formatHongKongDateTime,
   hongKongDateTimeLocalDefault,
   hongKongDateTimeLocalMin,
   parseFulfillAt,
@@ -47,6 +46,7 @@ import {
   isCopyQuantity,
   isFulfillmentSectionComplete,
   isInkSectionComplete,
+  isPaperSectionComplete,
   isQuantitySectionComplete,
   limitSelectedInks,
   needsOrderDetailsSection,
@@ -265,6 +265,14 @@ export default function NewOrderPage() {
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
   const specPage = canLeaveSpecPage(draft);
   const identityReady = Boolean(user) || parseGuestContact({ name: guestName, email: guestEmail, phone: guestPhone }).ok;
+  const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
+  const fulfillmentReady = fulfillmentChoice.ok && parsedFulfillAt.ok;
+  const paperComplete = isPaperSectionComplete(paperSize);
+  const inksComplete = isInkSectionComplete(inkColorCount, selectedColors);
+  const quantityComplete = isQuantitySectionComplete(copyQuantity);
+  const inksUnlocked = paperComplete;
+  const quantityUnlocked = paperComplete && inksComplete;
+  const artworkUnlocked = quantityUnlocked && quantityComplete;
   const artworkKey = selectedColors
     .map((id) => {
       const file = artworkFiles[id];
@@ -738,12 +746,14 @@ export default function NewOrderPage() {
   }
 
   function changeInkCount(count: InkColorCount) {
+    if (!inksUnlocked) return;
     setInkColorCount(count);
     setSelectedColors((current) => limitSelectedInks(current, count));
     setColorMessage(null);
   }
 
   function toggleColor(id: InkColorId) {
+    if (!inksUnlocked) return;
     const result = toggleSelectedInk(selectedColors, id, inkColorCount);
     setSelectedColors(result.selected);
     setColorMessage(result.error ?? null);
@@ -751,12 +761,13 @@ export default function NewOrderPage() {
   }
 
   function chooseQuantity(quantity: number) {
-    if (!isCopyQuantity(quantity)) return;
+    if (!quantityUnlocked || !isCopyQuantity(quantity)) return;
     setCopyQuantity(quantity);
     maybeAdvance("quantity", isQuantitySectionComplete(quantity));
   }
 
   function chooseArtwork(id: InkColorId, file: File): string | null {
+    if (!artworkUnlocked) return null;
     const checked = validateUploadRequest(artworkInput(file));
     if (!checked.ok) return checked.error;
     const nextFiles = { ...artworkFiles, [id]: file };
@@ -767,6 +778,7 @@ export default function NewOrderPage() {
   }
 
   function chooseFulfillment(method: FulfillmentMethod) {
+    if (!identityReady) return;
     setFulfillmentMethod(method);
     setError(null);
     let nextLocal = fulfillAtLocal;
@@ -791,6 +803,7 @@ export default function NewOrderPage() {
   }
 
   function changeFulfillAt(value: string) {
+    if (!identityReady) return;
     setFulfillAtLocal(value);
     const parsed = parseFulfillAt(value);
     setError(parsed.ok || value === "" ? null : parsed.error);
@@ -868,28 +881,15 @@ export default function NewOrderPage() {
           : "自訂"
       : paper
         ? `${paper.label} · ${paper.mm}`
-        : "未選";
+        : "";
 
+  const uploadedArtwork = artworkSlots.filter((slot) => artworkFiles[slot.id]);
   const artworkSummary =
-    artworkSlots.length === 0
-      ? "未選墨色"
-      : artworkSlots.every((slot) => artworkFiles[slot.id])
-        ? `${artworkSlots.map((slot) => slot.name).join("、")} 各一份`
-        : artworkSlots.map((slot) => `${slot.name}${artworkFiles[slot.id] ? " 已選" : " 未選"}`).join("、");
-
-  const fulfillAtSummary = parsedFulfillAt.ok
-    ? `${fulfillmentMethod === "mail" ? "寄出 " : ""}${formatHongKongDateTime(parsedFulfillAt.iso)}`
-    : null;
-  const fulfillmentSummary = fulfillmentMethod
-    ? [
-        fulfillmentNeedsAddress(fulfillmentMethod) && fulfillAddress.trim()
-          ? `${fulfillmentMethodLabel(fulfillmentMethod)} · ${fulfillAddress.trim()}`
-          : fulfillmentMethodLabel(fulfillmentMethod),
-        fulfillAtSummary,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : fulfillAtSummary ?? "未選";
+    artworkSlots.length === 0 || uploadedArtwork.length === 0
+      ? ""
+      : uploadedArtwork.length === artworkSlots.length
+        ? `${uploadedArtwork.map((slot) => slot.name).join("、")} 各一份`
+        : uploadedArtwork.map((slot) => slot.name).join("、");
 
   function continueToAccount() {
     if (!specPage.ok) {
@@ -931,7 +931,7 @@ export default function NewOrderPage() {
         className="order-config-scroller min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:scroll-smooth lg:snap-y lg:snap-mandatory"
       >
         {phase === "account" ? (
-          <section className="page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10">
+          <section className="page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col py-10">
             <button
               type="button"
               className="w-fit text-sm font-black underline underline-offset-4"
@@ -940,38 +940,11 @@ export default function NewOrderPage() {
               返回修改規格
             </button>
             <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
-            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">印單</h1>
-            <p className="mt-4 max-w-xl text-sm leading-7">這次選擇記在這裡。登入、註冊，或填寫稱呼、電話和電郵，再選交收和付款。</p>
+            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">訂購資料</h1>
+            <p className="mt-4 max-w-xl text-sm leading-7">先登入、註冊，或填寫稱呼、電話和電郵。上一項未完成時，下面的選項不能使用。</p>
             {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
-            <dl className="mt-8 grid max-w-xl gap-4 text-sm">
-              <div className="grid gap-1 border-t border-foreground pt-3">
-                <dt className="font-black">紙張</dt>
-                <dd>{paperLabel}</dd>
-              </div>
-              <div className="grid gap-1 border-t border-foreground pt-3">
-                <dt className="font-black">墨色</dt>
-                <dd>{pickedColors.length === 0 ? "未選" : pickedColors.map((color) => color.name).join("、")}</dd>
-              </div>
-              <div className="grid gap-1 border-t border-foreground pt-3">
-                <dt className="font-black">印量</dt>
-                <dd>{copyQuantity} 張</dd>
-              </div>
-              <div className="grid gap-1 border-t border-foreground pt-3">
-                <dt className="font-black">稿件</dt>
-                <dd>{artworkSummary}</dd>
-              </div>
-              <div className="grid gap-1 border-t border-foreground pt-3">
-                <dt className="font-black">交收</dt>
-                <dd>{fulfillmentSummary}</dd>
-              </div>
-              {quote ? (
-                <div className="grid gap-1 border-t border-foreground pt-3">
-                  <dt className="font-black">合計</dt>
-                  <dd className="text-2xl font-black">{formatHkd(quote.revenueCents)}</dd>
-                </div>
-              ) : null}
-            </dl>
-            <div className="mt-8 grid max-w-xl gap-5">
+            {error ? <p role="alert" className="mt-4 max-w-xl text-sm font-bold">{error}</p> : null}
+            <div className="mt-8 grid max-w-xl gap-8">
               {user ? (
                 <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
               ) : (
@@ -979,7 +952,7 @@ export default function NewOrderPage() {
                   <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
                   <div className="grid gap-4 border-t border-foreground pt-5">
                     <h2 className="text-lg font-black">或以訪客完成</h2>
-                    <p className="text-sm leading-7">填寫稱呼、電話和電郵。交收會在這之後出現。</p>
+                    <p className="text-sm leading-7">填寫稱呼、電話和電郵。</p>
                     <label className="grid gap-2 text-sm font-black" htmlFor="guest-name">
                       稱呼
                       <Input id="guest-name" autoComplete="name" value={guestName} onChange={(event) => setGuestName(event.target.value)} />
@@ -995,6 +968,79 @@ export default function NewOrderPage() {
                   </div>
                 </>
               )}
+              <LockedBlock locked={!identityReady}>
+                <div className="grid gap-2 border-t border-foreground pt-5">
+                  <h2 className="text-lg font-black">交收</h2>
+                  {(["pickup", "meetup", "mail"] as const).map((method) => {
+                    const selected = fulfillmentMethod === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => chooseFulfillment(method)}
+                        className={`min-h-12 w-full border-2 px-3 text-left text-sm font-black ${
+                          selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground bg-card"
+                        }`}
+                      >
+                        {fulfillmentMethodLabel(method)}
+                      </button>
+                    );
+                  })}
+                  {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
+                  {fulfillmentMethod === "mail" ? <p className="text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p> : null}
+                  {fulfillmentNeedsAddress(fulfillmentMethod) ? (
+                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
+                      {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
+                      <Input
+                        id="fulfill-address"
+                        value={fulfillAddress}
+                        onChange={(event) => setEditedFulfillAddress(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
+                  {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
+                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-at-pay">
+                      交收時間
+                      <Input
+                        id="fulfill-at-pay"
+                        type="datetime-local"
+                        required
+                        min={hongKongDateTimeLocalMin()}
+                        value={fulfillAtLocal}
+                        onChange={(event) => changeFulfillAt(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              </LockedBlock>
+              <LockedBlock locked={!identityReady || !fulfillmentReady}>
+                <div className="grid gap-3 border-t border-foreground pt-5">
+                  <h2 className="text-lg font-black">付款</h2>
+                  {identityReady && fulfillmentReady && !stripeReady.ok && !error ? (
+                    <p className="text-sm font-bold">{stripeReady.error}</p>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="w-full rounded-none"
+                    disabled={submitting || !identityReady || !fulfillmentReady}
+                    onClick={() => beginCheckout("stripe")}
+                  >
+                    {submitting ? "送出中…" : "Stripe 付款"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="w-full rounded-none"
+                    disabled={submitting || !identityReady || !fulfillmentReady}
+                    onClick={() => beginCheckout("payme")}
+                  >
+                    {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
+                  </Button>
+                </div>
+              </LockedBlock>
             </div>
           </section>
         ) : null}
@@ -1080,6 +1126,7 @@ export default function NewOrderPage() {
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="墨色。選擇專色。" />
+          <LockedBlock locked={!inksUnlocked}>
           <div className="grid grid-cols-3 gap-3">
             {INK_COLOR_COUNTS.map((count) => {
               const selected = inkColorCount === count;
@@ -1125,6 +1172,7 @@ export default function NewOrderPage() {
             })}
           </div>
           {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
+          </LockedBlock>
         </section>
 
         <section
@@ -1133,6 +1181,7 @@ export default function NewOrderPage() {
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="印量。選擇張數。" />
+          <LockedBlock locked={!quantityUnlocked}>
           <div className="grid gap-5 sm:grid-cols-3">
             {COPY_QUANTITIES.map((quantity) => {
               const selected = copyQuantity === quantity;
@@ -1166,6 +1215,7 @@ export default function NewOrderPage() {
               );
             })}
           </div>
+          </LockedBlock>
         </section>
 
         <section
@@ -1174,6 +1224,7 @@ export default function NewOrderPage() {
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="稿件。每色一份。" />
+          <LockedBlock locked={!artworkUnlocked}>
           {artworkSlots.length === 0 ? (
             <p className="text-sm font-medium">請先在上一節選好專色，再為每個顏色上傳稿件。</p>
           ) : (
@@ -1190,21 +1241,30 @@ export default function NewOrderPage() {
               <p className="text-sm font-medium">每個專色一份 PDF 或 Adobe Illustrator（.ai），每份最多 20 MB。</p>
             </div>
           )}
+          </LockedBlock>
+          <div className="mt-8 grid max-w-xl gap-3">
+            {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
+            {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
+            <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
+              下一步：查看印單
+            </Button>
+          </div>
         </section>
 
         </>
         ) : null}
       </div>
 
+      {phase === "account" ? (
       <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
         <div className="grid gap-6 px-6 py-8">
-          <h2 className="text-2xl font-black">已選項目</h2>
+          <h2 className="text-2xl font-black">印單</h2>
           <dl className="grid gap-5">
-            <SummaryRow label="紙張" value={paperLabel} />
+            {paperLabel ? <SummaryRow label="紙張" value={paperLabel} /> : null}
+            {pickedColors.length > 0 ? (
             <div className="grid gap-2 border-t border-white/35 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
               <dd className="flex flex-wrap gap-2">
-                {pickedColors.length === 0 ? <p className="text-sm font-black">未選墨色</p> : null}
                 {pickedColors.map((color) => (
                   <span
                     key={color.id}
@@ -1220,9 +1280,9 @@ export default function NewOrderPage() {
                 ))}
               </dd>
             </div>
+            ) : null}
             <SummaryRow label="印量" value={`${copyQuantity} 張`} />
-            <SummaryRow label="稿件" value={artworkSummary} />
-            {phase === "specs" ? null : <SummaryRow label="交收" value={fulfillmentSummary} />}
+            {artworkSummary ? <SummaryRow label="稿件" value={artworkSummary} /> : null}
           </dl>
           {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
           {quote && quoteInput ? (
@@ -1236,88 +1296,9 @@ export default function NewOrderPage() {
             <p className="border-t border-white/35 pt-4 text-2xl font-black">合計 —</p>
           )}
           {prepareMessage ? <p className="text-sm font-bold">{prepareMessage}</p> : null}
-          {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
-          {phase === "specs" ? (
-            <>
-              {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
-              <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
-                下一步：查看印單
-              </Button>
-            </>
-          ) : (
-            <>
-              {!identityReady ? <p className="text-sm font-bold">請先登入、註冊，或填寫稱呼、電話和電郵。交收會在這之後出現。</p> : null}
-              {identityReady ? <div className="grid gap-2">
-                <p className="text-sm font-black">交收</p>
-                {(["pickup", "meetup", "mail"] as const).map((method) => {
-                  const selected = fulfillmentMethod === method;
-                  return (
-                    <button
-                      key={method}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => chooseFulfillment(method)}
-                      className={`min-h-12 w-full border-2 px-3 text-left text-sm font-black ${
-                        selected ? "border-primary bg-primary text-primary-foreground" : "border-white bg-transparent"
-                      }`}
-                    >
-                      {fulfillmentMethodLabel(method)}
-                    </button>
-                  );
-                })}
-                {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
-                {fulfillmentMethod === "mail" ? <p className="text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p> : null}
-                {fulfillmentNeedsAddress(fulfillmentMethod) ? (
-                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
-                    {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
-                    <Input
-                      id="fulfill-address"
-                      value={fulfillAddress}
-                      onChange={(event) => setEditedFulfillAddress(event.target.value)}
-                    />
-                  </label>
-                ) : null}
-                {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
-                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-at-pay">
-                    交收時間
-                    <Input
-                      id="fulfill-at-pay"
-                      type="datetime-local"
-                      required
-                      min={hongKongDateTimeLocalMin()}
-                      value={fulfillAtLocal}
-                      onChange={(event) => changeFulfillAt(event.target.value)}
-                    />
-                  </label>
-                ) : null}
-              </div> : null}
-              <div className="grid gap-3">
-                <p className="text-sm font-black">付款</p>
-                {identityReady && !stripeReady.ok && !error ? <p className="text-sm font-bold">{stripeReady.error}</p> : null}
-                <Button
-                  type="button"
-                  size="lg"
-                  className="w-full rounded-none"
-                  disabled={submitting}
-                  onClick={() => beginCheckout("stripe")}
-                >
-                  {submitting ? "送出中…" : "Stripe 付款"}
-                </Button>
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  className="w-full rounded-none border-foreground bg-foreground text-background hover:bg-foreground/90 hover:text-background"
-                  disabled={submitting}
-                  onClick={() => beginCheckout("payme")}
-                >
-                  {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
-                </Button>
-              </div>
-            </>
-          )}
         </div>
       </aside>
+      ) : null}
     </main>
   );
 }
@@ -1385,6 +1366,16 @@ function ArtworkDropZone({
         }}
       />
       {error ? <p role="alert" className="pt-1 text-sm font-bold text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+function LockedBlock({ locked, children }: { locked: boolean; children: ReactNode }) {
+  return (
+    <div className={locked ? "cursor-not-allowed" : undefined}>
+      <div aria-disabled={locked || undefined} inert={locked ? true : undefined}>
+        {children}
+      </div>
     </div>
   );
 }

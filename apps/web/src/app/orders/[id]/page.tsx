@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { OrderFinanceForm } from "@/components/order-finance-form";
+import { PaymentProofForm } from "@/components/payment-proof-form";
 import { UnpaidOrderActions } from "@/components/unpaid-order-actions";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
 import { PaymentBadge, StatusBadge } from "@/components/status-badge";
@@ -197,15 +198,27 @@ function OrderDetail() {
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>
-            {order.paymentStatus === "awaiting_payme" ? (
+            {order.paymentStatus === "awaiting_payme" || order.paymentProofFileName ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
-                <p>
-                  這張訂單是 PayMe 待確認。應付 {formatHkd(order.revenueCents)}{" "}
-                  已記在訂單上。個人收款連結不會自動入帳，PayMe 頁面可能要再輸入一次金額。工作室核對到帳後才會標成已付款。
-                </p>
-                <Button asChild className="mt-3" variant="outline">
-                  <a href={paymeCheckoutPath(order.id)}>再次前往 PayMe</a>
-                </Button>
+                {order.paymentStatus === "awaiting_payme" ? (
+                  <>
+                    <p>
+                      這張訂單是 PayMe 待確認。應付 {formatHkd(order.revenueCents)}{" "}
+                      已記在訂單上。個人收款連結不會自動入帳，PayMe 頁面可能要再輸入一次金額。
+                    </p>
+                    <Button asChild className="mt-3" variant="outline">
+                      <a href={paymeCheckoutPath(order.id)}>再次前往 PayMe</a>
+                    </Button>
+                  </>
+                ) : null}
+                <div className={order.paymentStatus === "awaiting_payme" ? "mt-4" : ""}>
+                  <PaymentProofForm
+                    order={order}
+                    access={access}
+                    allowUpload={order.paymentStatus === "awaiting_payme"}
+                    onUpdated={setOrder}
+                  />
+                </div>
               </div>
             ) : null}
             <UnpaidOrderActions order={order} access={access} onUpdated={setOrder} />

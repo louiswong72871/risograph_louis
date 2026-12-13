@@ -236,7 +236,16 @@ function AdminOrders() {
               {order.paymentStatus === "awaiting_payme" ? (
                 <div className="grid gap-2 rounded-md border-2 border-foreground bg-muted p-3">
                   <p className="text-sm font-bold">應付金額 {formatHkd(order.revenueCents)}</p>
-                  <p className="text-sm">請先核對 PayMe 實際到帳金額是否與此相符。不相符就不要確認。</p>
+                  <p className="text-sm">請先核對 PayMe 實際到帳金額是否與此相符，並查看顧客上傳的付款截圖。不相符就不要確認。</p>
+                  {order.paymentProofFileName ? (
+                    <img
+                      src={`/api/orders/${order.id}/payment-proof`}
+                      alt="顧客 PayMe 付款截圖"
+                      className="aspect-[4/3] max-w-xs border-2 border-foreground bg-card object-contain"
+                    />
+                  ) : (
+                    <p className="text-sm">顧客尚未上傳付款截圖。</p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"

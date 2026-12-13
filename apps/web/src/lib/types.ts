@@ -59,6 +59,9 @@ export type Order = {
   copyQuantity: number;
   r2ObjectKey: string | null;
   fileName: string | null;
+  /** Private object key for the PayMe payment screenshot. */
+  paymentProofObjectKey?: string | null;
+  paymentProofFileName?: string | null;
   status: PrintStatus;
   paymentStatus: PaymentStatus;
   stripeSessionId: string | null;
@@ -85,6 +88,8 @@ export type OrderPatch = {
   fulfillmentMethod?: FulfillmentMethod | null;
   fulfillAddress?: string | null;
   fulfillAt?: string | null;
+  paymentProofObjectKey?: string | null;
+  paymentProofFileName?: string | null;
 };
 
 export type Profile = {
