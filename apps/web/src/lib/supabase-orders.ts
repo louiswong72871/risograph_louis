@@ -45,11 +45,13 @@ type OrderRow = {
   fulfillment_method: FulfillmentMethod | null;
   fulfill_address: string | null;
   fulfill_at: string | null;
+  payment_proof_object_key: string | null;
+  payment_proof_file_name: string | null;
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
 const ORDER_COLUMNS =
-  "id, order_year, order_seq, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, fulfill_at, rs_profiles(email, display_name, role, phone, address)";
+  "id, order_year, order_seq, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, payment_proof_object_key, payment_proof_file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, fulfill_at, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -141,6 +143,8 @@ export class SupabaseOrderRepository {
     if (patch.fulfillmentMethod !== undefined) row.fulfillment_method = patch.fulfillmentMethod;
     if (patch.fulfillAddress !== undefined) row.fulfill_address = patch.fulfillAddress;
     if (patch.fulfillAt !== undefined) row.fulfill_at = patch.fulfillAt;
+    if (patch.paymentProofObjectKey !== undefined) row.payment_proof_object_key = patch.paymentProofObjectKey;
+    if (patch.paymentProofFileName !== undefined) row.payment_proof_file_name = patch.paymentProofFileName;
     const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
     if (error) throw new Error(error.message);
     return this.get(id);
@@ -317,6 +321,8 @@ function mapOrder(row: OrderRow): Order {
     copyQuantity: row.copy_quantity,
     r2ObjectKey: row.r2_object_key,
     fileName: row.file_name,
+    paymentProofObjectKey: typeof row.payment_proof_object_key === "string" ? row.payment_proof_object_key : null,
+    paymentProofFileName: typeof row.payment_proof_file_name === "string" ? row.payment_proof_file_name : null,
     status: row.status,
     paymentStatus: row.payment_status,
     stripeSessionId: row.stripe_session_id,
