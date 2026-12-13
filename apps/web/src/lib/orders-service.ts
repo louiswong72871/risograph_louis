@@ -14,7 +14,7 @@ import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory"
 import { integrationStatus } from "@/lib/env";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
-import { sendOrderReceivedNotice } from "@/lib/shop-notices";
+import { sendOrderReceivedNotice, sendPaymentFinishedNotice } from "@/lib/shop-notices";
 import { parsePaymeReviewStatus, parsePrintStatus, parseRole } from "@/lib/labels";
 import { customerOpenableCheckoutUrl, paymeCheckoutPath, planPaymeCheckout, readPaymePaymentUrl, type CheckoutMethod } from "@/lib/payme";
 import { canStartPayment } from "@/lib/payment-expiry";
@@ -921,6 +921,9 @@ export async function getCustomer(
 }
 
 async function notifyPaid(order: Order) {
+  if (order.paymentStatus === "paid") {
+    await sendPaymentFinishedNotice(order);
+  }
   await notifyOrderEvent(eventPayload("order.paid", order, `paid:${order.id}:${order.paymentStatus}`));
 }
 
