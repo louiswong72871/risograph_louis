@@ -5,7 +5,7 @@ import { unpaidCancelCutoffIso } from "@/lib/payment-expiry";
 import { PAYMENT_STATUSES_MARKABLE_PAID } from "@/lib/profit";
 import { readInkColorIds, type InkColorId } from "@/lib/ink-colors";
 import { normalizeInkPlates } from "@/lib/order-plates";
-import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderInkPlate, OrderPatch, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
+import type { CostSource, FulfillmentMethod, InkColorCount, Order, OrderInkPlate, OrderPatch, OrderUpdateCondition, PaperSize, PaymentStatus, PrintStatus, Profile, Role } from "@/lib/types";
 
 type ProfileRow = {
   email: string | null;
@@ -40,6 +40,7 @@ type OrderRow = {
   updated_at: string;
   guest_name: string | null;
   guest_email: string | null;
+  contact_email?: string | null;
   guest_phone: string | null;
   guest_access_token_hash: string | null;
   fulfillment_method: FulfillmentMethod | null;
@@ -50,8 +51,8 @@ type OrderRow = {
   rs_profiles: ProfileRow | ProfileRow[] | null;
 };
 
-const ORDER_COLUMNS =
-  "id, order_year, order_seq, user_id, paper_size, width_mm, height_mm, ink_color_count, copy_quantity, r2_object_key, file_name, payment_proof_object_key, payment_proof_file_name, status, payment_status, stripe_session_id, revenue_cents, ink_cost_cents, paper_cost_cents, other_cost_cents, ink_cost_source, paper_cost_source, created_at, updated_at, guest_name, guest_email, guest_phone, guest_access_token_hash, fulfillment_method, fulfill_address, fulfill_at, rs_profiles(email, display_name, role, phone, address)";
+// Map only known fields. Selecting the row also works before the optional contact column is migrated.
+const ORDER_COLUMNS = "*, rs_profiles(email, display_name, role, phone, address)";
 
 const PROFILE_COLUMNS = "id, email, display_name, role, phone, address";
 
@@ -135,10 +136,11 @@ export class SupabaseOrderRepository {
     return stored;
   }
 
-  async update(id: string, patch: OrderPatch): Promise<Order | null> {
+  async update(id: string, patch: OrderPatch, condition?: OrderUpdateCondition): Promise<Order | null> {
     const row: Record<string, string | number | null> = {
       updated_at: new Date().toISOString(),
     };
+    if (patch.contactEmail !== undefined) row.contact_email = patch.contactEmail;
     if (patch.status) row.status = patch.status;
     if (patch.paymentStatus) row.payment_status = patch.paymentStatus;
     if (patch.stripeSessionId !== undefined) row.stripe_session_id = patch.stripeSessionId;
@@ -154,14 +156,19 @@ export class SupabaseOrderRepository {
     if (patch.paymentProofObjectKey !== undefined) row.payment_proof_object_key = patch.paymentProofObjectKey;
     if (patch.paymentProofFileName !== undefined) row.payment_proof_file_name = patch.paymentProofFileName;
     const query = serviceClient().from("rs_orders").update(row).eq("id", id);
-    if (patch.paymentProofObjectKey) {
-      const { data, error } = await query.in("payment_status", ["unpaid", "awaiting_payme"]).select("id").maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ? this.get(id) : null;
+    if (condition?.paymentStatus !== undefined) query.eq("payment_status", condition.paymentStatus);
+    if (condition?.paymentProofObjectKey === null) query.is("payment_proof_object_key", null);
+    else if (condition?.paymentProofObjectKey !== undefined) {
+      query.eq("payment_proof_object_key", condition.paymentProofObjectKey);
     }
-    const { error } = await query;
-    if (error) throw new Error(error.message);
-    return this.get(id);
+    const { data, error } = await query.select("id").maybeSingle();
+    if (error) {
+      if (patch.contactEmail !== undefined && (error.code === "PGRST204" || error.code === "42703")) {
+        throw new Error("訂單聯絡電郵欄位尚未在 Supabase 啟用。");
+      }
+      throw new Error(error.message);
+    }
+    return data ? this.get(id) : null;
   }
 
   async hasStripeEvent(eventId: string): Promise<boolean> {
@@ -321,6 +328,7 @@ function mapOrder(row: OrderRow): Order {
     orderSeq: row.order_seq,
     userId: row.user_id,
     customerEmail: isGuest ? (row.guest_email ?? "") : (profile?.email ?? ""),
+    contactEmail: row.contact_email ?? null,
     customerName: isGuest ? (row.guest_name ?? "訪客") : (profile?.display_name ?? "顧客"),
     customerPhone: isGuest ? (row.guest_phone ?? null) : (profile?.phone ?? null),
     guestAccessTokenHash: row.guest_access_token_hash,

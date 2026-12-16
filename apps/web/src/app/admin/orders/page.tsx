@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { OrderFinanceForm } from "@/components/order-finance-form";
 import { artworkAlt, PngFrame } from "@/components/png-frame";
@@ -30,6 +30,57 @@ import { orderDisplayRef } from "@/lib/order-ref";
 import type { Order } from "@/lib/types";
 
 type ListedOrder = Order & { grossProfitCents: number };
+
+function OrderContact({ order, onUpdated }: { order: ListedOrder; onUpdated: (email: string) => void }) {
+  const email = order.contactEmail ?? order.customerEmail;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const subject = encodeURIComponent(`訂單 ${orderDisplayRef(order)} 稿件跟進`);
+  const recipient = encodeURIComponent(email).replace("%40", "@");
+
+  async function saveContact(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    const contactEmail = new FormData(event.currentTarget).get("contactEmail");
+    try {
+      const response = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ contactEmail }),
+      });
+      const result = (await response.json()) as { order?: Order; error?: string };
+      if (!response.ok || !result.order?.contactEmail) throw new Error(result.error ?? "無法更新聯絡電郵。");
+      onUpdated(result.order.contactEmail);
+      setSaved(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "無法更新聯絡電郵。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-2 text-sm">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={saveContact}>
+        <label className="grid min-w-0 flex-1 gap-1" htmlFor={`contact-email-${order.id}`}>
+          訂單聯絡電郵
+          <Input key={email} id={`contact-email-${order.id}`} name="contactEmail" type="email" defaultValue={email}
+            required maxLength={200} disabled={saving} onChange={() => setSaved(false)} />
+        </label>
+        <Button size="sm" type="submit" disabled={saving}>{saving ? "儲存中…" : "儲存電郵"}</Button>
+        {email ? <Button asChild size="sm" variant="outline">
+          <a href={`mailto:${recipient}?subject=${subject}`}>電郵聯絡顧客</a>
+        </Button> : null}
+      </form>
+      <p>核實顧客身分後才更正電郵。需要補稿時，請在電郵指明墨色及修改要求。</p>
+      {saved ? <p role="status">已更新訂單聯絡電郵。</p> : null}
+      {error ? <p role="alert" className="font-bold text-destructive">{error}</p> : null}
+    </div>
+  );
+}
 
 export default function AdminOrdersPage() {
   return (
@@ -115,7 +166,7 @@ function AdminOrders() {
       const response = await fetch(`/api/admin/orders/${order.id}/payment`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ paymentStatus }),
+        body: JSON.stringify({ paymentStatus, paymentProofObjectKey: order.paymentProofObjectKey ?? null }),
       });
       const payload = (await response.json()) as { error?: string; order?: Order; grossProfitCents?: number };
       if (!response.ok || !payload.order) {
@@ -214,10 +265,8 @@ function AdminOrders() {
               <p className="text-sm leading-6">
                 訂單編號 {orderDisplayRef(order)}
                 <br />
-                {order.customerEmail}
-                {order.customerPhone ? ` · ${order.customerPhone}` : ""}
-                {order.userId ? "" : " · 未註冊訪客"}
-                {" · "}
+                {order.customerPhone ? `${order.customerPhone} · ` : ""}
+                {order.userId ? "" : "未註冊訪客 · "}
                 {order.fileName} · {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
                 <OrderInkColors colorIds={order.inkColorIds} />） ·{" "}
                 {order.copyQuantity} 張
@@ -233,6 +282,9 @@ function AdminOrders() {
                   ? ` · PayMe 待確認，應付 ${formatHkd(order.revenueCents)}。工作室核對到帳後，這張單才計入營收。`
                   : ""}
               </p>
+              <OrderContact order={order} onUpdated={(contactEmail) => {
+                setOrders((current) => current?.map((item) => item.id === order.id ? { ...item, contactEmail } : item) ?? null);
+              }} />
               {order.paymentStatus === "awaiting_payme" ? (
                 <div className="grid gap-2 rounded-md border-2 border-foreground bg-muted p-3">
                   <p className="text-sm font-bold">應付金額 {formatHkd(order.revenueCents)}</p>
@@ -268,6 +320,7 @@ function AdminOrders() {
               <Button variant="outline" size="sm" onClick={() => void download(order.id)}>
                 授權下載連結
               </Button>
+              {order.status === "pending" ? <p className="text-sm">確認已收款及稿件合格後，才更新為「印製中」。</p> : null}
               <OrderFinanceForm
                 order={order}
                 onUpdated={(updated) => {

@@ -29,7 +29,7 @@ import type { PaperSize } from "@/lib/types";
 import { hongKongOrderYear } from "@/lib/order-ref";
 import { unpaidCancelCutoffIso } from "@/lib/payment-expiry";
 import { canMarkPaidFrom } from "@/lib/profit";
-import { DEMO_USERS, type Order, type OrderPatch, type Profile, type Role } from "@/lib/types";
+import { DEMO_USERS, type Order, type OrderPatch, type OrderUpdateCondition, type Profile, type Role } from "@/lib/types";
 
 type DemoDatabase = {
   orders: Order[];
@@ -89,10 +89,12 @@ export class DemoOrderRepository {
     });
   }
 
-  update(id: string, patch: OrderPatch): Promise<Order | null> {
+  update(id: string, patch: OrderPatch, condition?: OrderUpdateCondition): Promise<Order | null> {
     return this.run(() => {
       const order = this.db.orders.find((item) => item.id === id);
       if (!order) return null;
+      if (condition?.paymentStatus !== undefined && order.paymentStatus !== condition.paymentStatus) return null;
+      if (condition?.paymentProofObjectKey !== undefined && (order.paymentProofObjectKey ?? null) !== condition.paymentProofObjectKey) return null;
       if (patch.paymentProofObjectKey && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payme") return null;
       Object.assign(order, patch, { updatedAt: new Date().toISOString() });
       this.persist();

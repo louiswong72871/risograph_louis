@@ -28,13 +28,13 @@ export function matchesPaymentFilter(status: PaymentStatus, filter: AdminPayment
 }
 
 export function matchesOrderKeyword(
-  order: Pick<Order, "id" | "orderSeq" | "customerName" | "customerEmail" | "customerPhone" | "fileName" | "fulfillAddress">,
+  order: Pick<Order, "id" | "orderSeq" | "customerName" | "customerEmail" | "contactEmail" | "customerPhone" | "fileName" | "fulfillAddress">,
   keyword: string,
 ): boolean {
   const needle = keyword.trim().toLowerCase();
   if (!needle) return true;
   if (order.id.toLowerCase().startsWith(needle)) return true;
   if (formatOrderRef(order.orderSeq).toLowerCase().includes(needle)) return true;
-  const fields = [order.customerName, order.customerEmail, order.customerPhone ?? "", order.fileName ?? "", order.fulfillAddress ?? ""];
+  const fields = [order.customerName, order.customerEmail, order.contactEmail ?? "", order.customerPhone ?? "", order.fileName ?? "", order.fulfillAddress ?? ""];
   return fields.some((value) => value.toLowerCase().includes(needle));
 }

@@ -43,6 +43,7 @@ export type Order = {
   orderSeq: number;
   userId: string | null;
   customerEmail: string;
+  contactEmail?: string | null;
   customerName: string;
   customerPhone?: string | null;
   guestAccessTokenHash?: string | null;
@@ -76,6 +77,7 @@ export type Order = {
 };
 
 export type OrderPatch = {
+  contactEmail?: string;
   status?: PrintStatus;
   paymentStatus?: PaymentStatus;
   stripeSessionId?: string | null;
@@ -91,6 +93,8 @@ export type OrderPatch = {
   paymentProofObjectKey?: string | null;
   paymentProofFileName?: string | null;
 };
+
+export type OrderUpdateCondition = Partial<Pick<Order, "paymentStatus" | "paymentProofObjectKey">>;
 
 export type Profile = {
   id: string;

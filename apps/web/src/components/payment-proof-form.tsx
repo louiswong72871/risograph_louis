@@ -54,7 +54,9 @@ export function PaymentProofForm({
 
   return (
     <div className="grid gap-3">
-      {allowUpload ? (
+      {allowUpload && order.paymentProofFileName && order.paymentStatus === "awaiting_payme" ? (
+        <p>已提交付款截圖，店務正在核對，毋須再次付款。</p>
+      ) : allowUpload ? (
         <p>完成 PayMe 付款後，請把付款成功畫面截圖上傳。截圖只作付款參考，訂單仍是待確認，店務核對到帳後才會標成已付款。</p>
       ) : null}
       {proofUrl ? (

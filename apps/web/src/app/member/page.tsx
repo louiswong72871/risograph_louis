@@ -173,7 +173,7 @@ export default function MemberPage() {
               <CardTitle className="flex flex-wrap items-center gap-2">
                 {order.fileName ?? "未命名稿件"}
                 <StatusBadge status={order.status} />
-                <PaymentBadge status={order.paymentStatus} />
+                <PaymentBadge status={order.paymentStatus} proofFileName={order.paymentProofFileName} />
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">

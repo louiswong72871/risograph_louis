@@ -8,7 +8,7 @@
 
 - Web 目前只監聽 127.0.0.1，兩個公開 API 曾回應 HTTP 200。實機仍需可達的後端。apps/mobile 缺本機依賴及 .env，尚未通過型別檢查。只使用公開 API 位址、Supabase URL 和 anon key。
 - App 電郵登入、註冊、Google 回程及密碼重設待實機驗收。
-- App 新單已要求會員交稿與建單，仍會自動啟動結帳。付款流程另行驗收，保留舊訪客訂單查閱。
+- Web 與 App 均要求會員交稿與建單，建立訂單後到明細選擇付款。付款流程另行驗收，保留舊訪客訂單查閱。
 
 ## 執行順序
 
@@ -58,6 +58,24 @@ Expo 01、02 的電腦端已通過，尚待手機掃碼及核對內容，後續�
 | 01 | 2026-12-14 | 本機 Web | 公開 API 各回應 200 | 需核對內容及實機連線 |
 | 02 | 2026-12-14 | Expo 專案 | npm ci 安裝 563 個套件後 typecheck 通過，Android、iOS bundle 均 HTTP 200 | React Native DevTools 使用備用版本，待實機掃碼 |
 | 01 | 2026-12-14 | 電腦透過 Wi-Fi 位址，示範模式 | 43123 轉送至原本機服務，兩個公開 API 和 Metro status 均 HTTP 200 | 待手機核對內容 |
+
+## 2026-12-16 Phase 4 建單與付款
+
+Web 和 App 均從訂單明細發起付款。Web 建單時沿用逐色稿件的提交去重，建單結果保持未付款。顧客可選 Stripe 或已設定的 PayMe，提交 PayMe 截圖後顯示待人工核對。
+
+Web 兩個本機頁面回應 HTTP 200，兩端型別檢查和 237 項 Web 測試通過。瀏覽器無可用連線，會員操作、真實付款及實際收信仍待驗收。現有訂單通知程式使用 Gmail SMTP 並重試暫時性錯誤，驗收表第 22 項的 Resend 及後續重寄流程仍待確認。
+
+Q2 採用原單電郵補稿。Web 店務頁可開啟附單號的電郵，並在核實身分後更正該單的聯絡電郵。Web 與 App 訂單明細提示顧客回覆確認信。上傳在原單的稿件維持原版本，最後版本由店務透過電郵確認。
+
+242 項 Web 測試、兩端型別檢查及 Android／iOS 打包通過。測試涵蓋訪客與會員不可更正、已付款訂單的帳戶與付款欄位不受影響，以及後續通知使用更新後的地址。已用 Supabase MCP 套用 [聯絡電郵 migration](../supabase/migrations/20261216150000_rs_orders_contact_email.sql)，遠端紀錄為 `20261216094335_rs_orders_contact_email`。已確認欄位與觸發器存在，應用程式的 REST API 可讀取欄位。待用已付款測試單驗收儲存、重新載入及收信。
+
+### Phase 4 Stripe 與 PayMe 核對
+
+已核對兩種方式共用訂單明細和付款確認信。Stripe 以 webhook 確認到帳。PayMe 以上傳截圖進入待核對，再由店務確認。後續補稿沿用原訂單電郵。完整流程見 [流程審查](customer-workflow-review.md)。
+
+Louis 確認保留建單後 30 分鐘付款期限。Web 與 App 都可從「我的訂單 → 待付款」返回原單，在期限內繼續 Stripe。8 項期限與結帳續接測試通過。待在可用 Stripe 測試設定下，從訂單清單返回明細並完成一張測試單。
+
+245 項 Web 測試及 Web 型別檢查通過，包含 Stripe 簽章及入帳判斷、截圖送審、同時核對與更換截圖、退回，以及已付款訂單聯絡電郵。已用隔離的本機 PostgreSQL 執行 PayMe 狀態 SQL，確認未付款可交截圖、可退回重交、已付款截圖受保護，並驗證伺服器角色可更正已付款訂單的聯絡電郵。此 PayMe migration 尚待授權套用至共用 Supabase。驗收時本機 Stripe 和 PayMe 連結尚未啟用，實際轉往付款、手機操作與收信仍待測。
 
 ## 2026-12-16 Phase 3 下單介面、逐色交稿與建單
 
@@ -118,7 +136,7 @@ App 型別檢查、素材與草稿測試 10 項通過。Android、iOS 的 Metro 
 
 - [ ] Expo Go 使用已有電郵密碼帳戶登入，對照網站「我的訂單」。測試錯誤密碼、註冊、重寄及驗證後手動回 App 登入。
 - [ ] Development Build 在同一手機開啟最新驗證信，確認能返回 App。檢查失效連結提示。
-- [ ] Google Testing 帳戶在開發版測試取消、成功及雙色草稿接續。沒有草稿時應返回「我的」。
+- [ ] Google Testing 帳戶在開發版測試取消、成功及雙色草稿接續。沒有草稿時應返回「我的」。已加入 `expo-dev-client` 和 `apps/mobile/eas.json` 的 development 設定。安裝開發版後，從專案根目錄執行 `node apps/mobile/scripts/start-wifi.cjs --dev-client`，使用它顯示的 QR Code。若 Expo Go 正使用 8082，先停止該開發伺服器。手機回程使用 `risograph://auth/callback`。
 
 ## 2026-12-15 App 1.3 會員接續下單
 

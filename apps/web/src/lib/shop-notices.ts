@@ -26,7 +26,8 @@ export function orderReceivedNotice(order: Order, appUrl: string): { subject: st
     `付款狀態：${paymentStatusLabel(order.paymentStatus)}`,
     `查看訂單：${orderPageUrl(appUrl, order.id)}`,
     "",
-    "請在訂單頁按「前往 PayMe」完成付款。店務核對到帳後才會確認付款。",
+    "請在訂單明細選擇付款方式。如以 PayMe 付款，可上傳付款截圖供店務核對。",
+    "如需補稿或更正訂單聯絡電郵，請直接回覆本信並附上訂單編號。",
   );
   return { subject: `已收到訂單 ${ref}`, text: lines.join("\n") };
 }
@@ -49,6 +50,8 @@ export function paymentFinishedNotice(order: Order, appUrl: string): { subject: 
     `已付金額：${formatHkd(order.revenueCents)}`,
     `付款狀態：${paymentStatusLabel("paid")}`,
     `查看訂單：${orderPageUrl(appUrl, order.id)}`,
+    "",
+    "如需補稿或更正訂單聯絡電郵，請直接回覆本信並附上訂單編號。",
   );
   return { subject: `付款已確認 ${ref}`, text: lines.join("\n") };
 }
@@ -71,7 +74,7 @@ export async function sendOrderReceivedNotice(order: Order): Promise<MailDeliver
   const appUrl = integrationStatus().appUrl;
   const notice = orderReceivedNotice(order, appUrl);
   const result = await deliverMail({
-    to: order.customerEmail,
+    to: order.contactEmail ?? order.customerEmail,
     subject: notice.subject,
     text: notice.text,
     idempotencyKey: `order-received/${order.id}`,
@@ -101,7 +104,7 @@ export async function sendPaymentFinishedNotice(order: Order): Promise<MailDeliv
   const appUrl = integrationStatus().appUrl;
   const notice = paymentFinishedNotice(order, appUrl);
   const result = await deliverMail({
-    to: order.customerEmail,
+    to: order.contactEmail ?? order.customerEmail,
     subject: notice.subject,
     text: notice.text,
     idempotencyKey: `payment-finished/${order.id}`,

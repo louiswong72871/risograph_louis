@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { readPaymentProof, savePaymentProof } from "@/lib/payment-proof";
+import { paymentProofObjectKey, readPaymentProof, savePaymentProof } from "@/lib/payment-proof";
 import type { OrderRepository } from "@/lib/orders-repo";
-import { DEMO_USERS, type Order, type OrderPatch } from "@/lib/types";
+import { DEMO_USERS, type Order, type OrderPatch, type OrderUpdateCondition } from "@/lib/types";
 
 const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -42,8 +42,11 @@ function memoryRepo(seed: Order | null) {
     async get() {
       return current;
     },
-    async update(_id: string, patch: OrderPatch) {
+    async update(_id: string, patch: OrderPatch, condition?: OrderUpdateCondition) {
       if (!current) return null;
+      if (condition?.paymentStatus !== undefined && current.paymentStatus !== condition.paymentStatus) return null;
+      if (condition?.paymentProofObjectKey !== undefined
+        && (current.paymentProofObjectKey ?? null) !== condition.paymentProofObjectKey) return null;
       current = { ...current, ...patch };
       patches.push(patch);
       return current;
@@ -102,6 +105,24 @@ describe("PayMe payment proof", () => {
       { repo, store: async () => ({ ok: true }) },
     );
     expect(result).toMatchObject({ ok: false, status: 400, error: "付款截圖只接受 PNG 或 JPG。" });
+  });
+
+  it("keeps the reviewed screenshot intact if payment is confirmed during replacement", async () => {
+    const original = paymentProofObjectKey(DEMO_USERS.customer.id, orderId, "payme.png");
+    const { repo, read } = memoryRepo(baseOrder({ paymentProofObjectKey: original, paymentProofFileName: "payme.png" }));
+    const result = await savePaymentProof(
+      { ...DEMO_USERS.customer, source: "supabase" },
+      orderId,
+      { fileName: "payme.png", contentType: "image/png", bytes: png },
+      null,
+      { repo, store: async ({ objectKey }) => {
+        expect(objectKey).not.toBe(original);
+        await repo.update(orderId, { paymentStatus: "paid" });
+        return { ok: true };
+      } },
+    );
+    expect(result).toMatchObject({ status: 409 });
+    expect(read()).toMatchObject({ paymentStatus: "paid", paymentProofObjectKey: original });
   });
 
   it("lets the order owner read the stored screenshot", async () => {

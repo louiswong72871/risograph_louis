@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
+import { PATCH as patchOrder } from "@/app/api/orders/[id]/route";
 import {
   adminPaymentFilterLabel,
   matchesOrderKeyword,
@@ -11,7 +12,7 @@ import { requireAdmin } from "@/lib/auth";
 import { reviewPaymePayment, updateOrder } from "@/lib/orders-service";
 import type { OrderRepository } from "@/lib/orders-repo";
 import { isRealizedPayment } from "@/lib/profit";
-import { DEMO_USERS, type Order, type OrderPatch } from "@/lib/types";
+import { DEMO_USERS, type Order, type OrderPatch, type OrderUpdateCondition } from "@/lib/types";
 
 const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -61,8 +62,11 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
       current = { ...next };
       return { ...current };
     },
-    async update(id, patch) {
+    async update(id, patch, condition?: OrderUpdateCondition) {
       if (!current || current.id !== id) return null;
+      if (condition?.paymentStatus !== undefined && current.paymentStatus !== condition.paymentStatus) return null;
+      if (condition?.paymentProofObjectKey !== undefined
+        && (current.paymentProofObjectKey ?? null) !== condition.paymentProofObjectKey) return null;
       patches.push({ ...patch });
       current = { ...current, ...patch, updatedAt: "2026-11-29T12:00:00.000Z" };
       return { ...current };
@@ -96,6 +100,40 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
   return { repo, patches };
 }
 
+describe("order contact email", () => {
+  it.each([[null, 401], ["customer", 403]] as const)("rejects contact edits from %s", async (role, status) => {
+    const request = new NextRequest(`http://127.0.0.1:43123/api/orders/${orderId}`, {
+      method: "PATCH",
+      headers: role ? { "x-demo-role": role } : {},
+      body: JSON.stringify({ contactEmail: "updated@example.com" }),
+    });
+    const response = await patchOrder(request, { params: Promise.resolve({ id: orderId }) });
+    expect(response.status).toBe(status);
+  });
+
+  it("updates only the contact email of a paid order", async () => {
+    const order = baseOrder({
+      paymentStatus: "paid",
+      status: "printing",
+      stripeSessionId: "cs_test_existing",
+    });
+    const { repo, patches } = memoryRepo(order);
+    expect(await updateOrder(order.id, { contactEmail: "  UPDATED@example.com " }, repo)).toMatchObject({
+      ok: true,
+      data: { order: { ...order, updatedAt: "2026-11-29T12:00:00.000Z", contactEmail: "updated@example.com" } },
+    });
+    expect(patches).toEqual([{ contactEmail: "updated@example.com" }]);
+  });
+
+  it("rejects invalid addresses and attempts to change payment through the contact form", async () => {
+    const { repo, patches } = memoryRepo(baseOrder());
+    expect(await updateOrder(orderId, { contactEmail: "bad-address" }, repo)).toMatchObject({ status: 400 });
+    expect(await updateOrder(orderId, { contactEmail: "updated@example.com", paymentStatus: "paid" }, repo))
+      .toMatchObject({ status: 400 });
+    expect(patches).toEqual([]);
+  });
+});
+
 describe("reviewPaymePayment", () => {
   it("confirms awaiting_payme to paid without changing revenue_cents", async () => {
     const { repo, patches } = memoryRepo(baseOrder());
@@ -109,14 +147,34 @@ describe("reviewPaymePayment", () => {
   });
 
   it("returns awaiting_payme to unpaid without changing revenue_cents", async () => {
-    const { repo, patches } = memoryRepo(baseOrder());
+    const { repo, patches } = memoryRepo(baseOrder({
+      paymentProofObjectKey: "orders/member/proof.png",
+      paymentProofFileName: "proof.png",
+    }));
     const result = await reviewPaymePayment(orderId, { paymentStatus: "unpaid" }, repo);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.order.paymentStatus).toBe("unpaid");
     expect(result.data.order.revenueCents).toBe(4870);
-    expect(patches).toEqual([{ paymentStatus: "unpaid" }]);
+    expect(patches).toEqual([{ paymentStatus: "unpaid", paymentProofObjectKey: null, paymentProofFileName: null }]);
     expect(isRealizedPayment(result.data.order.paymentStatus)).toBe(false);
+  });
+
+  it("requires a fresh review when the customer replaces the screenshot", async () => {
+    const { repo, patches } = memoryRepo(baseOrder({ paymentProofObjectKey: "new-proof" }));
+    const result = await reviewPaymePayment(orderId, { paymentStatus: "paid", paymentProofObjectKey: "old-proof" }, repo);
+    expect(result).toMatchObject({ status: 409 });
+    expect(patches).toEqual([]);
+  });
+
+  it("confirms a pending order only once when two reviews overlap", async () => {
+    const { repo, patches } = memoryRepo(baseOrder());
+    const results = await Promise.all([
+      reviewPaymePayment(orderId, { paymentStatus: "paid" }, repo),
+      reviewPaymePayment(orderId, { paymentStatus: "paid" }, repo),
+    ]);
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(patches).toEqual([{ paymentStatus: "paid" }]);
   });
 
   it("rejects missing orders and disallowed transitions", async () => {

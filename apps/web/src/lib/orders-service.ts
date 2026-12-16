@@ -13,6 +13,7 @@ import {
 } from "@/lib/paper-inventory-store";
 import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory";
 import { integrationStatus } from "@/lib/env";
+import { isDeliverableMailbox } from "@/lib/gmail-mail";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { sendOrderReceivedNotice, sendPaymentFinishedNotice } from "@/lib/shop-notices";
@@ -363,9 +364,11 @@ async function startPaymeCheckout(
       return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
     case "redirect": {
       const current = plan.markAwaiting
-        ? await repo.update(order.id, { paymentStatus: "awaiting_payme" })
+        ? await repo.update(order.id, { paymentStatus: "awaiting_payme" }, { paymentStatus: "unpaid" })
         : order;
-      if (!current) return fail(500, "無法更新訂單。");
+      if (!current || current.paymentStatus !== "awaiting_payme" || current.paymentProofFileName) {
+        return fail(409, "訂單付款資料已更新，請重新整理後再查看。");
+      }
       return checkoutStartData(current, {
         demo: false,
         url: paymeCheckoutPath(current.id),
@@ -445,6 +448,7 @@ async function startStripeCheckout(
 export async function updateOrder(
   orderId: string,
   body: unknown,
+  repo: OrderRepository = getOrderRepository(),
 ): Promise<
   | ServiceOk<{
       order: Order;
@@ -459,7 +463,14 @@ export async function updateOrder(
   if ("paymentStatus" in record) {
     return fail(400, "不能從這個接口改付款狀態。");
   }
-  const repo = getOrderRepository();
+  if ("contactEmail" in record) {
+    if (Object.keys(record).length !== 1) return fail(400, "請單獨更新訂單聯絡電郵。");
+    const email = typeof record.contactEmail === "string" ? record.contactEmail.trim().toLowerCase() : "";
+    if (email.length > 200 || !isDeliverableMailbox(email)) return fail(400, "請輸入有效的聯絡電郵。");
+    const order = await repo.update(orderId, { contactEmail: email });
+    if (!order) return fail(404, "找不到這張訂單。");
+    return { ok: true, data: { order, inkDeduction: null, paperDeduction: null, paperAllocation: null } };
+  }
   const current = await repo.get(orderId);
   if (!current) return fail(404, "找不到這張訂單。");
 
@@ -558,8 +569,15 @@ export async function reviewPaymePayment(
     return fail(409, "只有 PayMe 待確認的訂單可以在這裡改付款狀態。");
   }
 
-  const updated = await repo.update(orderId, { paymentStatus: next });
-  if (!updated) return fail(404, "找不到這張訂單。");
+  const proofKey = current.paymentProofObjectKey ?? null;
+  if ("paymentProofObjectKey" in record && record.paymentProofObjectKey !== proofKey) {
+    return fail(409, "付款截圖已更新，請重新整理並核對最新截圖。");
+  }
+  const patch: OrderPatch = next === "unpaid"
+    ? { paymentStatus: next, paymentProofObjectKey: null, paymentProofFileName: null }
+    : { paymentStatus: next };
+  const updated = await repo.update(orderId, patch, { paymentStatus: "awaiting_payme", paymentProofObjectKey: proofKey });
+  if (!updated) return fail(409, "訂單付款資料已更新，請重新整理後再核對。");
   if (next === "paid") await notifyPaid(updated);
   return { ok: true, data: { order: updated } };
 }

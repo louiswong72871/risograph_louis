@@ -6,6 +6,6 @@ export function StatusBadge({ status }: { status: PrintStatus }) {
   return <Badge variant={status}>{printStatusLabel(status)}</Badge>;
 }
 
-export function PaymentBadge({ status }: { status: PaymentStatus }) {
-  return <Badge variant="neutral">{paymentStatusLabel(status)}</Badge>;
+export function PaymentBadge({ status, proofFileName }: { status: PaymentStatus; proofFileName?: string | null }) {
+  return <Badge variant="neutral">{status === "awaiting_payme" && proofFileName ? "已交截圖，待核對" : paymentStatusLabel(status)}</Badge>;
 }

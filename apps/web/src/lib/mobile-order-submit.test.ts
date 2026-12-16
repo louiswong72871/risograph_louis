@@ -52,7 +52,13 @@ it("reuses one order across concurrent submission and retry, and protects each p
   expect(duplicate.data.order.id).toBe(order.id);
   expect((await createOrder(actor, body))).toMatchObject({ data: { order: { id: order.id } } });
   expect(orders.size).toBe(1);
-  expect(order).toMatchObject({ revenueCents: 17100, fulfillAddress: "測試地址", fulfillmentMethod: "mail" });
+  expect(order).toMatchObject({
+    revenueCents: 17100,
+    fulfillAddress: "測試地址",
+    fulfillmentMethod: "mail",
+    paymentStatus: "unpaid",
+    stripeSessionId: null,
+  });
   expect(order.fulfillAt).toBeTruthy();
   expect(order.inkPlates?.map(plate => plate.colorId)).toEqual(["black", "pink"]);
   expect(await createOrder(other, body)).toMatchObject({ status: 400 });

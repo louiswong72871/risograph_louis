@@ -6,7 +6,6 @@ import {
 } from "@/lib/fulfill-choice";
 import { parseFulfillAt } from "@/lib/fulfill-time";
 import { INK_COLORS, parseInkColorIds, type InkColorId } from "@/lib/ink-colors";
-import type { CheckoutMethod } from "@/lib/payme";
 import { validateQuoteInput } from "@/lib/pricing";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 import { validateUploadRequest } from "@/lib/upload-validation";
@@ -77,7 +76,6 @@ export type OrderWizardDraft = {
   guestName: string;
   guestEmail: string;
   guestPhone: string;
-  checkoutMethod: CheckoutMethod;
 };
 
 export function isPaperChipSize(value: unknown): value is PaperChipSize {
@@ -269,16 +267,7 @@ export function validateOrderDetails(
   return { ok: true };
 }
 
-export function canStartCheckout(
-  draft: OrderWizardDraft,
-  paymeReady: boolean,
-): { ok: true } | { ok: false; error: string } {
+export function canSubmitOrder(draft: OrderWizardDraft): { ok: true } | { ok: false; error: string } {
   const print = validatePrintConditions(draft);
-  if (!print.ok) return print;
-  const details = validateOrderDetails(draft);
-  if (!details.ok) return details;
-  if (draft.checkoutMethod === "payme" && !paymeReady) {
-    return { ok: false, error: "PayMe 尚未設定。不會把這張訂單標成已付款。" };
-  }
-  return { ok: true };
+  return print.ok ? validateOrderDetails(draft) : print;
 }

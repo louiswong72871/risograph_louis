@@ -4,7 +4,7 @@ import type { InkColorId } from "@/lib/ink-colors";
 import {
   artworkSlotsForColors,
   canLeaveSpecPage,
-  canStartCheckout,
+  canSubmitOrder,
   isArtworkSectionComplete,
   isFulfillmentSectionComplete,
   isInkSectionComplete,
@@ -48,18 +48,17 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
     guestName: "林同學",
     guestEmail: "lin@example.com",
     guestPhone: "91234567",
-    checkoutMethod: "stripe",
     ...overrides,
   };
 }
 
 describe("validatePrintConditions", () => {
-  it("allows guest specifications before artwork but requires files for checkout", () => {
+  it("allows guest specifications before artwork but requires files for order submission", () => {
     const guest = baseDraft({ signedIn: false, artworkByColor: {} });
     expect(canLeaveSpecPage(guest).ok).toBe(true);
     expect(canLeaveSpecPage({ ...guest, inkColorIds: [] }).ok).toBe(false);
-    expect(canStartCheckout(guest, true).ok).toBe(false);
-    expect(canStartCheckout({ ...guest, signedIn: true }, true).ok).toBe(false);
+    expect(canSubmitOrder(guest).ok).toBe(false);
+    expect(canSubmitOrder({ ...guest, signedIn: true }).ok).toBe(false);
   });
   it("requires ink count, matching inks, a file for each colour, and a valid custom size, and does not widen quantity choices", () => {
     expect(validatePrintConditions(baseDraft()).ok).toBe(true);
@@ -139,26 +138,21 @@ describe("validateOrderDetails", () => {
   });
 });
 
-describe("canStartCheckout", () => {
-  it("gates pay on print conditions and order details, not on a wizard step", () => {
-    expect(canStartCheckout(baseDraft(), true).ok).toBe(true);
-    expect(canStartCheckout(baseDraft({ inkColorIds: ["black"] }), true).ok).toBe(false);
-    expect(canStartCheckout(baseDraft({ fulfillmentMethod: null }), true).ok).toBe(false);
-    expect(canStartCheckout(baseDraft({ fulfillAt: "" }), true).ok).toBe(false);
-    expect(canStartCheckout(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }), true)).toEqual({
+describe("canSubmitOrder", () => {
+  it("validates print conditions and order details before payment is selected", () => {
+    expect(canSubmitOrder(baseDraft()).ok).toBe(true);
+    expect(canSubmitOrder(baseDraft({ inkColorIds: ["black"] })).ok).toBe(false);
+    expect(canSubmitOrder(baseDraft({ fulfillmentMethod: null })).ok).toBe(false);
+    expect(canSubmitOrder(baseDraft({ fulfillAt: "" })).ok).toBe(false);
+    expect(canSubmitOrder(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" }))).toEqual({
       ok: false,
       error: "請先登入或註冊。",
     });
-    expect(canStartCheckout(baseDraft({ signedIn: false }), true).ok).toBe(false);
+    expect(canSubmitOrder(baseDraft({ signedIn: false })).ok).toBe(false);
     expect(canLeaveSpecPage(baseDraft({ signedIn: false, guestName: "", guestEmail: "", guestPhone: "" })).ok).toBe(
       true,
     );
     expect(canLeaveSpecPage(baseDraft({ fulfillmentMethod: null })).ok).toBe(true);
-    expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), false)).toEqual({
-      ok: false,
-      error: "PayMe 尚未設定。不會把這張訂單標成已付款。",
-    });
-    expect(canStartCheckout(baseDraft({ checkoutMethod: "payme" }), true).ok).toBe(true);
   });
 });
 

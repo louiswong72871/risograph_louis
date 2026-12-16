@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { deliverMail } from "@/lib/gmail-mail";
-import { orderReceivedNotice, paymentFinishedNotice, registrationNotice } from "@/lib/shop-notices";
+import * as mail from "@/lib/gmail-mail";
+import { orderReceivedNotice, paymentFinishedNotice, registrationNotice, sendOrderReceivedNotice, sendPaymentFinishedNotice } from "@/lib/shop-notices";
 import type { Order } from "@/lib/types";
 
 const originalEnv = {
@@ -16,6 +16,7 @@ function restoreEnv(name: "GMAIL_SMTP_USER" | "GMAIL_APP_PASSWORD" | "GMAIL_FROM
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   restoreEnv("GMAIL_SMTP_USER", originalEnv.user);
   restoreEnv("GMAIL_APP_PASSWORD", originalEnv.pass);
   restoreEnv("GMAIL_FROM_NAME", originalEnv.name);
@@ -59,6 +60,7 @@ describe("shop notices", () => {
     expect(notice.text).toContain("交收：到店自取");
     expect(notice.text).toContain("應付金額：HK$120.00");
     expect(notice.text).toContain("付款狀態：未付款");
+    expect(notice.text).toContain("請直接回覆本信並附上訂單編號");
     expect(notice.text).toContain("http://127.0.0.1:43123/orders/11111111-1111-4111-8111-111111111111");
   });
 
@@ -79,6 +81,14 @@ describe("shop notices", () => {
     expect(notice.text).toContain("http://127.0.0.1:43123/login");
     expect(notice.text).not.toMatch(/密碼是|password/i);
   });
+
+  it("uses the order contact for later notices and falls back to the original email", async () => {
+    const send = vi.spyOn(mail, "deliverMail").mockResolvedValue({ ok: true, attempts: 1, skipped: null });
+    await sendOrderReceivedNotice(sampleOrder());
+    await sendPaymentFinishedNotice({ ...sampleOrder(), paymentStatus: "paid", contactEmail: "updated@example.com" });
+    expect(send).toHaveBeenNthCalledWith(1, expect.objectContaining({ to: "member@example.com" }));
+    expect(send).toHaveBeenNthCalledWith(2, expect.objectContaining({ to: "updated@example.com" }));
+  });
 });
 
 describe("gmail delivery", () => {
@@ -96,8 +106,8 @@ describe("gmail delivery", () => {
     const send = async (payload: { to: string }) => {
       calls.push(payload.to);
     };
-    const first = await deliverMail(message, { send, sent });
-    const second = await deliverMail(message, { send, sent });
+    const first = await mail.deliverMail(message, { send, sent });
+    const second = await mail.deliverMail(message, { send, sent });
     expect(first).toEqual({ ok: true, attempts: 1, skipped: null });
     expect(second).toEqual({ ok: true, attempts: 0, skipped: "duplicate" });
     expect(calls).toEqual(["member@example.com"]);
@@ -107,7 +117,7 @@ describe("gmail delivery", () => {
     process.env.GMAIL_SMTP_USER = "louis72871@gmail.com";
     process.env.GMAIL_APP_PASSWORD = "abcdefghijklmnop";
     let tries = 0;
-    const result = await deliverMail(
+    const result = await mail.deliverMail(
       {
         to: "member@example.com",
         subject: "已收到訂單 Or-007",
@@ -131,7 +141,7 @@ describe("gmail delivery", () => {
     process.env.GMAIL_SMTP_USER = "louis72871@gmail.com";
     process.env.GMAIL_APP_PASSWORD = "abcdefghijklmnop";
     let tries = 0;
-    const result = await deliverMail(
+    const result = await mail.deliverMail(
       {
         to: "member@example.com",
         subject: "已收到訂單 Or-007",
@@ -158,7 +168,7 @@ describe("gmail delivery", () => {
     delete process.env.GMAIL_SMTP_USER;
     delete process.env.GMAIL_APP_PASSWORD;
     let tries = 0;
-    const result = await deliverMail(
+    const result = await mail.deliverMail(
       {
         to: "member@example.com",
         subject: "已收到訂單 Or-007",

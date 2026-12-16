@@ -27,7 +27,6 @@ import {
   hongKongDateTimeLocalMin,
   parseFulfillAt,
 } from "@/lib/fulfill-time";
-import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { rememberGuestOrderToken } from "@/lib/guest-access-client";
 import { newGuestOwnerId } from "@/lib/guest-order";
 import { clearOrderDraft, loadOrderDraft, orderDraftHasChoices, saveOrderDraft, type OrderDraft } from "@/lib/order-draft";
@@ -39,7 +38,7 @@ import {
   STANDARD_PAPER_MM,
   artworkSlotsForColors,
   canLeaveSpecPage,
-  canStartCheckout,
+  canSubmitOrder,
   isCopyQuantity,
   isFulfillmentSectionComplete,
   isInkSectionComplete,
@@ -179,7 +178,7 @@ function filesFromDraft(artwork: OrderDraft["artwork"]): Partial<Record<InkColor
 }
 
 export default function NewOrderPage() {
-  const { user, loading, config } = useStudio();
+  const { user, loading } = useStudio();
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const guestOwnerId = useRef(newGuestOwnerId());
@@ -206,11 +205,11 @@ export default function NewOrderPage() {
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const submitInProgress = useRef(false);
   const [savedOrder, setSavedOrder] = useState<{ id: string; recordKey: string } | null>(null);
   const uploadTask = useRef<{ key: string; promise: Promise<PreparedPlate[]> } | null>(null);
   const orderTask = useRef<{ key: string; promise: Promise<string> } | null>(null);
   const retainDraft = useRef(true);
-  const lockedOrderKey = useRef<string | null>(null);
   const draftQueue = useRef(Promise.resolve());
   const draftSerial = useRef(0);
   const allowLeave = useRef(false);
@@ -233,7 +232,6 @@ export default function NewOrderPage() {
     return color ? [color] : [];
   });
   const artworkSlots = artworkSlotsForColors(selectedColors);
-  const paymeReady = Boolean(config?.integrations.payme);
   const showDetails = needsOrderDetailsSection({ signedIn: Boolean(user), fulfillmentMethod });
   const mailSendOutIso = defaultFulfillAtOneWeek().toISOString();
   const parsedFulfillAt =
@@ -256,9 +254,8 @@ export default function NewOrderPage() {
     guestName,
     guestEmail,
     guestPhone,
-    checkoutMethod: "stripe",
   };
-  const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
+  const orderReady = canSubmitOrder(draft);
   const specPage = canLeaveSpecPage(draft);
   const identityReady = !loading && Boolean(user);
   const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
@@ -275,22 +272,6 @@ export default function NewOrderPage() {
       return file ? `${id}:${file.name}:${file.size}:${file.lastModified}` : `${id}:`;
     })
     .join("|");
-  const orderKey = [
-    user?.id ?? "",
-    paperSize,
-    customWidth,
-    customHeight,
-    String(inkColorCount),
-    selectedColors.join(","),
-    String(copyQuantity),
-    artworkKey,
-    fulfillmentMethod ?? "",
-    fulfillAddress.trim(),
-    fulfillmentMethod === "mail" ? "mail" : fulfillAtLocal,
-    user ? "" : guestName.trim(),
-    user ? "" : guestEmail.trim(),
-    user ? "" : guestPhone.trim(),
-  ].join("\n");
   const recordKey = [
     user?.id ?? "",
     paperSize,
@@ -348,7 +329,7 @@ export default function NewOrderPage() {
 
   async function ensureUploads(): Promise<PreparedPlate[]> {
     if (!artworkUnlocked) throw new Error("請先確認規格並登入或註冊。");
-    const key = artworkKey;
+    const key = recordKey;
     const current = uploadTask.current;
     if (current?.key === key) return current.promise;
     const plates = selectedColors.flatMap((id) => {
@@ -432,6 +413,7 @@ export default function NewOrderPage() {
           inkColorCount: parsedQuote.value.inkColorCount,
           inkColorIds: selectedColors,
           copyQuantity: parsedQuote.value.copyQuantity,
+          retryableSubmission: true,
           fileName: primary.file.name,
           contentType: contentTypeForUpload(primary.file, "artwork"),
           sizeBytes: primary.file.size,
@@ -455,13 +437,16 @@ export default function NewOrderPage() {
       });
       const created = (await orderResponse.json()) as {
         error?: string;
+        code?: string;
         order?: { id: string };
         guestAccessToken?: string;
       };
-      if (!orderResponse.ok || !created.order) throw new Error(created.error ?? "建立訂單失敗。");
+      if (!orderResponse.ok || !created.order) {
+        if (created.code === "artwork_reupload_required") uploadTask.current = null;
+        throw new Error(created.error ?? "建立訂單失敗。");
+      }
       if (created.guestAccessToken) rememberGuestOrderToken(created.order.id, created.guestAccessToken);
       if (orderTask.current?.promise === promise) setSavedOrder({ id: created.order.id, recordKey: key });
-      lockedOrderKey.current = key;
       return created.order.id;
     });
     orderTask.current = { key, promise };
@@ -472,23 +457,6 @@ export default function NewOrderPage() {
       throw caught;
     }
   }
-
-  useEffect(() => {
-    if (!createdOrderId) return;
-    const ready = readyFulfillment();
-    if (!ready) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      syncFulfillment(createdOrderId).catch((caught: unknown) => {
-        if (cancelled) return;
-        setError(caught instanceof Error ? caught.message : "無法更新交收。");
-      });
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [createdOrderId, fulfillmentMethod, fulfillAddress, fulfillAtLocal]);
 
   useEffect(() => {
     if (phase !== "account" || !identityReady) {
@@ -584,12 +552,6 @@ export default function NewOrderPage() {
       });
     return () => { cancelled = true; };
   }, []);
-
-  useEffect(() => {
-    if (!lockedOrderKey.current || lockedOrderKey.current === orderKey) return;
-    lockedOrderKey.current = null;
-    retainDraft.current = true;
-  }, [orderKey]);
 
   useEffect(() => {
     if (!draftHydrated) return;
@@ -770,26 +732,17 @@ export default function NewOrderPage() {
     });
   }
 
-  async function submit(checkoutMethod: CheckoutMethod) {
-    const checkoutReady = canStartCheckout({ ...draft, checkoutMethod }, paymeReady);
-    if (!checkoutReady.ok) {
-      setError(checkoutReady.error);
+  async function submitOrder() {
+    if (submitInProgress.current) return;
+    if (!identityReady) {
+      setError(loading ? "正在確認登入狀態，請再按一次。" : "請先登入或註冊。");
       return;
     }
-    const plates = selectedColors.flatMap((id) => {
-      const file = artworkFiles[id];
-      return file ? [{ id, file }] : [];
-    });
-    const counted = toInkColorCount(inkColorCount);
-    if (!counted || plates.length !== selectedColors.length || !fulfillmentMethod || !parsedQuote.ok) {
-      setError("請先完成印刷條件和訂購資料，再到付款。");
+    if (!orderReady.ok) {
+      setError(orderReady.error);
       return;
     }
-    const primary = plates[0];
-    if (!primary) {
-      setError("請為每個專色上傳稿件（PDF 或 AI）。");
-      return;
-    }
+    submitInProgress.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -798,33 +751,15 @@ export default function NewOrderPage() {
         throw new Error("登入已過期，請重新登入後再送出訂單。");
       }
       const orderId = await ensureOrder();
-      if (!orderId) throw new Error("訂單資料已更改，請再按一次付款。");
-      await syncFulfillment(orderId);
-      const checkoutResponse = await fetch("/api/checkout", {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ orderId, method: checkoutMethod }),
-      });
-      const checkout = (await checkoutResponse.json()) as {
-        error?: string;
-        url?: string | null;
-        openUrl?: string | null;
-        demo?: boolean;
-      };
-      if (!checkoutResponse.ok) throw new Error(checkout.error ?? "無法結帳。");
+      if (!orderId) throw new Error("訂單資料已更改，請再次提交。");
+      if (createdOrderId) await syncFulfillment(orderId);
       retainDraft.current = false;
-      await clearOrderDraft();
-      const destination = checkoutDestination(checkout);
+      await enqueueDraft(clearOrderDraft).catch(() => undefined);
       allowLeave.current = true;
-      if (destination) {
-        window.location.assign(destination);
-        return;
-      }
-      router.push(`/orders/${orderId}?checkout=${checkout.demo ? "demo" : "success"}`);
+      router.replace(`/orders/${orderId}`);
     } catch (caught) {
+      submitInProgress.current = false;
       setError(caught instanceof Error ? caught.message : "送出失敗。");
-    } finally {
       setSubmitting(false);
     }
   }
@@ -856,27 +791,6 @@ export default function NewOrderPage() {
     setError(null);
     setPhase("account");
     scrollerRef.current?.scrollTo({ top: 0 });
-  }
-
-  function beginCheckout(checkoutMethod: CheckoutMethod) {
-    if (loading) {
-      setError("正在確認登入狀態，請再按一次。");
-      return;
-    }
-    if (!user) {
-      setPhase("account");
-      setError("請先登入或註冊。");
-      scrollerRef.current?.scrollTo({ top: 0 });
-      return;
-    }
-    const ready = canStartCheckout({ ...draft, checkoutMethod }, paymeReady);
-    if (!ready.ok) {
-      setPhase("account");
-      setError(ready.error);
-      scrollerRef.current?.scrollTo({ top: 0 });
-      return;
-    }
-    void submit(checkoutMethod);
   }
 
   return (
@@ -968,28 +882,18 @@ export default function NewOrderPage() {
                 </div>
               <LockedBlock locked={!identityReady || !fulfillmentReady}>
                 <div className="grid gap-3 border-t border-foreground pt-5">
-                  <h2 className="text-lg font-black">付款</h2>
-                  {identityReady && fulfillmentReady && !stripeReady.ok && !error ? (
-                    <p className="text-sm font-bold">{stripeReady.error}</p>
+                  <h2 className="text-lg font-black">確認下單</h2>
+                  {identityReady && fulfillmentReady && !orderReady.ok && !error ? (
+                    <p className="text-sm font-bold">{orderReady.error}</p>
                   ) : null}
                   <Button
                     type="button"
                     size="lg"
                     className="w-full rounded-none"
                     disabled={submitting || !identityReady || !fulfillmentReady}
-                    onClick={() => beginCheckout("stripe")}
+                    onClick={() => void submitOrder()}
                   >
-                    {submitting ? "送出中…" : createdOrderId ? "Stripe 付款" : "建立訂單並前往 Stripe"}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="lg"
-                    variant="outline"
-                    className="w-full rounded-none"
-                    disabled={submitting || !identityReady || !fulfillmentReady}
-                    onClick={() => beginCheckout("payme")}
-                  >
-                    {submitting ? "送出中…" : !paymeReady ? "PayMe 待設定" : createdOrderId ? "前往 PayMe" : "建立訂單並前往 PayMe"}
+                    {submitting ? "送出中…" : createdOrderId ? "查看已建立的訂單" : "建立訂單"}
                   </Button>
                 </div>
               </LockedBlock>

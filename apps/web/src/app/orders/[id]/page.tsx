@@ -19,7 +19,7 @@ import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { orderDisplayRef } from "@/lib/order-ref";
-import { checkoutDestination, paymeCheckoutPath } from "@/lib/payme";
+import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
 import { guestOrderHeaders, rememberGuestOrderToken } from "@/lib/guest-access-client";
@@ -36,7 +36,7 @@ export default function OrderDetailPage() {
 function OrderDetail() {
   const params = useParams<{ id: string }>();
   const search = useSearchParams();
-  const { user, loading } = useStudio();
+  const { user, loading, config } = useStudio();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileMessage, setFileMessage] = useState<string | null>(null);
@@ -45,14 +45,14 @@ function OrderDetail() {
   const access = search.get("access");
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState("");
-  async function resumeStripe(id: string) {
+  async function startPayment(id: string, method: CheckoutMethod) {
     setPaying(true);
     setPaymentError("");
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { ...guestOrderHeaders(id, access), "content-type": "application/json" },
-        body: JSON.stringify({ orderId: id, method: "stripe" }),
+        body: JSON.stringify({ orderId: id, method }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "未能繼續付款。");
@@ -170,7 +170,7 @@ function OrderDetail() {
               <span className="font-mono">{orderDisplayRef(order)}</span>
               {order.fileName}
               <StatusBadge status={order.status} />
-              <PaymentBadge status={order.paymentStatus} />
+              <PaymentBadge status={order.paymentStatus} proofFileName={order.paymentProofFileName} />
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
@@ -199,13 +199,14 @@ function OrderDetail() {
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
             </p>
-            {order.customerName || order.customerEmail || order.customerPhone ? (
+            {order.customerName || order.contactEmail || order.customerEmail || order.customerPhone ? (
               <p>
                 {order.customerName}
-                {order.customerEmail ? ` · ${order.customerEmail}` : ""}
+                {(order.contactEmail ?? order.customerEmail) ? ` · ${order.contactEmail ?? order.customerEmail}` : ""}
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
               </p>
             ) : null}
+            <p>如需補稿或更正訂單聯絡電郵，請回覆訂單確認信並附上訂單編號。</p>
             {order.fulfillmentMethod || order.fulfillAt ? (
               <p>
                 交收
@@ -218,25 +219,25 @@ function OrderDetail() {
                   : ""}
               </p>
             ) : null}
-            <p>營收 {formatHkd(order.revenueCents)}</p>
+            <p>訂單金額 {formatHkd(order.revenueCents)}</p>
             {(order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme") && (order.paymentStatus === "unpaid" || !order.paymentProofFileName) && !waitingForPayment ? (
-              <Button disabled={paying} onClick={() => void resumeStripe(order.id)}>
-                {paying ? "處理中…" : "繼續以 Stripe 付款"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={paying} onClick={() => void startPayment(order.id, "stripe")}>
+                  繼續以 Stripe 付款
+                </Button>
+                {config.integrations.payme ? (
+                  <Button variant="outline" disabled={paying} onClick={() => void startPayment(order.id, "payme")}>
+                    {order.paymentStatus === "awaiting_payme" ? "再次前往 PayMe" : "前往 PayMe"}
+                  </Button>
+                ) : null}
+                {paying ? <span role="status">處理中…</span> : null}
+              </div>
             ) : null}
             {paymentError && <p role="alert">{paymentError}</p>}
             {order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme" || order.paymentProofFileName ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
                 {order.paymentStatus === "awaiting_payme" && !order.paymentProofFileName ? (
-                  <>
-                    <p>
-                      這張訂單是 PayMe 待確認。應付 {formatHkd(order.revenueCents)}{" "}
-                      已記在訂單上。個人收款連結不會自動入帳，PayMe 頁面可能要再輸入一次金額。
-                    </p>
-                    <Button asChild className="mt-3" variant="outline">
-                      <a href={paymeCheckoutPath(order.id)}>再次前往 PayMe</a>
-                    </Button>
-                  </>
+                  <p>請在 PayMe 輸入 {formatHkd(order.revenueCents)}。完成付款後可上傳截圖，店務核對後會更新付款狀態。</p>
                 ) : null}
                 <div className={order.paymentStatus === "awaiting_payme" ? "mt-4" : ""}>
                   <PaymentProofForm

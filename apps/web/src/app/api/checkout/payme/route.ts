@@ -23,6 +23,9 @@ export async function GET(request: NextRequest) {
   if (order.paymentStatus !== "awaiting_payme") {
     return json({ error: "這張訂單不是 PayMe 待確認。" }, 409, request);
   }
+  if (order.paymentProofFileName) {
+    return json({ error: "付款截圖已送交核對，請勿重複付款。" }, 409, request);
+  }
 
   const target = readPaymePaymentUrl(process.env.PAYME_PAYMENT_URL);
   if (!target) {

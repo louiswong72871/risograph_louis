@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { hasOrderAccess } from "@/lib/orders-service";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { artworkOwnerId } from "@/lib/guest-order";
@@ -21,7 +22,7 @@ type ProofStore = (input: {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 export function paymentProofObjectKey(ownerId: string, orderId: string, safeFileName: string): string {
-  return buildObjectKey(ownerId, `payment-${safeFileName}`, orderId);
+  return buildObjectKey(ownerId, `payment-${randomUUID()}-${safeFileName}`, orderId);
 }
 
 export async function savePaymentProof(
@@ -67,6 +68,9 @@ export async function savePaymentProof(
     paymentStatus: "awaiting_payme",
     paymentProofObjectKey: objectKey,
     paymentProofFileName: checked.safeFileName,
+  }, {
+    paymentStatus: order.paymentStatus,
+    paymentProofObjectKey: order.paymentProofObjectKey ?? null,
   });
   if (!updated) return { ok: false, status: 409, error: "訂單狀態已更改，請重新整理後查看。" };
   return { ok: true, order: updated };
