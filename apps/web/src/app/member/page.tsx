@@ -18,7 +18,14 @@ import type { Order } from "@/lib/types";
 
 export default function MemberPage() {
   const { user, loading, refresh, logout } = useStudio();
+  const [tab, setTab] = useState("全部");
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const visible = orders?.filter(order => {
+    const pending = order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme";
+    if (tab === "待付款") return pending;
+    if (tab === "已完成") return order.status === "completed" && !pending && order.paymentStatus !== "cancelled";
+    return true;
+  });
   const [error, setError] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [phone, setPhone] = useState("");
@@ -79,6 +86,9 @@ export default function MemberPage() {
             <FlowPath />
             <Button asChild>
               <Link href="/login">登入</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/login?mode=register">註冊會員</Link>
             </Button>
           </CardContent>
         </Card>
@@ -141,6 +151,13 @@ export default function MemberPage() {
         </Button>
       </div>
       {error ? <p className="font-bold text-destructive">{error}</p> : null}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="篩選訂單">
+        {["全部", "待付款", "已完成"].map(label => (
+          <Button key={label} aria-pressed={tab === label} variant={tab === label ? "default" : "outline"}
+            onClick={() => setTab(label)}>{label}</Button>
+        ))}
+      </div>
+      {orders?.length && !visible?.length ? <p>沒有{tab}的訂單。</p> : null}
       {user && orders === null && !error ? <p>訂單</p> : null}
       {user && orders?.length === 0 ? (
         <Card>
@@ -150,7 +167,7 @@ export default function MemberPage() {
         </Card>
       ) : null}
       <div className="grid gap-4">
-        {orders?.map((order) => (
+        {visible?.map((order) => (
           <Card key={order.id}>
             <CardHeader>
               <CardTitle className="flex flex-wrap items-center gap-2">

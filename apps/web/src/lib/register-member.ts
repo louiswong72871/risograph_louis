@@ -1,7 +1,9 @@
-import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import type { NextRequest } from "next/server";
 
 import { integrationStatus } from "@/lib/env";
-import { sendRegistrationNotice } from "@/lib/shop-notices";
+import { rememberAuthCookies } from "@/lib/auth-cookies";
+import { sameOriginPath } from "@/lib/same-origin-path";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -9,7 +11,9 @@ export type RegisterMemberResult =
   | { ok: true }
   | { ok: false; error: string; status: number };
 
-export async function registerConfirmedMember(
+export async function registerMember(
+  request: NextRequest,
+  next: string | null,
   email: string,
   password: string,
 ): Promise<RegisterMemberResult> {
@@ -21,23 +25,29 @@ export async function registerConfirmedMember(
     return { ok: false, error: "密碼至少 8 個字元。", status: 400 };
   }
   const status = integrationStatus();
-  if (!status.supabaseUrl || !status.serviceRoleKey) {
+  if (!status.supabaseUrl || !status.supabaseAnonKey || !status.supabase) {
     return { ok: false, error: "會員服務尚未設定，目前無法註冊。", status: 503 };
   }
-  const admin = createClient(status.supabaseUrl, status.serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
+  const callback = new URL("/auth/callback", status.appUrl);
+  callback.searchParams.set("type", "signup");
+  callback.searchParams.set("next", sameOriginPath(next, status.appUrl));
+  const client = createServerClient(status.supabaseUrl, status.supabaseAnonKey, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (cookies) => { rememberAuthCookies(request, cookies); },
+    },
   });
-  const created = await admin.auth.admin.createUser({
-    email: trimmed,
-    password,
-    email_confirm: true,
+  const created = await client.auth.signUp({
+    email: trimmed, password, options: { emailRedirectTo: callback.toString() },
   });
   if (!created.error) {
-    await sendRegistrationNotice({
-      email: trimmed,
-      userId: created.data.user?.id ?? trimmed,
-    });
+    if (created.data.session) {
+      return { ok: false, error: "會員服務尚未啟用電郵確認，請聯絡工作室。", status: 503 };
+    }
     return { ok: true };
+  }
+  if (created.error.status === 429) {
+    return { ok: false, error: "操作太頻繁，請稍後再試。", status: 429 };
   }
   const code = created.error.code ?? "";
   const message = created.error.message.toLowerCase();
@@ -46,7 +56,7 @@ export async function registerConfirmedMember(
     code === "user_already_exists" ||
     message.includes("already")
   ) {
-    return { ok: false, error: "此 email 已註冊，請直接登入。", status: 409 };
+    return { ok: true };
   }
   if (code === "weak_password" || message.includes("password")) {
     return { ok: false, error: "密碼強度不足，請使用更長且不易猜測的密碼。", status: 400 };

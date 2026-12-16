@@ -1,11 +1,10 @@
 export type PrintStatus = "pending" | "printing" | "completed";
-export type PaymentStatus = "unpaid" | "paid" | "demo" | "awaiting_payme";
+export type PaymentStatus = "unpaid" | "paid" | "demo" | "awaiting_payme" | "cancelled";
 export type PaperSize = "A3" | "A4" | "A5" | "A6" | "B4" | "B5" | "custom";
 export type OrderablePaperSize = "A3" | "A4" | "A5" | "A6" | "custom";
 export type CheckoutMethod = "stripe" | "payme";
-export type FulfillmentMethod = "pickup" | "meetup";
+export type FulfillmentMethod = "pickup" | "meetup" | "mail";
 
-export const PICKUP_EXAMPLE_ADDRESS = "例子地址：Nathenroad 9";
 
 export type PublicConfig = {
   studioName: string;
@@ -33,13 +32,16 @@ export type Order = {
   heightMm: number | null;
   inkColorCount: number;
   inkColorIds?: string[];
+  inkPlates?: { colorId: string; position: number; fileName: string | null }[];
   copyQuantity: number;
   status: PrintStatus;
   paymentStatus: PaymentStatus;
+  paymentProofFileName?: string | null;
   revenueCents: number;
   r2ObjectKey: string | null;
   fulfillmentMethod?: FulfillmentMethod | null;
   fulfillAddress?: string | null;
+  fulfillAt?: string | null;
 };
 
 export type CheckoutResponse = {
@@ -66,12 +68,13 @@ export function statusLabel(status: PrintStatus): string {
 
 export function paymentStatusLabel(status: PaymentStatus): string {
   switch (status) {
+    case "cancelled": return "已取消";
     case "unpaid":
       return "未付款";
     case "paid":
       return "已付款";
     case "demo":
-      return "示範入帳";
+      return "試單";
     case "awaiting_payme":
       return "PayMe 待確認";
     default: {
@@ -113,6 +116,8 @@ export function fulfillmentMethodLabel(method: FulfillmentMethod): string {
       return "到店自取";
     case "meetup":
       return "面交";
+    case "mail":
+      return "郵寄到地址";
     default: {
       const exhaustive: never = method;
       return exhaustive;
@@ -158,7 +163,8 @@ export function isPdfArtwork(contentType: string | null | undefined): boolean {
 export function paymentNote(status: PaymentStatus): string {
   switch (status) {
     case "demo":
-      return "這是示範入帳，沒有連到 Stripe 或 PayMe。";
+      return "試單未扣款。";
+    case "cancelled": return "已取消";
     case "unpaid":
       return "尚未入帳。回到這個畫面不代表已經付款。你可以繼續在瀏覽器完成付款。";
     case "awaiting_payme":

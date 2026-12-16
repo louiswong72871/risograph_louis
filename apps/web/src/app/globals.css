@@ -176,6 +176,10 @@ body {
     scroll-snap-align: start;
     scroll-snap-stop: always;
   }
+
+  html.order-config-lock .order-config-paper {
+    height: auto;
+  }
 }
 
 @media (max-width: 1023px) {

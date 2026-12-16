@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { requestConfirmedRegistration } from "@/lib/register-account";
+import { CHECK_EMAIL, requestRegistration } from "@/lib/register-account";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
 type Mode = "login" | "register" | "forgot" | "reset";
@@ -92,6 +92,7 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
       return;
     }
     setError(""); setMessage("");
+    if (mode === "reset" && (password.length < 8 || password.length > 72)) { setError("密碼須為 8 至 72 個字元。"); return; }
     if ((mode === "register" || mode === "reset") && password !== confirmation) {
       setError("兩次輸入的密碼不一致。"); return;
     }
@@ -125,20 +126,23 @@ export function MemberAuthForm({ returnTo = "/member", inline = false, reset = f
         const result = await client.auth.updateUser({ password });
         if (result.error) { setError(authMessage(result.error.code)); return; }
         setPassword(""); setConfirmation("");
-        await client.auth.signOut();
+        const logout = await client.auth.signOut({ scope: "local" });
+        if (logout.error) { setError("已更新密碼，請先登出再登入。"); return; }
         await refresh();
         setMode("login"); setMessage("密碼已更新，請使用新密碼登入。");
         return;
       }
       if (mode === "register") {
-        const failure = await requestConfirmedRegistration(email.trim(), password);
+        const failure = await requestRegistration(email.trim(), password, destination);
         if (failure) { setError(failure); return; }
+        setPassword(""); setConfirmation(""); setMode("login"); setMessage(CHECK_EMAIL);
+        return;
       }
       const result = await client.auth.signInWithPassword({ email: email.trim(), password });
-      if (result.error) { setError(mode === "register" ? "帳號已建立，請用剛才的密碼登入。" : authMessage(result.error.code)); return; }
+      if (result.error) { setError(authMessage(result.error.code)); return; }
       setPassword(""); setConfirmation("");
       if (!result.data.session) {
-        setMessage("帳號已建立，請用剛才的密碼登入。規格會留在這個瀏覽器。");
+        setError("未能完成登入，請再試一次。");
         return;
       }
       await refresh();

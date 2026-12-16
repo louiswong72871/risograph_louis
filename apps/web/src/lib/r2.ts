@@ -94,11 +94,11 @@ export async function assertUploadedObject(input: {
   objectKey: string;
   contentType: string;
   sizeBytes: number;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | { ok: false; error: string; unavailable?: boolean }> {
   const bucket = getDocumentsBucket();
   const config = s3Config();
   if (!bucket && !config) {
-    return { ok: false, error: "Cloudflare R2 尚未設定，無法確認檔案。" };
+    return { ok: false, unavailable: true, error: "Cloudflare R2 尚未設定，無法確認檔案。" };
   }
   try {
     const head = bucket
@@ -106,7 +106,11 @@ export async function assertUploadedObject(input: {
       : await getS3Client(config!).send(new HeadObjectCommand({ Bucket: config!.bucket, Key: input.objectKey })).then((result) => ({
           size: result.ContentLength,
           httpMetadata: { contentType: result.ContentType },
-        })).catch(() => null);
+        })).catch((error: unknown) => {
+          if (typeof error === "object" && error !== null && "$metadata" in error
+            && (error.$metadata as { httpStatusCode?: number } | undefined)?.httpStatusCode === 404) return null;
+          throw error;
+        });
     if (!head) {
       return { ok: false, error: "在 R2 找不到這個檔案。請先完成上傳再建立訂單。" };
     }
@@ -123,12 +127,13 @@ export async function assertUploadedObject(input: {
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: "在 R2 找不到這個檔案。請先完成上傳再建立訂單。" };
+    return { ok: false, unavailable: true, error: "暫時無法確認上傳的稿件，請稍後重試。" };
   }
 }
 
 export async function getObject(
   objectKey: string,
+  options: { strict?: boolean } = {},
 ): Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false }> {
   const bucket = getDocumentsBucket();
   const config = s3Config();
@@ -155,7 +160,8 @@ export async function getObject(
       contentTypeFromFileName(objectKey) ||
       "application/octet-stream";
     return { ok: true, bytes, contentType };
-  } catch {
+  } catch (error) {
+    if (options.strict && !(error instanceof Error && error.name === "NoSuchKey")) throw error;
     return { ok: false };
   }
 }

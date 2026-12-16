@@ -69,6 +69,11 @@ export class DemoOrderRepository {
 
   insert(order: Order): Promise<Order> {
     return this.run(() => {
+      const existing = this.db.orders.find((item) => item.id === order.id);
+      if (existing) {
+        if (existing.userId !== order.userId || existing.r2ObjectKey !== order.r2ObjectKey) throw new Error("訂單識別碼已被使用。");
+        return existing;
+      }
       const year = hongKongOrderYear(order.createdAt);
       const maxSeq = this.db.orders
         .filter((item) => item.orderYear === year)
@@ -88,6 +93,7 @@ export class DemoOrderRepository {
     return this.run(() => {
       const order = this.db.orders.find((item) => item.id === id);
       if (!order) return null;
+      if (patch.paymentProofObjectKey && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payme") return null;
       Object.assign(order, patch, { updatedAt: new Date().toISOString() });
       this.persist();
       return { ...order };

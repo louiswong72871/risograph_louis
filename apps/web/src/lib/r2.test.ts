@@ -102,4 +102,16 @@ describe("R2 storage", () => {
     if (checked.ok) return;
     expect(checked.error).toContain("找不到這個檔案");
   });
+
+  it("distinguishes an unavailable R2 connection from a missing object", async () => {
+    setDocumentsBucketForTests({
+      ...memoryBucket(),
+      head: async () => { throw new Error("R2 temporarily unavailable"); },
+    });
+    expect(await assertUploadedObject({
+      objectKey: "orders/user-1/file.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 4,
+    })).toMatchObject({ ok: false, unavailable: true });
+  });
 });

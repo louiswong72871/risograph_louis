@@ -19,7 +19,7 @@ import { formatHongKongDateTime } from "@/lib/fulfill-time";
 import { paperSizeLabel } from "@/lib/labels";
 import { formatHkd } from "@/lib/money";
 import { orderDisplayRef } from "@/lib/order-ref";
-import { paymeCheckoutPath } from "@/lib/payme";
+import { checkoutDestination, paymeCheckoutPath } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
 import { grossProfitCents } from "@/lib/profit";
 import { guestOrderHeaders, rememberGuestOrderToken } from "@/lib/guest-access-client";
@@ -43,6 +43,27 @@ function OrderDetail() {
   const [fileInfo, setFileInfo] = useState<OrderFileAccess | null>(null);
   const checkout = search.get("checkout");
   const access = search.get("access");
+  const [paying, setPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState("");
+  async function resumeStripe(id: string) {
+    setPaying(true);
+    setPaymentError("");
+    try {
+      const response = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { ...guestOrderHeaders(id, access), "content-type": "application/json" },
+        body: JSON.stringify({ orderId: id, method: "stripe" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "未能繼續付款。");
+      if (result.order) setOrder(result.order);
+      const url = checkoutDestination(result);
+      if (url) window.location.assign(url);
+      else if (!result.order || result.order.paymentStatus === "unpaid") setPaymentError("請重新整理訂單確認付款狀態。");
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : "未能繼續付款。");
+    } finally { setPaying(false); }
+  }
   const [waitingForPayment, setWaitingForPayment] = useState(checkout === "success");
 
   useEffect(() => {
@@ -198,9 +219,15 @@ function OrderDetail() {
               </p>
             ) : null}
             <p>營收 {formatHkd(order.revenueCents)}</p>
-            {order.paymentStatus === "awaiting_payme" || order.paymentProofFileName ? (
+            {(order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme") && (order.paymentStatus === "unpaid" || !order.paymentProofFileName) && !waitingForPayment ? (
+              <Button disabled={paying} onClick={() => void resumeStripe(order.id)}>
+                {paying ? "處理中…" : "繼續以 Stripe 付款"}
+              </Button>
+            ) : null}
+            {paymentError && <p role="alert">{paymentError}</p>}
+            {order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme" || order.paymentProofFileName ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
-                {order.paymentStatus === "awaiting_payme" ? (
+                {order.paymentStatus === "awaiting_payme" && !order.paymentProofFileName ? (
                   <>
                     <p>
                       這張訂單是 PayMe 待確認。應付 {formatHkd(order.revenueCents)}{" "}
@@ -215,7 +242,7 @@ function OrderDetail() {
                   <PaymentProofForm
                     order={order}
                     access={access}
-                    allowUpload={order.paymentStatus === "awaiting_payme"}
+                    allowUpload={!paying && !waitingForPayment && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme")}
                     onUpdated={setOrder}
                   />
                 </div>

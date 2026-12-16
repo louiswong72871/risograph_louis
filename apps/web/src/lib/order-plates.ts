@@ -54,8 +54,8 @@ function parsePlateRecord(
 }
 
 /**
- * Website multi-plate create sends `plates` (one file per selected color).
- * Expo / older clients omit `plates` and send a single objectKey; that remains accepted
+ * Web and Expo multi-plate create send `plates` (one file per selected color).
+ * Older clients omit `plates` and send a single objectKey; that remains accepted
  * and is stored as the first plate only.
  */
 export function parseOrderArtwork(input: {

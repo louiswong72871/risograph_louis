@@ -1,11 +1,50 @@
 import { File, Paths } from "expo-file-system";
+import { fetch } from "expo/fetch";
 import * as Sharing from "expo-sharing";
+import { validateUploadRequest } from "../../../web/src/lib/upload-validation";
 
-import { apiUrl, requestAuthHeaders } from "@/lib/api";
+import { api, apiUrl, requestAuthHeaders, resolveUploadUrl } from "@/lib/api";
+import type { UploadedPlate } from "./pending-order";
+
+export type Artwork = { uri: string; fileName: string; contentType: string; sizeBytes: number };
+
+export function selectArtwork(asset: { uri: string; name: string; size?: number; mimeType?: string }): Artwork {
+  const { uri, name: fileName } = asset;
+  const sizeBytes = asset.size ?? new File(uri).size;
+  const mime = asset.mimeType || "application/octet-stream";
+  const contentType = /\.pdf$/i.test(fileName) && mime === "application/octet-stream" ? "application/pdf" : mime;
+  const result = validateUploadRequest({ fileName, contentType, sizeBytes });
+  if (!result.ok) throw new Error(result.error);
+  return { uri, fileName, sizeBytes, contentType: result.contentType };
+}
+
+export async function uploadArtwork(colorId: string, artwork: Artwork, auth: Parameters<typeof requestAuthHeaders>[0], signal: AbortSignal): Promise<UploadedPlate> {
+  const { uri, ...body } = artwork;
+  const source = new File(uri);
+  if (!source.exists || source.size !== body.sizeBytes) throw new Error("原稿已變更或無法讀取，請重新選擇檔案。");
+  if (signal.aborted) throw new Error("已停止上傳。");
+  const presign = await api<{ objectKey: string; uploadUrl: string | null; headers: Record<string, string> }>(
+    "/api/uploads/presign", { ...auth, method: "POST", body },
+  );
+  if (signal.aborted) throw new Error("已停止上傳。");
+  const target = resolveUploadUrl(presign.uploadUrl);
+  if (!target) throw new Error("無法取得上傳網址，請重試。");
+  const response = await fetch(target.url, {
+    method: "PUT", body: source, signal,
+    headers: { ...presign.headers, ...(target.attachAuth ? requestAuthHeaders(auth) : {}) },
+  });
+  if (!response.ok) {
+    const payload: { error?: string } | null = await response.json().catch(() => null);
+    throw new Error(payload?.error || "上傳失敗，請重試。");
+  }
+  return { ...body, colorId, objectKey: presign.objectKey };
+}
 
 function localArtworkName(orderId: string, fileName: string | null, contentType: string | null): string {
   const fromType =
-    contentType === "application/pdf"
+    fileName?.toLowerCase().endsWith(".ai") || contentType === "application/illustrator"
+      ? "ai"
+      : contentType === "application/pdf"
       ? "pdf"
       : contentType === "image/png"
         ? "png"
@@ -29,7 +68,7 @@ export async function downloadArtworkFile(input: {
 }): Promise<File> {
   const url = apiUrl(input.contentPath);
   if (!url) {
-    throw new Error("尚未設定 EXPO_PUBLIC_API_URL。請填電腦的區網 IP，不要用 localhost。");
+    throw new Error("服務暫時無法使用，請稍後再試。");
   }
   const destination = new File(Paths.cache, localArtworkName(input.orderId, input.fileName, input.contentType));
   return File.downloadFileAsync(url, destination, {

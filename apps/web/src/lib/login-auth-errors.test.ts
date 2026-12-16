@@ -17,6 +17,7 @@ describe("login auth errors", () => {
   });
 
   it("picks distinct callback failure codes from type, next, and oauth error", () => {
+    expect(authCallbackFailureCode({ oauthError: null, type: null, nextPath: "/reset-password?next=%2Fmember" })).toBe("reset");
     expect(authCallbackFailureCode({ oauthError: null, type: "recovery", nextPath: null })).toBe("reset");
     expect(authCallbackFailureCode({ oauthError: null, type: "signup", nextPath: null })).toBe("confirm");
     expect(authCallbackFailureCode({ oauthError: null, type: "email", nextPath: null })).toBe("confirm");

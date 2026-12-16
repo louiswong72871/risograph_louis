@@ -36,8 +36,8 @@ export async function savePaymentProof(
   if (!order || !(await hasOrderAccess(actor, order, guestToken))) {
     return { ok: false, status: 404, error: "找不到這張訂單。" };
   }
-  if (order.paymentStatus !== "awaiting_payme") {
-    return { ok: false, status: 409, error: "請先前往 PayMe。只有待確認的訂單可以上傳付款截圖。" };
+  if (order.paymentStatus !== "awaiting_payme" && order.paymentStatus !== "unpaid") {
+    return { ok: false, status: 409, error: "只有待付款或待核對的訂單可以上傳付款截圖。" };
   }
   const declared = file.contentType.toLowerCase().split(";")[0]?.trim() ?? "";
   const contentType = declared === "image/jpg" ? "image/jpeg" : declared || contentTypeFromFileName(file.fileName) || "";
@@ -64,10 +64,11 @@ export async function savePaymentProof(
   });
   if (!stored.ok) return { ok: false, status: 503, error: stored.error };
   const updated = await repo.update(order.id, {
+    paymentStatus: "awaiting_payme",
     paymentProofObjectKey: objectKey,
     paymentProofFileName: checked.safeFileName,
   });
-  if (!updated) return { ok: false, status: 500, error: "無法儲存付款截圖。" };
+  if (!updated) return { ok: false, status: 409, error: "訂單狀態已更改，請重新整理後查看。" };
   return { ok: true, order: updated };
 }
 

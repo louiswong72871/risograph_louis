@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { sendRegistrationNotice } from "@/lib/shop-notices";
 import { integrationStatus } from "@/lib/env";
 import { authCallbackFailureCode } from "@/lib/login-auth-errors";
 import { sameOriginPath } from "@/lib/same-origin-path";
@@ -50,12 +51,18 @@ export async function GET(request: NextRequest) {
       },
     },
   });
-  const exchanged = await supabase.auth.exchangeCodeForSession(code);
+  const flowId = request.nextUrl.searchParams.get("sb_flow_id");
+  const exchanged = await supabase.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
   if (exchanged.error) {
     return redirectLoginError(
       status.appUrl,
       authCallbackFailureCode({ oauthError: null, type, nextPath }),
     );
+  }
+  const member = exchanged.data.user;
+  if (type === "signup" && member?.email && member.email_confirmed_at) {
+    await sendRegistrationNotice({ email: member.email, userId: member.id })
+      .catch(() => console.error("Registration notice unavailable"));
   }
   return response;
 }

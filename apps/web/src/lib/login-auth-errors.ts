@@ -27,7 +27,7 @@ export function authCallbackFailureCode(input: {
   if (type === "signup" || type === "email" || type === "invite") return "confirm";
 
   const next = input.nextPath ?? "";
-  if (next.includes("mode=set-password")) return "reset";
+  if (next.startsWith("/reset-password?") || next === "/reset-password" || next.includes("mode=set-password")) return "reset";
 
   if (input.oauthError) return "google";
   return "session";

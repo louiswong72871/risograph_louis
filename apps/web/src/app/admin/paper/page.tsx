@@ -1,5 +1,6 @@
 "use client";
 
+import { MaterialEditor } from "@/components/material-editor";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -65,6 +66,7 @@ export default function AdminPaperPage() {
         <Link href="/admin">回店務看板</Link>
       </Button>
       <h1 className="mt-3 text-3xl font-black">紙張庫存</h1>
+      {user?.role === "admin" && <MaterialEditor kind="paper" />}
       <p className="mt-3 max-w-2xl text-sm leading-6">
         這是小店用的張數紀錄，不是倉庫系統。紙品以尺寸、克重、紙色／紙種各記一筆。進貨在這裡入庫。訂單首次改為「印製中」或「完成」時，按印量扣張，並可記入過版／對位的額外張數；之後再改狀態不會重扣，改回「待印」也不會自動補回。若要補回，請用手動入庫。公開下單表不會要求選擇紙種。每張例子單價只供計算用量成本，不是真實進貨價；沒有單價的紙品不能自動計算成本。
       </p>

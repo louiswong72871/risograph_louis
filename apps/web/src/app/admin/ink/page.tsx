@@ -1,5 +1,6 @@
 "use client";
 
+import { MaterialEditor } from "@/components/material-editor";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -64,6 +65,7 @@ export default function AdminInkPage() {
         <Link href="/admin">回店務看板</Link>
       </Button>
       <h1 className="mt-3 text-3xl font-black">油墨庫存</h1>
+      {user?.role === "admin" && <MaterialEditor kind="ink" />}
       <p className="mt-3 max-w-2xl text-sm leading-6">
         這是小店用的約略餘量，不是倉庫系統。進貨在這裡入庫。訂單首次改為「印製中」或「完成」時，每色按印量扣除{" "}
         {INK_USAGE_ML_PER_COLOR_PER_COPY} 毫升／張；之後再改狀態不會重扣，改回「待印」也不會自動補回。若要補回，請用手動入庫。每毫升例子單價只供計算用量成本，不是真實進貨價。

@@ -6,7 +6,7 @@ export function apiBaseUrl(): string {
 }
 
 export class ApiError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly status?: number, readonly code?: string, readonly colorId?: string) {
     super(message);
     this.name = "ApiError";
   }
@@ -24,12 +24,13 @@ export async function api<T>(
 ): Promise<T> {
   const base = apiBaseUrl();
   if (!base) {
-    throw new ApiError("尚未設定 EXPO_PUBLIC_API_URL。請填電腦的區網 IP，不要用 localhost。");
+    throw new ApiError("服務暫時無法使用，請稍後再試。");
   }
   const headers: Record<string, string> = {
     accept: "application/json",
     "content-type": "application/json",
   };
+  if (options.body instanceof FormData) delete headers["content-type"];
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.demoRole) headers["x-demo-role"] = options.demoRole;
   if (options.guestOrderToken) headers["x-guest-order-token"] = options.guestOrderToken;
@@ -39,23 +40,23 @@ export async function api<T>(
     response = await fetch(`${base}${path}`, {
       method: options.method ?? "GET",
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body instanceof FormData ? options.body : options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError("連不到後端。確認 apps/web 已啟動，且手機與電腦在同一個網路。");
+    throw new ApiError("無法連線，請檢查網絡後重試。");
   }
 
   const text = await response.text();
-  let payload: { error?: string } = {};
+  let payload: { error?: string; code?: string; colorId?: string } = {};
   if (text) {
     try {
-      payload = JSON.parse(text) as { error?: string };
+      payload = JSON.parse(text) ?? {};
     } catch {
       throw new ApiError(`請求失敗（${response.status}）`);
     }
   }
   if (!response.ok) {
-    throw new ApiError(payload.error ?? `請求失敗（${response.status}）`);
+    throw new ApiError(payload.error ?? `請求失敗（${response.status}）`, response.status, payload.code, payload.colorId);
   }
   return payload as T;
 }

@@ -54,6 +54,13 @@ function baseDraft(overrides: Partial<OrderWizardDraft> = {}): OrderWizardDraft 
 }
 
 describe("validatePrintConditions", () => {
+  it("allows guest specifications before artwork but requires files for checkout", () => {
+    const guest = baseDraft({ signedIn: false, artworkByColor: {} });
+    expect(canLeaveSpecPage(guest).ok).toBe(true);
+    expect(canLeaveSpecPage({ ...guest, inkColorIds: [] }).ok).toBe(false);
+    expect(canStartCheckout(guest, true).ok).toBe(false);
+    expect(canStartCheckout({ ...guest, signedIn: true }, true).ok).toBe(false);
+  });
   it("requires ink count, matching inks, a file for each colour, and a valid custom size, and does not widen quantity choices", () => {
     expect(validatePrintConditions(baseDraft()).ok).toBe(true);
     expect(validatePrintConditions(baseDraft({ inkColorCount: 0 }))).toEqual({

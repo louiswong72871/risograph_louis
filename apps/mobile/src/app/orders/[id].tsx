@@ -1,4 +1,6 @@
+import * as DocumentPicker from "expo-document-picker";
 import { Link, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { formatHongKongDateTime } from "../../../../web/src/lib/fulfill-time";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useRef, useState } from "react";
@@ -34,6 +36,11 @@ const POLL_LIMIT_MS = 30_000;
 
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const session = useSession();
+  return <OrderDetails key={JSON.stringify([id, session.userId, session.demoRole])} id={id} />;
+}
+
+function OrderDetails({ id }: { id?: string }) {
   const router = useRouter();
   const session = useSession();
   const [order, setOrder] = useState<Order | null>(null);
@@ -138,7 +145,7 @@ export default function OrderScreen() {
   async function continuePayment(method: CheckoutMethod) {
     if (!id) return;
     if (method === "payme" && !paymeReady) {
-      setActionError("PayMe 尚未設定。不會把這張訂單標成已付款。");
+      setActionError("PayMe 暫時無法使用。");
       return;
     }
     setPaying(true);
@@ -165,20 +172,24 @@ export default function OrderScreen() {
     }
   }
 
-  async function openArtwork(action: "view" | "share") {
-    if (!id || !fileInfo?.contentPath || !fileInfo.hasStoredFile) return;
+  async function openArtwork(action: "view" | "share", colorId?: string) {
+    if (!id || fileBusy) return;
     setFileBusy(true);
     setFileError(null);
     try {
+      const artwork = colorId
+        ? await api<OrderFileAccess>(`/api/orders/${id}/file?color=${encodeURIComponent(colorId)}`, orderAccess(session, id))
+        : fileInfo;
+      if (!artwork?.hasStoredFile || !artwork.contentPath) throw new Error("無法取得稿件。");
       const file = await downloadArtworkFile({
-        orderId: id,
-        contentPath: fileInfo.contentPath,
-        fileName: fileInfo.fileName,
-        contentType: fileInfo.contentType,
+        orderId: colorId ? id + "-" + colorId : id,
+        contentPath: artwork.contentPath,
+        fileName: artwork.fileName,
+        contentType: artwork.contentType,
         ...orderAccess(session, id),
       });
       if (action === "view") {
-        await viewArtworkFile(file, fileInfo.contentType);
+        await viewArtworkFile(file, artwork.contentType);
       } else {
         await shareArtworkFile(file);
       }
@@ -189,7 +200,28 @@ export default function OrderScreen() {
     }
   }
 
-  const canPay = order && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme");
+  async function uploadReceipt() {
+    if (!order || paying) return;
+    setPaying(true);
+    setActionError(null);
+    try {
+      const pick = await DocumentPicker.getDocumentAsync({ type: ["image/png", "image/jpeg"], copyToCacheDirectory: true });
+      if (pick.canceled) return;
+      const file = pick.assets[0];
+      const form = new FormData();
+      form.append("file", { uri: file.uri, name: file.name, type: file.mimeType ?? (/png$/i.test(file.name) ? "image/png" : "image/jpeg") } as unknown as Blob);
+      const updated = await api<{ order: Order }>(`/api/orders/${order.id}/payment-proof`, {
+        ...orderAccess(session, order.id), method: "POST", body: form,
+      });
+      setWaitingForPayment(false);
+      setOrder(updated.order);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "無法上傳付款截圖。");
+    } finally { setPaying(false); }
+  }
+
+  const canPay = !waitingForPayment && order && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme");
+  const plates = order?.inkPlates?.filter(plate => plate.fileName) ?? [];
   const artworkLabel = order ? (hasArtworkName(order.fileName) ? order.fileName : "這張訂單沒有稿件。") : null;
 
   return (
@@ -222,33 +254,50 @@ export default function OrderScreen() {
           {order.fulfillmentMethod ? (
             <Text>
               交收 {fulfillmentMethodLabel(order.fulfillmentMethod)}
-              {order.fulfillmentMethod === "meetup" && order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
+              {order.fulfillAddress ? ` · ${order.fulfillAddress}` : ""}
             </Text>
           ) : null}
+          {order.fulfillAt && <Text>{order.fulfillmentMethod === "mail" ? "預計寄出 " : "交收時間 "}{formatHongKongDateTime(order.fulfillAt)}</Text>}
           <InkSwatches colorIds={order.inkColorIds} />
           <Text>應付 {formatHkd(order.revenueCents)}</Text>
           <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>
           {canPay ? (
             <View style={styles.actions}>
-              {order.paymentStatus === "unpaid" ? (
+              <Text>{order.paymentProofFileName && order.paymentStatus === "awaiting_payme" ? "已提交付款截圖，正在核對，毋須再次付款。" : "已用 PayMe 付款？可提交 PNG 或 JPG 截圖。"}</Text>
+              <Pressable style={styles.secondary} disabled={paying} onPress={() => void uploadReceipt()}>
+                <Text style={styles.secondaryText}>{order.paymentProofFileName && order.paymentStatus === "awaiting_payme" ? "更換付款截圖" : "上傳付款截圖"}</Text>
+              </Pressable>
+              {!order.paymentProofFileName || order.paymentStatus === "unpaid" ? (
                 <Pressable style={styles.primary} disabled={paying} onPress={() => void continuePayment("stripe")}>
                   <Text style={styles.primaryText}>{paying ? "處理中…" : "繼續以 Stripe 付款"}</Text>
                 </Pressable>
               ) : null}
-              {paymeReady ? (
+              {order.paymentProofFileName && order.paymentStatus === "awaiting_payme" ? null : paymeReady ? (
                 <Pressable style={styles.secondary} disabled={paying} onPress={() => void continuePayment("payme")}>
                   <Text style={styles.secondaryText}>
                     {order.paymentStatus === "awaiting_payme" ? "再次前往 PayMe" : "改用 PayMe 付款"}
                   </Text>
                 </Pressable>
               ) : order.paymentStatus === "awaiting_payme" ? (
-                <Text style={styles.note}>PayMe 待設定，暫時無法再打開付款頁。</Text>
+                <Text style={styles.note}>PayMe 暫時無法使用。</Text>
               ) : null}
             </View>
           ) : null}
           {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
           <View style={styles.artwork}>
             <Text style={styles.artworkLabel}>稿件</Text>
+            {plates.length > 0 ? plates.map(plate => {
+              const name = inkColorsFromIds([plate.colorId])[0]?.name ?? plate.colorId;
+              return <View key={plate.colorId} style={styles.actions}>
+                <Text>{name}　{plate.fileName}</Text>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("view", plate.colorId)}>
+                  <Text style={styles.secondaryText}>查看{name}稿件</Text>
+                </Pressable>
+                <Pressable style={styles.secondary} disabled={fileBusy} onPress={() => void openArtwork("share", plate.colorId)}>
+                  <Text style={styles.secondaryText}>下載／分享</Text>
+                </Pressable>
+              </View>;
+            }) : <>
             <Text>{artworkLabel}</Text>
             {previewUri ? (
               <Image source={{ uri: previewUri }} style={styles.preview} contentFit="contain" />
@@ -263,6 +312,7 @@ export default function OrderScreen() {
                 </Pressable>
               </View>
             ) : null}
+            </>}
             {fileError ? <Text style={styles.note}>{fileError}</Text> : null}
           </View>
         </View>

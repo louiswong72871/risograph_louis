@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useMaterialPhotos, ReferencePhoto } from "@/components/material-photos";
 import { RisoDrop } from "@/components/riso-drop";
 import { MemberAuthForm } from "@/components/member-auth-form";
 import { useStudio } from "@/components/studio-provider";
@@ -36,13 +36,10 @@ import {
   CONFIGURATOR_SECTIONS,
   COPY_QUANTITIES,
   INK_COLOR_COUNTS,
-  PAPER_CHIP_SIZES,
   STANDARD_PAPER_MM,
   artworkSlotsForColors,
   canLeaveSpecPage,
   canStartCheckout,
-  validateOrderDetails,
-  isArtworkSectionComplete,
   isCopyQuantity,
   isFulfillmentSectionComplete,
   isInkSectionComplete,
@@ -62,17 +59,14 @@ import {
 } from "@/lib/order-steps";
 import {
   CUSTOM_MIN_SIDE_MM,
-  INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-  paperPricePerCopyCents,
   quoteOrder,
   validateQuoteInput,
-  type QuoteInput,
 } from "@/lib/pricing";
-import { contentTypeForUpload, MAX_UPLOAD_ERROR, validateUploadRequest } from "@/lib/upload-validation";
+import { contentTypeForUpload, validateUploadRequest } from "@/lib/upload-validation";
 import type { InkColorCount, OrderablePaperSize } from "@/lib/types";
 
 const PAPER_OPTIONS: {
-  size: PaperChipSize;
+  size: PaperChipSize | "custom";
   label: string;
   mm: string;
   src: string;
@@ -82,6 +76,7 @@ const PAPER_OPTIONS: {
   { size: "A4", label: "A4", mm: "210×297", src: "/paper-sizes/paper-a4.webp", alt: "並排的兩張 A4" },
   { size: "A5", label: "A5", mm: "148×210", src: "/paper-sizes/paper-a5.webp", alt: "四張 A5" },
   { size: "A6", label: "A6", mm: "105×148", src: "/paper-sizes/paper-a6.webp", alt: "八張 A6" },
+  { size: "custom", label: "自訂", mm: "", src: "/paper-sizes/paper-custom.webp", alt: "自訂尺寸示意圖" },
 ];
 
 const DEFAULT_PAPER = STANDARD_PAPER_MM.A4;
@@ -191,6 +186,7 @@ export default function NewOrderPage() {
   const currentSectionRef = useRef<ConfiguratorSectionId>("paper");
   const completedRef = useRef<Partial<Record<ConfiguratorSectionId, boolean>>>({});
   const [currentSection, setCurrentSection] = useState<ConfiguratorSectionId>("paper");
+  const photos = useMaterialPhotos();
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState(String(DEFAULT_PAPER.width));
   const [customHeight, setCustomHeight] = useState(String(DEFAULT_PAPER.height));
@@ -264,15 +260,15 @@ export default function NewOrderPage() {
   };
   const stripeReady = canStartCheckout({ ...draft, checkoutMethod: "stripe" }, paymeReady);
   const specPage = canLeaveSpecPage(draft);
-  const identityReady = Boolean(user);
+  const identityReady = !loading && Boolean(user);
   const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
   const fulfillmentReady = fulfillmentChoice.ok && parsedFulfillAt.ok;
-  const paperComplete = isPaperSectionComplete(paperSize);
+  const paperComplete = isPaperSectionComplete(paperSize) || (paperSize === "custom" && parsedQuote.ok);
   const inksComplete = isInkSectionComplete(inkColorCount, selectedColors);
   const quantityComplete = isQuantitySectionComplete(copyQuantity);
   const inksUnlocked = paperComplete;
   const quantityUnlocked = paperComplete && inksComplete;
-  const artworkUnlocked = quantityUnlocked && quantityComplete;
+  const artworkUnlocked = phase === "account" && identityReady && specPage.ok && quantityComplete;
   const artworkKey = selectedColors
     .map((id) => {
       const file = artworkFiles[id];
@@ -350,17 +346,8 @@ export default function NewOrderPage() {
     persistDraft.current = persistDraftNow;
   }, [persistDraftNow]);
 
-  const artworkReady =
-    parsedQuote.ok &&
-    selectedColors.length === inkColorCount &&
-    selectedColors.every((id) => artworkFiles[id] instanceof File);
-  const prepareMessage = createdOrderId
-    ? "印單已寫入，可繼續選交收和付款。"
-    : phase === "account" && identityReady && artworkReady
-      ? "正在把印單寫入。"
-      : null;
-
   async function ensureUploads(): Promise<PreparedPlate[]> {
+    if (!artworkUnlocked) throw new Error("請先確認規格並登入或註冊。");
     const key = artworkKey;
     const current = uploadTask.current;
     if (current?.key === key) return current.promise;
@@ -422,15 +409,12 @@ export default function NewOrderPage() {
   }
 
   async function ensureOrder(): Promise<string> {
+    if (!artworkUnlocked) throw new Error("請先確認規格並登入或註冊。");
     if (createdOrderId) return createdOrderId;
     const key = recordKey;
     const current = orderTask.current;
     if (current?.key === key) return current.promise;
-    // The task compares itself with this promise after the first await.
-    // eslint-disable-next-line prefer-const
-    let promise!: Promise<string>;
-    promise = (async () => {
-      const uploaded = await ensureUploads();
+    const promise: Promise<string> = ensureUploads().then(async (uploaded) => {
       if (orderTask.current?.promise !== promise) return "";
       const primary = uploaded[0];
       if (!primary?.presign.objectKey || !parsedQuote.ok) {
@@ -479,7 +463,7 @@ export default function NewOrderPage() {
       if (orderTask.current?.promise === promise) setSavedOrder({ id: created.order.id, recordKey: key });
       lockedOrderKey.current = key;
       return created.order.id;
-    })();
+    });
     orderTask.current = { key, promise };
     try {
       return await promise;
@@ -488,34 +472,6 @@ export default function NewOrderPage() {
       throw caught;
     }
   }
-
-  useEffect(() => {
-    if (!user || loading || !artworkReady) return;
-    let cancelled = false;
-    ensureUploads()
-      .catch((caught: unknown) => {
-        if (cancelled) return;
-        setError(caught instanceof Error ? caught.message : "檔案上傳失敗。");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id, loading, artworkReady, artworkKey]);
-
-  useEffect(() => {
-    if (phase !== "account" || loading || !identityReady || !artworkReady || !specPage.ok || createdOrderId) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      ensureOrder().catch((caught: unknown) => {
-        if (cancelled) return;
-        setError(caught instanceof Error ? caught.message : "建立訂單失敗。");
-      });
-    }, 600);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [phase, loading, identityReady, artworkReady, specPage.ok, createdOrderId, recordKey]);
 
   useEffect(() => {
     if (!createdOrderId) return;
@@ -535,7 +491,7 @@ export default function NewOrderPage() {
   }, [createdOrderId, fulfillmentMethod, fulfillAddress, fulfillAtLocal]);
 
   useEffect(() => {
-    if (phase !== "account") {
+    if (phase !== "account" || !identityReady) {
       allowLeave.current = false;
       return;
     }
@@ -590,7 +546,7 @@ export default function NewOrderPage() {
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPop);
     };
-  }, [phase]);
+  }, [phase, identityReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -725,7 +681,13 @@ export default function NewOrderPage() {
     scrollToSection(next);
   }
 
-  function choosePaper(size: PaperChipSize) {
+  function choosePaper(size: PaperChipSize | "custom") {
+    if (size === "custom") {
+      setPaperSize(size);
+      setError(null);
+      document.getElementById("custom-width-mm")?.focus();
+      return;
+    }
     const mm = STANDARD_PAPER_MM[size];
     setPaperSize(size);
     setCustomWidth(String(mm.width));
@@ -760,7 +722,6 @@ export default function NewOrderPage() {
   function chooseQuantity(quantity: number) {
     if (!quantityUnlocked || !isCopyQuantity(quantity)) return;
     setCopyQuantity(quantity);
-    maybeAdvance("quantity", isQuantitySectionComplete(quantity));
   }
 
   function chooseArtwork(id: InkColorId, file: File): string | null {
@@ -770,7 +731,6 @@ export default function NewOrderPage() {
     const nextFiles = { ...artworkFiles, [id]: file };
     setArtworkFiles(nextFiles);
     setError(null);
-    maybeAdvance("artwork", isArtworkSectionComplete(selectedColors, artworkByColorFromFiles(nextFiles)));
     return null;
   }
 
@@ -948,7 +908,22 @@ export default function NewOrderPage() {
               {!loading && !user ? (
                 <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
               ) : null}
-              <LockedBlock locked={!identityReady}>
+              {identityReady && !artworkUnlocked ? <p role="alert">請返回修改規格。</p> : null}
+              {artworkUnlocked ? (
+              <>
+                <div className="grid gap-4 border-t border-foreground pt-5">
+                  <h2 className="text-lg font-black">稿件。每色一份。</h2>
+                  {artworkSlots.map((slot) => (
+                    <ArtworkDropZone
+                      key={slot.id}
+                      inkName={slot.name}
+                      file={artworkFiles[slot.id]}
+                      disabled={submitting}
+                      onSelect={(file) => chooseArtwork(slot.id, file)}
+                    />
+                  ))}
+                  <p className="text-sm">每色一份 PDF 或 AI，每份最多 20 MB。確認送出時才上傳稿件。</p>
+                </div>
                 <div className="grid gap-2 border-t border-foreground pt-5">
                   <h2 className="text-lg font-black">交收</h2>
                   {(["pickup", "meetup", "mail"] as const).map((method) => {
@@ -991,7 +966,6 @@ export default function NewOrderPage() {
                     </label>
                   ) : null}
                 </div>
-              </LockedBlock>
               <LockedBlock locked={!identityReady || !fulfillmentReady}>
                 <div className="grid gap-3 border-t border-foreground pt-5">
                   <h2 className="text-lg font-black">付款</h2>
@@ -1005,7 +979,7 @@ export default function NewOrderPage() {
                     disabled={submitting || !identityReady || !fulfillmentReady}
                     onClick={() => beginCheckout("stripe")}
                   >
-                    {submitting ? "送出中…" : "Stripe 付款"}
+                    {submitting ? "送出中…" : createdOrderId ? "Stripe 付款" : "建立訂單並前往 Stripe"}
                   </Button>
                   <Button
                     type="button"
@@ -1015,10 +989,12 @@ export default function NewOrderPage() {
                     disabled={submitting || !identityReady || !fulfillmentReady}
                     onClick={() => beginCheckout("payme")}
                   >
-                    {submitting ? "送出中…" : paymeReady ? "前往 PayMe" : "PayMe 待設定"}
+                    {submitting ? "送出中…" : !paymeReady ? "PayMe 待設定" : createdOrderId ? "前往 PayMe" : "建立訂單並前往 PayMe"}
                   </Button>
                 </div>
               </LockedBlock>
+              </>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -1027,14 +1003,14 @@ export default function NewOrderPage() {
         <section
           id="order-section-paper"
           data-order-section="paper"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section order-config-paper page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
           {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
-          <div className="mt-8 flex min-h-0 flex-1 flex-col">
+          <div className="mt-8 flex max-w-2xl flex-col">
             <SectionHeading title="紙張。選擇尺寸。" />
-            <div className="grid grid-cols-2 content-center items-stretch gap-5 sm:grid-cols-4">
+            <div className="grid gap-3">
               {PAPER_OPTIONS.map((item) => {
                 const selected = paperSize === item.size;
                 return (
@@ -1043,9 +1019,17 @@ export default function NewOrderPage() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => choosePaper(item.size)}
-                      className={`flex h-full min-h-14 w-full items-center justify-center border-2 px-3 text-base font-black ${optionFace(selected)}`}
+                      className={`flex w-full items-center justify-between gap-3 border-2 px-3 py-1 text-left ${optionFace(selected)}`}
                     >
-                      {item.label}
+                      <span className="grid gap-0.5">
+                        <span className="text-xl font-black">{item.label}{selected && <span aria-hidden="true"> ✓</span>}</span>
+                        <span className="text-sm font-medium tabular-nums">
+                          {item.size === "custom" ? "輸入寬高" : item.mm.replace("×", " × ") + " mm"}
+                        </span>
+                      </span>
+                      <span className="h-14 w-[5.5rem] shrink-0">
+                        <ReferencePhoto photo={photos[item.size]} fallback={{ src: item.src, alt: item.alt }} />
+                      </span>
                     </button>
                   </RisoDrop>
                 );
@@ -1123,6 +1107,7 @@ export default function NewOrderPage() {
                       className="relative aspect-square min-h-[7rem] w-full text-center text-lg font-black"
                       style={{ backgroundColor: color.hex, color: color.label }}
                     >
+                      <ReferencePhoto photo={photos[color.id]} />
                       <span className="relative">{color.name}</span>
                     </button>
                   </span>
@@ -1140,11 +1125,16 @@ export default function NewOrderPage() {
           className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
         >
           <SectionHeading title="印量。選擇張數。" />
+          <div role="status" aria-atomic="true" className="mb-5 text-sm font-bold">
+            {quoteError ?? (!quantityUnlocked
+              ? "請先選齊墨色，再比較各印量的報價。"
+              : quote && <QuoteBreakdown quote={quote} quantity={copyQuantity} />)}
+          </div>
           <LockedBlock locked={!quantityUnlocked}>
           <div className="grid gap-5 sm:grid-cols-3">
             {COPY_QUANTITIES.map((quantity) => {
               const selected = copyQuantity === quantity;
-              const priced = quoteInput ? priceFor(quoteInput, quantity) : null;
+              const priced = quantityUnlocked && quoteInput ? quoteOrder({ ...quoteInput, copyQuantity: quantity }) : null;
               return (
                 <RisoDrop key={quantity} active={selected}>
                   <button
@@ -1159,14 +1149,11 @@ export default function NewOrderPage() {
                     </span>
                     {priced ? (
                       <span className="mt-auto flex w-full flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-6">
-                        <span className="text-lg font-black">{formatHkd(priced.totalCents)}</span>
-                        <span className="text-sm font-black">每張 {formatHkd(priced.unitCents)}</span>
+                        <span className="text-lg font-black">合計 {formatHkd(priced.revenueCents)}</span>
                       </span>
                     ) : (
                       <span className="mt-auto pt-6 text-sm font-black">
-                        {PAPER_CHIP_SIZES.includes(paperSize as PaperChipSize) || paperSize === "custom"
-                          ? "請先選墨色"
-                          : "請先填尺寸"}
+                        {quoteError ? "請檢查尺寸" : "請先選齊墨色"}
                       </span>
                     )}
                   </button>
@@ -1175,35 +1162,11 @@ export default function NewOrderPage() {
             })}
           </div>
           </LockedBlock>
-        </section>
-
-        <section
-          id="order-section-artwork"
-          data-order-section="artwork"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
-        >
-          <SectionHeading title="稿件。每色一份。" />
-          <LockedBlock locked={!artworkUnlocked}>
-          {artworkSlots.length === 0 ? null : (
-            <div className="grid gap-4">
-              {artworkSlots.map((slot) => (
-                <ArtworkDropZone
-                  key={slot.id}
-                  inkName={slot.name}
-                  file={artworkFiles[slot.id]}
-                  disabled={submitting}
-                  onSelect={(file) => chooseArtwork(slot.id, file)}
-                />
-              ))}
-              <p className="text-sm font-medium">每個專色一份 PDF 或 Adobe Illustrator（.ai），每份最多 20 MB。</p>
-            </div>
-          )}
-          </LockedBlock>
           <div className="mt-8 grid max-w-xl gap-3">
             {error ? <p role="alert" className="text-sm font-bold">{error}</p> : null}
             {!specPage.ok && !error ? <p className="text-sm font-bold">{specPage.error}</p> : null}
-            <Button type="button" size="lg" className="w-full rounded-none" onClick={continueToAccount}>
-              下一步：查看印單
+            <Button type="button" size="lg" disabled={!specPage.ok || loading} className="w-full rounded-none" onClick={continueToAccount}>
+              {loading ? "正在確認登入狀態" : user ? "下一步：交稿" : "下一步：登入或註冊"}
             </Button>
           </div>
         </section>
@@ -1211,39 +1174,6 @@ export default function NewOrderPage() {
         </>
         ) : null}
       </div>
-
-      {phase === "specs" ? (
-        <aside hidden={!draftHydrated} className="bg-background lg:flex lg:h-full lg:w-[24rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
-          <div className="grid gap-6 px-6 py-8">
-            {PAPER_OPTIONS.map((item) => {
-              const selected = paperSize === item.size;
-              return (
-                <figure key={item.size} className="grid gap-2">
-                  <figcaption className="text-lg font-black">{item.label}</figcaption>
-                  <button
-                    type="button"
-                    aria-label={item.label}
-                    aria-pressed={selected}
-                    onClick={() => choosePaper(item.size)}
-                    className={`border-2 p-3 ${optionFace(selected)}`}
-                  >
-                    <span className="relative block aspect-[1600/1122] w-full">
-                      <Image
-                        src={item.src}
-                        alt={item.alt}
-                        fill
-                        unoptimized
-                        sizes="24rem"
-                        className="object-contain"
-                      />
-                    </span>
-                  </button>
-                </figure>
-              );
-            })}
-          </div>
-        </aside>
-      ) : null}
 
       {phase === "account" ? (
       <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
@@ -1279,13 +1209,13 @@ export default function NewOrderPage() {
             <p className="border-t border-white/35 pt-4">
               <span className="block text-2xl font-black">合計 {formatHkd(quote.revenueCents)}</span>
               <span className="mt-1 block text-sm font-black">
-                每張 {formatHkd(priceFor(quoteInput, copyQuantity).unitCents)}
+                <QuoteBreakdown quote={quote} quantity={copyQuantity} />
               </span>
             </p>
           ) : (
             <p className="border-t border-white/35 pt-4 text-2xl font-black">合計 —</p>
           )}
-          {prepareMessage ? <p className="text-sm font-bold">{prepareMessage}</p> : null}
+
         </div>
       </aside>
       ) : null}
@@ -1391,10 +1321,12 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function priceFor(input: QuoteInput, copyQuantity: number) {
-  const sized = { ...input, copyQuantity };
-  return {
-    unitCents: paperPricePerCopyCents(sized) + input.inkColorCount * INK_PRICE_PER_COLOR_PER_COPY_CENTS,
-    totalCents: quoteOrder(sized).revenueCents,
-  };
+function QuoteBreakdown({ quote, quantity }: { quote: ReturnType<typeof quoteOrder>; quantity: number }) {
+  const perCopy = (quote.paperChargeCents + quote.inkChargeCents) / quantity;
+  return (
+    <span>
+      固定費 {formatHkd(quote.setupFeeCents)} ＋ 紙墨費每張 {formatHkd(perCopy)} × {quantity} 張
+      ＝ {formatHkd(quote.revenueCents)}
+    </span>
+  );
 }

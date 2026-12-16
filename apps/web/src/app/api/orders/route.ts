@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
   const body: unknown = await request.json().catch(() => null);
   try {
     const result = await createOrder(actor, body);
-    if (!result.ok) return json({ error: result.error }, result.status, request);
+    if (!result.ok) return json({ error: result.error, code: result.code, colorId: result.colorId }, result.status, request);
     const payload = { order: toClientOrder(result.data.order), guestAccessToken: result.data.guestAccessToken };
     const response = json(payload, 201, request);
     if (result.data.guestAccessToken) {

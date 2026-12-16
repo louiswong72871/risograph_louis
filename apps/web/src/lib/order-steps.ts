@@ -204,10 +204,10 @@ export function shouldAutoAdvanceSection(input: {
   return input.section === input.currentSection && !input.wasComplete && input.isComplete;
 }
 
-export function validatePrintConditions(
+export function canLeaveSpecPage(
   input: Pick<
     OrderWizardDraft,
-    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "inkColorIds" | "copyQuantity" | "artworkByColor"
+    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "inkColorIds" | "copyQuantity"
   >,
 ): { ok: true } | { ok: false; error: string } {
   if (input.inkColorCount < 1 || input.inkColorCount > 3) {
@@ -218,7 +218,26 @@ export function validatePrintConditions(
   if (inkColors.value.length === 0) {
     return { ok: false, error: "請選擇墨色。" };
   }
-  for (const id of inkColors.value) {
+  const quote = validateQuoteInput({
+    paperSize: input.paperSize,
+    inkColorCount: input.inkColorCount,
+    copyQuantity: input.copyQuantity,
+    widthMm: input.paperSize === "custom" ? input.customWidth : null,
+    heightMm: input.paperSize === "custom" ? input.customHeight : null,
+  });
+  if (!quote.ok) return quote;
+  return { ok: true };
+}
+
+export function validatePrintConditions(
+  input: Pick<
+    OrderWizardDraft,
+    "paperSize" | "customWidth" | "customHeight" | "inkColorCount" | "inkColorIds" | "copyQuantity" | "artworkByColor"
+  >,
+): { ok: true } | { ok: false; error: string } {
+  const specs = canLeaveSpecPage(input);
+  if (!specs.ok) return specs;
+  for (const id of input.inkColorIds) {
     const file = input.artworkByColor[id];
     if (!file) return { ok: false, error: "請為每個專色上傳稿件（PDF 或 AI）。" };
     const upload = validateUploadRequest({
@@ -228,14 +247,6 @@ export function validatePrintConditions(
     });
     if (!upload.ok) return upload;
   }
-  const quote = validateQuoteInput({
-    paperSize: input.paperSize,
-    inkColorCount: input.inkColorCount,
-    copyQuantity: input.copyQuantity,
-    widthMm: input.paperSize === "custom" ? input.customWidth : null,
-    heightMm: input.paperSize === "custom" ? input.customHeight : null,
-  });
-  if (!quote.ok) return quote;
   return { ok: true };
 }
 
@@ -255,23 +266,6 @@ export function validateOrderDetails(
     if (!fulfillAt.ok) return fulfillAt;
   }
   if (!input.signedIn) return { ok: false, error: "請先登入或註冊。" };
-  return { ok: true };
-}
-
-export function canLeaveSpecPage(
-  input: Pick<
-    OrderWizardDraft,
-    | "paperSize"
-    | "customWidth"
-    | "customHeight"
-    | "inkColorCount"
-    | "inkColorIds"
-    | "copyQuantity"
-    | "artworkByColor"
-  >,
-): { ok: true } | { ok: false; error: string } {
-  const print = validatePrintConditions(input);
-  if (!print.ok) return print;
   return { ok: true };
 }
 

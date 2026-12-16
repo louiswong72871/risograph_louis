@@ -16,7 +16,7 @@ import {
   MEMBER_DATA_NOTICE_CONFIRMATION,
   canStartRegister,
 } from "@/lib/login-data-notice";
-import { requestConfirmedRegistration } from "@/lib/register-account";
+import { CHECK_EMAIL, requestRegistration } from "@/lib/register-account";
 import { sameOriginPath } from "@/lib/same-origin-path";
 
 const RESET_EMAIL_MESSAGE = "若此電郵已註冊，請到信箱查看重設連結，並用同一個瀏覽器開啟。";
@@ -60,9 +60,11 @@ function LoginForm() {
   const isSetPassword = mode === "set-password";
 
   const initialError = useMemo(() => messageForLoginAuthError(search.get("error")), [search]);
-  const [formMode, setFormMode] = useState<"login" | "register" | "forgot">("login");
+  const [formMode, setFormMode] = useState<"login" | "register" | "forgot">(
+    mode === "forgot" ? "forgot" : mode === "register" ? "register" : "login",
+  );
   const [error, setError] = useState<string | null>(initialError);
-  const [info, setInfo] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(search.get("updated") === "1" ? "密碼已更新，請使用新密碼登入。" : null);
   const [pending, setPending] = useState(false);
   const [noticeAccepted, setNoticeAccepted] = useState(false);
   const [email, setEmail] = useState("");
@@ -168,21 +170,14 @@ function LoginForm() {
       const supabase = createClientOrError();
       if (!supabase) return;
       const destination = nextPath();
-      const failure = await requestConfirmedRegistration(trimmed, password);
+      const failure = await requestRegistration(trimmed, password, destination);
       if (failure) {
         setError(failure);
         return;
       }
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({
-        email: trimmed,
-        password,
-      });
-      if (signInError || !data.session) {
-        setError("帳號已建立，請用剛才的密碼登入。");
-        return;
-      }
-      await refresh();
-      router.push(destination);
+      setPassword("");
+      setFormMode("login");
+      setInfo(CHECK_EMAIL);
     } catch {
       setError("無法建立帳號。請再試一次。");
     } finally {
@@ -256,20 +251,29 @@ function LoginForm() {
         setError("請填寫新密碼，並再輸入一次確認。");
         return;
       }
+      if (newPassword.length < 8 || newPassword.length > 72) {
+        setError("密碼須為 8 至 72 個字元。");
+        return;
+      }
       if (newPassword !== confirmPassword) {
         setError("兩次輸入的新密碼不一致。");
         return;
       }
       const supabase = createClientOrError();
       if (!supabase) return;
+      const identity = await supabase.auth.getUser();
+      if (!identity.data.user) { router.replace("/login?mode=forgot&error=reset"); return; }
       const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
       if (updateError) {
         setError(mapSupabaseAuthError(updateError.message, "update"));
         return;
       }
+      setNewPassword(""); setConfirmPassword("");
+      const { error: logoutError } = await supabase.auth.signOut({ scope: "local" });
+      if (logoutError) { setError("已更新密碼，請先登出再登入。"); return; }
       await refresh();
-      setInfo("新密碼已儲存。");
-      router.push(nextPath());
+      setInfo("密碼已更新，請使用新密碼登入。");
+      router.replace("/login?updated=1&next=" + encodeURIComponent(nextPath()));
     } catch {
       setError("無法更新密碼。請再試一次。");
     } finally {

@@ -1,71 +1,104 @@
-import { Link, Stack } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-
+import { useRef } from "react";
+import { Image } from "expo-image";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Action, s } from "@/components/studio";
 import { useSession } from "@/lib/session";
 
+const sections = ["認識孔版", "印件選集", "如何下單"];
+const steps = [
+  ["印刷規格", "選尺寸、墨色和印量，比較 10、50 或 100 張的報價。"],
+  ["準備稿件", "登入會員，選擇要印刷的檔案。"],
+  ["安排交收", "選擇交收方式，填寫日期和時間。"],
+  ["確認訂單", "核對規格、稿件和總額，建立訂單後可到明細付款。"],
+];
+const prints = [
+  { image: require("../../assets/images/print-tram.webp"), name: "城市電車海報" },
+  { image: require("../../assets/images/print-flowers.webp"), name: "花卉插畫小卡" },
+];
+
+function Copy({ children }: { children: React.ReactNode }) {
+  return <SafeAreaView edges={["left", "right"]} style={home.copy}>{children}</SafeAreaView>;
+}
+
 export default function HomeScreen() {
-  const { ready, config, configError, studioName, studioTagline, homeIntro, email, demoRole, signOut } =
-    useSession();
-  const signedIn = Boolean(email || demoRole);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const offsets = useRef([0, 0, 0]);
+  const session = useSession();
   return (
-    <View style={styles.page}>
-      <Stack.Screen options={{ title: studioName }} />
-      <Text style={styles.kicker}>RISOGRAPH / 孔版印刷</Text>
-      <Text style={styles.title}>{studioName}</Text>
-      <Text style={styles.body}>{studioTagline}</Text>
-      {homeIntro ? <Text style={styles.body}>{homeIntro}</Text> : null}
-      <Text style={styles.body}>在手機建立印單；付款會在系統瀏覽器打開 Stripe 或 PayMe，與網頁相同。</Text>
-      {config?.demoMode ? (
-        <View style={styles.banner}>
-          <Text style={styles.bannerTitle}>示範／待設定模式（Demo / Setup mode）</Text>
-          <Text style={styles.bannerBody}>後端尚未接通 Supabase。你可以先以顧客身分試下單，不會真的收款或上傳。</Text>
+    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: "#fffaf2" }}>
+      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="never" contentContainerStyle={{ paddingBottom: 20 }}>
+        <Copy>
+          <Text style={s.label}>RISOGRAPH   /   孔版印刷</Text>
+          <Text accessibilityRole="header" style={[s.title, home.title]}>{session.studioName}</Text>
+          <Text style={s.body}>{session.studioTagline}</Text>
+          <Text style={s.body}>{session.homeIntro.trim() || "我們用孔版印刷製作小量海報、小誌和卡片。"}</Text>
+          <Action href="/orders/new" label="開始下單" />
+          <View style={s.row}>
+            {sections.map((label, i) => (
+              <Text key={label} accessibilityRole="button" style={home.jump}
+                onPress={() => scroll.current?.scrollTo({ y: offsets.current[i], animated: true })}>{label} ↓</Text>
+            ))}
+          </View>
+          {session.configError && <Text role="alert">{session.configError}</Text>}
+        </Copy>
+        <Image source={require("../../assets/images/prints-table.webp")} style={home.image} contentFit="cover"
+          accessible accessibilityLabel="工作桌上的小誌與孔版印件" />
+        <View onLayout={event => { offsets.current[0] = event.nativeEvent.layout.y; }}>
+          <View style={{ backgroundColor: "#ff48b0" }}>
+            <Copy>
+              <Text accessibilityRole="header" style={home.heading}>專色逐層疊印</Text>
+              <Text style={s.body}>一張雙色海報要印兩次。先把圖像按墨色分開，每色各製一張孔版，再讓同一張紙逐次過機。兩色交疊的地方，會印出新的色調。</Text>
+              <Text style={s.body}>八種專色中，每件印品可選一至三色。多色稿件請按墨色分版，讓各版的圖像位置對齊。</Text>
+            </Copy>
+          </View>
+          <Image source={require("../../assets/images/drum-separation.webp")} style={home.image}
+            contentFit="cover" accessible accessibilityLabel="色鼓與逐色分版示意圖" />
+          <Copy>
+            <Text accessibilityRole="header" style={home.heading}>紙張與尺寸</Text>
+            <Text style={s.body}>從 A6 小卡、A5 小誌到 A4 傳單和 A3 海報，也可自訂尺寸。請按成品尺寸製稿，讓重要文字和圖像離裁切線留一點空間。</Text>
+          </Copy>
         </View>
-      ) : null}
-      {!ready && !configError ? <Text>正在連接後端…</Text> : null}
-      {configError ? <Text style={styles.error}>{configError}</Text> : null}
-      {signedIn ? (
-        <View style={styles.row}>
-          <Text style={styles.signedIn}>{email ?? "示範顧客"}</Text>
-          <Pressable onPress={() => void signOut()}>
-            <Text style={styles.link}>登出</Text>
-          </Pressable>
+        <View onLayout={event => { offsets.current[1] = event.nativeEvent.layout.y; }}>
+          <Copy><Text accessibilityRole="header" style={home.heading}>印件選集</Text></Copy>
+          {prints.map(({ image, name }) => (
+            <View key={name}>
+              <Image source={image} style={home.image} contentFit="cover" accessible accessibilityLabel={name} />
+              <Text style={home.caption}>{name}</Text>
+            </View>
+          ))}
         </View>
-      ) : null}
-      {signedIn ? (
-        <Link href="/profile" asChild>
-          <Pressable>
-            <Text style={styles.link}>會員資料（稱呼、電話、地址）</Text>
-          </Pressable>
-        </Link>
-      ) : null}
-      <Link href={signedIn ? "/orders" : "/login"} asChild>
-        <Pressable style={styles.primary}>
-          <Text style={styles.primaryText}>{signedIn ? "查看我的訂單" : "登入或進入示範"}</Text>
-        </Pressable>
-      </Link>
-      <Link href="/orders/new" asChild>
-        <Pressable style={styles.secondary}>
-          <Text style={styles.secondaryText}>建立印單</Text>
-        </Pressable>
-      </Link>
-    </View>
+        <View onLayout={event => { offsets.current[2] = event.nativeEvent.layout.y; }}>
+          <Copy>
+            <Text accessibilityRole="header" style={home.heading}>如何下單</Text>
+            {steps.map(([title, detail], i) => (
+              <View accessible key={title} accessibilityLabel={`第${i + 1}步，${title}。${detail}`} style={home.step}>
+                <View style={{ alignItems: "center", width: 52 }}>
+                  <Text style={home.number}>0{i + 1}</Text>
+                  {i < steps.length - 1 && <View style={{ width: 2, backgroundColor: "#0078bf", flex: 1, marginTop: 8 }} />}
+                </View>
+                <View style={{ flex: 1, gap: 4, paddingBottom: 12 }}>
+                  <Text style={{ fontSize: 20, fontWeight: "900" }}>{title}</Text>
+                  <Text style={s.body}>{detail}</Text>
+                </View>
+              </View>
+            ))}
+            <Action href="/orders/new" label="試算印費" />
+          </Copy>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, padding: 20, gap: 12 },
-  kicker: { color: "#2346d6", fontWeight: "800", letterSpacing: 1 },
-  title: { fontSize: 40, fontWeight: "900", color: "#1a1612" },
-  body: { fontSize: 16, lineHeight: 24, color: "#1a1612" },
-  banner: { backgroundColor: "#f2c94c", borderWidth: 2, borderColor: "#1a1612", padding: 12, gap: 4 },
-  bannerTitle: { fontWeight: "900" },
-  bannerBody: { lineHeight: 20 },
-  row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  signedIn: { fontWeight: "700" },
-  link: { fontWeight: "800", color: "#2346d6" },
-  error: { color: "#9f1239", fontWeight: "700" },
-  primary: { backgroundColor: "#e23b6a", borderWidth: 2, borderColor: "#1a1612", padding: 14 },
-  primaryText: { color: "#fffaf2", fontWeight: "800", textAlign: "center" },
-  secondary: { backgroundColor: "#fffaf2", borderWidth: 2, borderColor: "#1a1612", padding: 14 },
-  secondaryText: { fontWeight: "800", textAlign: "center" },
+const home = StyleSheet.create({
+  step: { flexDirection: "row", gap: 16 },
+  number: { fontSize: 32, lineHeight: 40, fontWeight: "900", color: "#0078bf",
+    textShadowColor: "#ff48b0", textShadowOffset: { width: 2, height: 2 } },
+  copy: { paddingHorizontal: 22, paddingVertical: 24, gap: 12 },
+  title: { fontSize: 43, textShadowColor: "#ff48b0", textShadowOffset: { width: 2, height: 2 } },
+  heading: { fontSize: 29, fontWeight: "900", letterSpacing: -0.6 },
+  image: { width: "100%", aspectRatio: 1 },
+  caption: { textAlign: "center", paddingVertical: 14, fontWeight: "700" },
+  jump: { flex: 1, paddingVertical: 12, textAlign: "center", fontSize: 14, fontWeight: "800" },
 });

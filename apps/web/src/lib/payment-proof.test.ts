@@ -56,7 +56,7 @@ const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x0
 
 describe("PayMe payment proof", () => {
   it("stores a PNG screenshot and leaves the order awaiting confirmation", async () => {
-    const { repo, patches, read } = memoryRepo(baseOrder());
+    const { repo, patches, read } = memoryRepo(baseOrder({ paymentStatus: "unpaid" }));
     const stored: string[] = [];
     const result = await savePaymentProof(
       { ...DEMO_USERS.customer, source: "supabase" },
@@ -80,8 +80,8 @@ describe("PayMe payment proof", () => {
     expect(read()?.paymentStatus).toBe("awaiting_payme");
   });
 
-  it("refuses a screenshot before the order is awaiting PayMe", async () => {
-    const { repo } = memoryRepo(baseOrder({ paymentStatus: "unpaid" }));
+  it.each(["paid", "cancelled", "demo"] as const)("refuses a screenshot for %s", async (paymentStatus) => {
+    const { repo } = memoryRepo(baseOrder({ paymentStatus }));
     const result = await savePaymentProof(
       { ...DEMO_USERS.customer, source: "supabase" },
       orderId,

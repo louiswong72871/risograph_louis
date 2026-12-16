@@ -120,10 +120,18 @@ export class SupabaseOrderRepository {
       fulfill_address: order.fulfillAddress ?? null,
       fulfill_at: order.fulfillAt ?? null,
     });
-    if (error) throw new Error(error.message);
-    await replaceOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? [], order.inkPlates ?? []);
+    if (error) {
+      if (error.code !== "23505") throw new Error(error.message);
+      const existing = await this.get(order.id);
+      if (!existing || existing.userId !== order.userId || existing.r2ObjectKey !== order.r2ObjectKey) {
+        throw new Error(error.message);
+      }
+    }
+    await insertOrderInkColors(serviceClient(), order.id, order.inkColorIds ?? [], order.inkPlates ?? []);
     const stored = await this.get(order.id);
     if (!stored) throw new Error("寫入訂單後讀不到資料。");
+    if (order.inkPlates?.some((plate, index) => stored.inkPlates?.[index]?.colorId !== plate.colorId
+      || stored.inkPlates?.[index]?.r2ObjectKey !== plate.r2ObjectKey)) throw new Error("未能確認訂單的分色稿件。");
     return stored;
   }
 
@@ -145,7 +153,13 @@ export class SupabaseOrderRepository {
     if (patch.fulfillAt !== undefined) row.fulfill_at = patch.fulfillAt;
     if (patch.paymentProofObjectKey !== undefined) row.payment_proof_object_key = patch.paymentProofObjectKey;
     if (patch.paymentProofFileName !== undefined) row.payment_proof_file_name = patch.paymentProofFileName;
-    const { error } = await serviceClient().from("rs_orders").update(row).eq("id", id);
+    const query = serviceClient().from("rs_orders").update(row).eq("id", id);
+    if (patch.paymentProofObjectKey) {
+      const { data, error } = await query.in("payment_status", ["unpaid", "awaiting_payme"]).select("id").maybeSingle();
+      if (error) throw new Error(error.message);
+      return data ? this.get(id) : null;
+    }
+    const { error } = await query;
     if (error) throw new Error(error.message);
     return this.get(id);
   }
@@ -337,17 +351,15 @@ function mapOrder(row: OrderRow): Order {
   };
 }
 
-async function replaceOrderInkColors(
+async function insertOrderInkColors(
   client: SupabaseClient,
   orderId: string,
   colorIds: InkColorId[],
   plates: OrderInkPlate[],
 ): Promise<void> {
-  const { error: deleted } = await client.from("rs_order_ink_colors").delete().eq("order_id", orderId);
-  if (deleted) throw new Error(deleted.message);
   if (colorIds.length === 0) return;
   const plateByColor = new Map(plates.map((plate) => [plate.colorId, plate]));
-  const { error } = await client.from("rs_order_ink_colors").insert(
+  const { error } = await client.from("rs_order_ink_colors").upsert(
     colorIds.map((colorId, index) => {
       const plate = plateByColor.get(colorId);
       return {
@@ -358,6 +370,7 @@ async function replaceOrderInkColors(
         file_name: plate?.fileName ?? null,
       };
     }),
+    { onConflict: "order_id,color_id", ignoreDuplicates: true },
   );
   if (error) throw new Error(error.message);
 }

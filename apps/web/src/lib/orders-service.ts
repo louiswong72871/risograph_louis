@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
 import { parseInkColorIds } from "@/lib/ink-colors";
@@ -48,7 +49,8 @@ type ServiceError = {
   ok: false;
   status: number;
   error: string;
-  code?: "paper_choice_required";
+  code?: "paper_choice_required" | "artwork_reupload_required";
+  colorId?: string;
   paperCandidates?: PaperStockView[];
 };
 type ServiceOk<T> = { ok: true; data: T };
@@ -56,7 +58,7 @@ type ServiceOk<T> = { ok: true; data: T };
 function fail(
   status: number,
   error: string,
-  extra?: { code?: "paper_choice_required"; paperCandidates?: PaperStockView[] },
+  extra?: Pick<ServiceError, "code" | "colorId" | "paperCandidates">,
 ): ServiceError {
   return { ok: false, status, error, ...extra };
 }
@@ -174,6 +176,24 @@ export async function createOrder(
   }
   if (!objectOwner) return fail(400, "檔案路徑不屬於這位使用者。");
 
+  const repo = getOrderRepository();
+  const retryable = record?.retryableSubmission === true && artwork.value.mode === "plates";
+  // The first uploaded object is unique to a submission and already issued by the server.
+  const orderId = retryable
+    ? createHash("sha256").update(JSON.stringify([actor.id, artwork.value.primary.objectKey]))
+      .digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+    : crypto.randomUUID();
+  const existing = retryable ? await repo.get(orderId) : null;
+  const inkPlates = inkPlatesFromColors(inkColors.value, artwork.value);
+  if (existing) {
+    if (existing.userId !== actor.id || existing.r2ObjectKey !== artwork.value.primary.objectKey) {
+      return fail(409, "未能確認原有訂單。");
+    }
+    if (existing.inkPlates?.length) {
+      return { ok: true, data: { order: toClientOrder(existing) } };
+    }
+  }
+
   const status = integrationStatus();
   if (!status.demoMode) {
     if (!status.r2) return fail(503, "Cloudflare R2 尚未設定，無法建立需要檔案的訂單。");
@@ -183,7 +203,10 @@ export async function createOrder(
         contentType: plate.contentType,
         sizeBytes: plate.sizeBytes,
       });
-      if (!stored.ok) return fail(400, stored.error);
+      if (!stored.ok) {
+        if (stored.unavailable) return fail(503, stored.error);
+        return fail(400, stored.error, { code: "artwork_reupload_required", colorId: plate.colorId });
+      }
     }
   }
 
@@ -197,7 +220,7 @@ export async function createOrder(
       address: record?.fulfillAddress,
     });
     if (!fulfillment.ok) return fail(400, fulfillment.error);
-    const orderNow = new Date();
+    const orderNow = existing ? new Date(existing.createdAt) : new Date();
     fulfillmentMethod = fulfillment.method;
     fulfillAddress = fulfillment.address;
     if (fulfillment.method === "mail") {
@@ -212,7 +235,7 @@ export async function createOrder(
   const quote = quoteOrder(quoteInput.value);
   const now = new Date().toISOString();
   const draft: Order = {
-    id: crypto.randomUUID(),
+    id: orderId,
     orderYear: hongKongOrderYear(now),
     orderSeq: 1,
     userId: actor.id,
@@ -228,7 +251,7 @@ export async function createOrder(
     heightMm: quoteInput.value.heightMm,
     inkColorCount: quoteInput.value.inkColorCount,
     inkColorIds: inkColors.value,
-    inkPlates: inkPlatesFromColors(inkColors.value, artwork.value),
+    inkPlates,
     copyQuantity: quoteInput.value.copyQuantity,
     r2ObjectKey: artwork.value.primary.objectKey,
     fileName: artwork.value.primary.safeFileName,
@@ -244,7 +267,6 @@ export async function createOrder(
     createdAt: now,
     updatedAt: now,
   };
-  const repo = getOrderRepository();
   const inserted = await repo.insert(draft);
   // rs_enforce_order_insert may still write legacy 45%/40% placeholders.
   // Do not keep those as recorded costs; overwrite as 未按用量計算 until deduction.
@@ -304,6 +326,9 @@ export async function startCheckout(
   }
   if (order.paymentStatus === "paid" || order.paymentStatus === "demo") {
     return checkoutStartData(order, { demo: order.paymentStatus === "demo", url: null, openUrl: null });
+  }
+  if (order.paymentStatus === "awaiting_payme" && order.paymentProofFileName) {
+    return fail(409, "付款截圖已送交核對，請勿重複付款。");
   }
   if (!canStartPayment(order.paymentStatus)) {
     return fail(409, "這張訂單已取消，不能再付款。");

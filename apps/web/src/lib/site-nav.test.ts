@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { getSiteNavItems } from "@/lib/site-nav";
 
 describe("getSiteNavItems", () => {
-  it.each(["/", "/login", "/member", "/admin"])("keeps the public menu fixed on %s", (pathname) => {
+  it.each(["/", "/about", "/risograph", "/orders/new", "/orders/abc", "/login", "/reset-password", "/member", "/admin"])("keeps the public menu fixed on %s", (pathname) => {
+    expect(getSiteNavItems(pathname).map((item) => item.href)).toEqual(["/", "/risograph", "/orders/new", "/member"]);
     expect(getSiteNavItems(pathname).map((item) => item.label)).toEqual(["首頁", "印刷與素材", "下單", "會員"]);
   });
 
