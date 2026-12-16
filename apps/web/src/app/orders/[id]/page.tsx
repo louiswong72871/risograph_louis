@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { CircleCheck, Clock, LoaderCircle } from "lucide-react";
 
-import { OrderFinanceForm } from "@/components/order-finance-form";
 import { PaymentProofForm } from "@/components/payment-proof-form";
 import { UnpaidOrderActions } from "@/components/unpaid-order-actions";
-import { artworkAlt, PngFrame } from "@/components/png-frame";
-import { PaymentBadge, StatusBadge } from "@/components/status-badge";
+import { PaymentBadge } from "@/components/status-badge";
+import { OrderTimeline } from "@/components/order-timeline";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +21,6 @@ import { formatHkd } from "@/lib/money";
 import { orderDisplayRef } from "@/lib/order-ref";
 import { checkoutDestination, type CheckoutMethod } from "@/lib/payme";
 import { PAYMENT_POLL_INTERVAL_MS, shouldPollPayment } from "@/lib/payment-poll";
-import { grossProfitCents } from "@/lib/profit";
 import { guestOrderHeaders, rememberGuestOrderToken } from "@/lib/guest-access-client";
 import type { Order, OrderFileAccess } from "@/lib/types";
 
@@ -45,27 +44,45 @@ function OrderDetail() {
   const access = search.get("access");
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState("");
+  const [checkingPayment, setCheckingPayment] = useState(checkout === "success");
+  const [waitingForPayment, setWaitingForPayment] = useState(checkout === "success");
+  const [paymentCheckAttempt, setPaymentCheckAttempt] = useState(0);
+  const stripeAvailable = config.demoMode || config.integrations.stripe;
+
+  function checkPayment() {
+    setError(null);
+    setCheckingPayment(true);
+    setWaitingForPayment(true);
+    setPaymentCheckAttempt((attempt) => attempt + 1);
+  }
+
   async function startPayment(id: string, method: CheckoutMethod) {
     setPaying(true);
     setPaymentError("");
+    const timeout = AbortSignal.timeout(30_000);
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { ...guestOrderHeaders(id, access), "content-type": "application/json" },
         body: JSON.stringify({ orderId: id, method }),
+        signal: timeout,
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "未能繼續付款。");
+      const result = await response.json().catch(() => null);
+      timeout.throwIfAborted();
+      if (!response.ok || !result) throw new Error(result?.error || "未能繼續付款，請稍後再試。");
       if (result.order) setOrder(result.order);
       const url = checkoutDestination(result);
       if (url) window.location.assign(url);
-      else if (!result.order || result.order.paymentStatus === "unpaid") setPaymentError("請重新整理訂單確認付款狀態。");
+      else if (result.paymentPending) checkPayment();
+      else if (result.order?.paymentStatus !== "paid" && result.order?.paymentStatus !== "demo") {
+        setPaymentError("暫時未能開啟付款頁面，請重新整理訂單確認付款狀態。");
+      }
     } catch (err) {
-      setPaymentError(err instanceof Error ? err.message : "未能繼續付款。");
+      setPaymentError(timeout.aborted
+        ? "付款頁面等候逾時，請稍後再試。"
+        : err instanceof Error ? err.message : "未能繼續付款。");
     } finally { setPaying(false); }
   }
-  const [waitingForPayment, setWaitingForPayment] = useState(checkout === "success");
-
   useEffect(() => {
     if (loading || !params.id) return;
     if (access) rememberGuestOrderToken(params.id, access);
@@ -73,37 +90,41 @@ function OrderDetail() {
     let cancelled = false;
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const paymentReturn = checkingPayment ? "success" : checkout;
+
+    async function loadFile() {
+      try {
+        const response = await fetch(`/api/orders/${params.id}/file`, { headers });
+        const body = (await response.json()) as OrderFileAccess & { error?: string };
+        if (cancelled) return;
+        setFileInfo(response.ok ? body : null);
+        setFileMessage(response.ok
+          ? (body.hasStoredFile ? null : (body.message ?? null))
+          : (body.error ?? (response.status === 404 ? "這張訂單沒有稿件。" : "無法取得稿件資料。")));
+      } catch {
+        if (!cancelled) setFileMessage("無法取得稿件資料。");
+      }
+    }
+
     async function load(force: boolean) {
       const elapsedMs = Date.now() - started;
-      if (!force && !shouldPollPayment({ checkout, paymentStatus: "unpaid", elapsedMs })) {
+      if (!force && !shouldPollPayment({ checkout: paymentReturn, paymentStatus: "unpaid", elapsedMs })) {
         if (!cancelled) setWaitingForPayment(false);
         return;
       }
       try {
-        const response = await fetch(`/api/orders/${params.id}`, { headers });
+        const response = await fetch(`/api/orders/${params.id}`, {
+          headers,
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
+        });
         const body = (await response.json()) as { order?: Order; error?: string };
         if (!response.ok || !body.order) throw new Error(body.error ?? "讀取訂單失敗。");
         if (cancelled) return;
         setOrder(body.order);
         setError(null);
-        if (force) {
-          const fileResponse = await fetch(`/api/orders/${params.id}/file`, { headers });
-          const fileBody = (await fileResponse.json()) as OrderFileAccess & { error?: string };
-          if (!cancelled) {
-            if (fileResponse.ok) {
-              setFileInfo(fileBody);
-              setFileMessage(fileBody.hasStoredFile ? null : (fileBody.message ?? null));
-            } else if (fileResponse.status === 404) {
-              setFileInfo(null);
-              setFileMessage(fileBody.error ?? "這張訂單沒有稿件。");
-            } else {
-              setFileInfo(null);
-              setFileMessage(fileBody.error ?? "無法取得稿件資料。");
-            }
-          }
-        }
         const keepPolling = shouldPollPayment({
-          checkout,
+          checkout: paymentReturn,
           paymentStatus: body.order.paymentStatus,
           elapsedMs: Date.now() - started,
         });
@@ -122,26 +143,53 @@ function OrderDetail() {
     }
 
     void load(true);
+    void loadFile();
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [loading, params.id, checkout, access]);
+  }, [loading, params.id, checkout, access, checkingPayment, paymentCheckAttempt]);
 
-  const contentPath = fileInfo?.hasStoredFile ? `/api/orders/${params.id}/file/content` : null;
-  const imagePreview = Boolean(contentPath && fileInfo?.contentType?.startsWith("image/"));
-  const pdfPreview = Boolean(contentPath && fileInfo?.contentType === "application/pdf");
+  const hasPlateFiles = Boolean(order?.inkPlates?.some((plate) => plate.fileName || plate.r2ObjectKey));
+  const legacyDownload = new URLSearchParams({ download: "1" });
+  if (access) legacyDownload.set("access", access);
+  const awaitingProofReview = order?.paymentStatus === "awaiting_payme" && Boolean(order.paymentProofFileName);
+  const paymentVerified = order?.paymentStatus === "paid";
+  const paymentCancelled = order?.paymentStatus === "cancelled";
+  const paymentUnconfirmed = checkingPayment && !paymentVerified && !paymentCancelled;
+  const paymentLocked = paying || paymentUnconfirmed || awaitingProofReview;
+
+  if (paying || waitingForPayment) {
+    return (
+      <main className="mx-auto grid min-h-[60svh] max-w-3xl place-items-center px-6 py-12 text-center">
+        <div role="status" className="grid justify-items-center gap-3">
+          <LoaderCircle className="size-11 text-secondary motion-safe:animate-spin" aria-hidden="true" />
+          <h1 className="text-2xl font-black">{paying ? "正在開啟付款頁面" : "正在確認付款"}</h1>
+          {order ? <p className="text-sm font-bold">{orderDisplayRef(order)}</p> : null}
+          <p className="text-sm">請稍候。</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
       <Button asChild variant="ghost" size="sm">
         <Link href="/orders">回訂單列表</Link>
       </Button>
-      {waitingForPayment ? <p className="mt-4 text-sm font-black">正在等待入帳</p> : null}
-      {checkout === "success" ? (
-        <p className="mt-4 rounded-md border-2 border-foreground bg-card p-3 text-sm">
-          你回到了這個頁面。重新導向不代表付款成功，要等 Stripe webhook 驗過簽章後才會入帳。
-        </p>
+      {checkingPayment && (paymentVerified || paymentUnconfirmed) ? (
+        <div role="status" className="grid justify-items-center gap-3 px-4 py-8 text-center">
+          {paymentVerified
+            ? <CircleCheck className="size-10 text-spot-teal" aria-hidden="true" />
+            : <Clock className="size-10 text-secondary" aria-hidden="true" />}
+          <h1 className="text-2xl font-black">{paymentVerified ? "付款已確認" : "付款尚待確認"}</h1>
+          {paymentUnconfirmed ? (
+            <>
+              <p className="text-sm">若你已在 Stripe 完成付款，請先查詢入帳狀態。</p>
+              <Button type="button" variant="outline" onClick={checkPayment}>再次確認付款</Button>
+            </>
+          ) : null}
+        </div>
       ) : null}
       {checkout === "cancel" ? (
         <p className="mt-4 rounded-md border-2 border-foreground bg-accent p-3 text-sm">付款已取消，訂單仍是未付款。</p>
@@ -159,7 +207,9 @@ function OrderDetail() {
       {error ? <p className="mt-4 font-bold text-destructive">{error}</p> : null}
       {!loading && !user && !order ? (
         <Button asChild className="mt-4">
-          <Link href="/login">登入</Link>
+          <Link href={`/login?next=${encodeURIComponent(`/orders/${params.id}${checkingPayment ? "?checkout=success" : ""}`)}`}>
+            登入查看訂單
+          </Link>
         </Button>
       ) : null}
       {!error && !order && (user || access) ? <p className="mt-4">訂單</p> : null}
@@ -167,34 +217,25 @@ function OrderDetail() {
         <Card className="mt-4">
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
-              <span className="font-mono">{orderDisplayRef(order)}</span>
-              {order.fileName}
-              <StatusBadge status={order.status} />
+              <span>訂單 <span className="font-mono">{orderDisplayRef(order)}</span></span>
               <PaymentBadge status={order.paymentStatus} proofFileName={order.paymentProofFileName} />
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm leading-7">
-            <p>訂單編號 {orderDisplayRef(order)}</p>
+            <OrderTimeline order={order} />
             <div className="grid gap-2">
-              <p className="font-bold">各色稿件</p>
-              <OrderInkPlates
-                orderId={order.id}
-                plates={order.inkPlates}
-                showDownloads={Boolean(contentPath) || Boolean(order.inkPlates?.some((plate) => plate.fileName || plate.r2ObjectKey))}
-                accessToken={access}
-              />
+              <p className="font-bold">稿件</p>
+              {hasPlateFiles ? (
+                <OrderInkPlates orderId={order.id} plates={order.inkPlates} showDownloads accessToken={access} />
+              ) : fileInfo?.hasStoredFile ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {order.fileName ? <span className="break-all">{order.fileName}</span> : null}
+                  <Button asChild variant="outline" size="sm">
+                    <a href={`/api/orders/${order.id}/file/content?${legacyDownload}`}>下載稿件</a>
+                  </Button>
+                </div>
+              ) : fileMessage ? <p>{fileMessage}</p> : null}
             </div>
-            {imagePreview ? (
-              <PngFrame alt={artworkAlt(order.fileName)} src={contentPath} className="aspect-[4/3] max-w-xs" />
-            ) : pdfPreview ? (
-              <iframe
-                title={artworkAlt(order.fileName)}
-                src={contentPath ?? undefined}
-                className="aspect-[4/3] max-w-xs w-full border-2 border-foreground bg-card"
-              />
-            ) : order.fileName ? (
-              <PngFrame alt={artworkAlt(order.fileName)} className="aspect-[4/3] max-w-xs" />
-            ) : null}
             <p>
               {paperSizeLabel(order.paperSize, order)} · {order.inkColorCount} 色（
               <OrderInkColors colorIds={order.inkColorIds} />） · {order.copyQuantity} 張
@@ -206,7 +247,7 @@ function OrderDetail() {
                 {order.customerPhone ? ` · ${order.customerPhone}` : ""}
               </p>
             ) : null}
-            <p>如需補稿或更正訂單聯絡電郵，請回覆訂單確認信並附上訂單編號。</p>
+            <p>如需補稿，請回覆訂單確認信並附上訂單編號。</p>
             {order.fulfillmentMethod || order.fulfillAt ? (
               <p>
                 交收
@@ -220,56 +261,30 @@ function OrderDetail() {
               </p>
             ) : null}
             <p>訂單金額 {formatHkd(order.revenueCents)}</p>
-            {(order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme") && (order.paymentStatus === "unpaid" || !order.paymentProofFileName) && !waitingForPayment ? (
+            {(order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme") && !awaitingProofReview ? (
               <div className="flex flex-wrap gap-2">
-                <Button disabled={paying} onClick={() => void startPayment(order.id, "stripe")}>
+                <Button disabled={paymentLocked || !stripeAvailable} onClick={() => void startPayment(order.id, "stripe")}>
                   繼續以 Stripe 付款
                 </Button>
-                {config.integrations.payme ? (
-                  <Button variant="outline" disabled={paying} onClick={() => void startPayment(order.id, "payme")}>
-                    {order.paymentStatus === "awaiting_payme" ? "再次前往 PayMe" : "前往 PayMe"}
-                  </Button>
-                ) : null}
+                <Button variant="outline" disabled={paymentLocked || !config.integrations.payme} onClick={() => void startPayment(order.id, "payme")}>
+                  {order.paymentStatus === "awaiting_payme" ? "再次前往 PayMe" : "前往 PayMe"}
+                </Button>
+                {!stripeAvailable ? <p className="w-full">目前無法使用 Stripe 付款。</p> : null}
                 {paying ? <span role="status">處理中…</span> : null}
               </div>
             ) : null}
             {paymentError && <p role="alert">{paymentError}</p>}
             {order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme" || order.paymentProofFileName ? (
               <div className="rounded-md border-2 border-foreground bg-accent p-3 leading-6">
-                {order.paymentStatus === "awaiting_payme" && !order.paymentProofFileName ? (
-                  <p>請在 PayMe 輸入 {formatHkd(order.revenueCents)}。完成付款後可上傳截圖，店務核對後會更新付款狀態。</p>
-                ) : null}
-                <div className={order.paymentStatus === "awaiting_payme" ? "mt-4" : ""}>
                   <PaymentProofForm
                     order={order}
                     access={access}
-                    allowUpload={!paying && !waitingForPayment && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme")}
+                    allowUpload={!paying && !paymentUnconfirmed && (order.paymentStatus === "unpaid" || order.paymentStatus === "awaiting_payme")}
                     onUpdated={setOrder}
                   />
-                </div>
               </div>
             ) : null}
             <UnpaidOrderActions order={order} access={access} onUpdated={setOrder} />
-            {user?.role === "admin" ? <p>物件鍵：{order.r2ObjectKey ?? "無"}</p> : null}
-            {contentPath ? (
-              <div className="flex flex-wrap gap-2">
-                <Button asChild variant="outline">
-                  <a href={contentPath} target="_blank" rel="noopener noreferrer">
-                    查看第一色稿件
-                  </a>
-                </Button>
-                <Button asChild variant="outline">
-                  <a href={`${contentPath}?download=1`}>下載第一色稿件</a>
-                </Button>
-              </div>
-            ) : null}
-            {fileMessage ? <p>{fileMessage}</p> : null}
-            {user?.role === "admin" ? (
-              <div className="mt-2 border-t-2 border-foreground pt-4">
-                <p className="mb-3 font-black">毛利 {formatHkd(grossProfitCents(order))}</p>
-                <OrderFinanceForm order={order} onUpdated={setOrder} />
-              </div>
-            ) : null}
           </CardContent>
         </Card>
       ) : null}

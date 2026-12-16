@@ -26,6 +26,9 @@ export type SiteContent = {
 
 export type Order = {
   id: string;
+  orderSeq?: number;
+  customerEmail?: string;
+  contactEmail?: string | null;
   fileName: string | null;
   paperSize: PaperSize;
   widthMm: number | null;

@@ -52,6 +52,10 @@ body {
   font-family: var(--font-sans), "Noto Sans TC", sans-serif;
 }
 
+button[aria-pressed="false"]:enabled:not(:hover, :focus-visible) {
+  opacity: 0.85;
+}
+
 ::selection {
   background: #ff48b0;
   color: #111111;
@@ -171,14 +175,9 @@ body {
 
   html.order-config-lock .order-config-section {
     box-sizing: border-box;
-    height: 100%;
     min-height: 100%;
     scroll-snap-align: start;
     scroll-snap-stop: always;
-  }
-
-  html.order-config-lock .order-config-paper {
-    height: auto;
   }
 }
 

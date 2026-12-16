@@ -7,6 +7,7 @@ const host = os.networkInterfaces()["Wi-Fi"]?.find(a => a.family === "IPv4")?.ad
 if (!host) throw new Error("找不到 Wi-Fi IPv4 位址。");
 const root = path.resolve(__dirname, "..");
 const api = "http://" + host + ":43123";
+const runtime = process.argv.includes("--dev-client") ? "--dev-client" : "--go";
 const server = http.createServer((req, res) => {
   const allowed = /^\/api\/(?:config|content|materials|me|pricing\/quote|uploads(?:\/(?:presign|demo))?|checkout|orders(?:\/[\w-]+(?:\/(?:file(?:\/content)?|payment-proof))?)?)$/;
   if (!allowed.test(req.url.split("?")[0])) {
@@ -29,7 +30,7 @@ async function start() {
   if (!check.ok || !(await check.json()).integrations) throw new Error("請先啟動本機網站。");
   server.listen(43123, host, () => {
     console.log("App API " + api + "/api/config");
-    const expo = spawn(process.execPath, [require.resolve("expo/bin/cli"), "start", "--go", "--lan", "--port", "8082"], {
+    const expo = spawn(process.execPath, [require.resolve("expo/bin/cli"), "start", runtime, "--lan", "--port", "8082"], {
       cwd: root, stdio: "inherit",
       env: { ...process.env, REACT_NATIVE_PACKAGER_HOSTNAME: host, EXPO_PUBLIC_API_URL: api },
     });

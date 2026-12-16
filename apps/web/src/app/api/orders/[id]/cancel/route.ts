@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 
 import { getActor, guestTokenFromRequest } from "@/lib/auth";
 import { json } from "@/lib/http";
-import { cancelUnpaidOrder, toClientOrder } from "@/lib/orders-service";
+import { cancelUnpaidOrder } from "@/lib/orders-service";
+import { toCustomerOrder } from "@/lib/guest-order";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest, context: Context) {
       }
       return json({ error: result.error }, result.status, request);
     }
-    return json({ order: toClientOrder(result.data.order) }, 200, request);
+    return json({ order: toCustomerOrder(result.data.order) }, 200, request);
   } catch (error) {
     console.error("cancel unpaid order failed", error instanceof Error ? error.message : "unknown");
     return json({ error: "取消訂單失敗。" }, 500, request);

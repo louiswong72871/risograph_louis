@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 
 import { getActor, guestTokenFromRequest } from "@/lib/auth";
-import { guestOrderCookie } from "@/lib/guest-order";
+import { guestOrderCookie, toCustomerOrder } from "@/lib/guest-order";
 import { appendSetCookie, json } from "@/lib/http";
-import { startCheckout, toClientOrder } from "@/lib/orders-service";
+import { startCheckout } from "@/lib/orders-service";
 import { parseCheckoutMethod } from "@/lib/payme";
 
 export async function POST(request: NextRequest) {
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = await startCheckout(actor, orderId, method, guestToken);
     if (!result.ok) return json({ error: result.error }, result.status, request);
-    const response = json({ ...result.data, order: toClientOrder(result.data.order) }, 200, request);
+    const response = json({ ...result.data, order: toCustomerOrder(result.data.order) }, 200, request);
     if (guestToken && result.data.order.userId == null) {
       return appendSetCookie(response, guestOrderCookie(result.data.order.id, guestToken, request.url));
     }

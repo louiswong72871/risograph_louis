@@ -11,7 +11,7 @@ describe("checkout reuse", () => {
     });
     expect(decideCheckoutReuse({ status: "open", url: null })).toEqual({ action: "wait" });
     expect(decideCheckoutReuse({ status: "expired", url: null })).toEqual({ action: "create" });
-    expect(decideCheckoutReuse({ status: "complete", url: null })).toEqual({ action: "wait" });
+    expect(decideCheckoutReuse({ status: "complete", url: null })).toEqual({ action: "pending" });
     expect(decideCheckoutReuse({ status: "something-else", url: "https://checkout.stripe.com/c/pay/cs_1" })).toEqual({
       action: "wait",
     });

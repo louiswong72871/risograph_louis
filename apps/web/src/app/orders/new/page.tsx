@@ -4,9 +4,9 @@ import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { LoginForm } from "@/components/login-form";
 import { useMaterialPhotos, ReferencePhoto } from "@/components/material-photos";
 import { RisoDrop } from "@/components/riso-drop";
-import { MemberAuthForm } from "@/components/member-auth-form";
 import { useStudio } from "@/components/studio-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,6 @@ import { newGuestOwnerId } from "@/lib/guest-order";
 import { clearOrderDraft, loadOrderDraft, orderDraftHasChoices, saveOrderDraft, type OrderDraft } from "@/lib/order-draft";
 import { refreshBrowserSession } from "@/lib/refresh-browser-session";
 import {
-  CONFIGURATOR_SECTIONS,
   COPY_QUANTITIES,
   INK_COLOR_COUNTS,
   STANDARD_PAPER_MM,
@@ -40,18 +39,12 @@ import {
   canLeaveSpecPage,
   canSubmitOrder,
   isCopyQuantity,
-  isFulfillmentSectionComplete,
   isInkSectionComplete,
   isPaperSectionComplete,
   isQuantitySectionComplete,
   limitSelectedInks,
-  needsOrderDetailsSection,
-  nextConfiguratorSection,
   paperSizeForDimensions,
-  shouldAutoAdvanceSection,
-  toInkColorCount,
   toggleSelectedInk,
-  type ConfiguratorSectionId,
   type OrderArtworkInput,
   type OrderWizardDraft,
   type PaperChipSize,
@@ -159,10 +152,6 @@ function isOrderPaymentGuard(state: unknown) {
   return state.rsOrderPayment === true;
 }
 
-function prefersReducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 function filesFromDraft(artwork: OrderDraft["artwork"]): Partial<Record<InkColorId, File>> {
   const files: Partial<Record<InkColorId, File>> = {};
   for (const id of Object.keys(artwork)) {
@@ -182,9 +171,6 @@ export default function NewOrderPage() {
   const router = useRouter();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const guestOwnerId = useRef(newGuestOwnerId());
-  const currentSectionRef = useRef<ConfiguratorSectionId>("paper");
-  const completedRef = useRef<Partial<Record<ConfiguratorSectionId, boolean>>>({});
-  const [currentSection, setCurrentSection] = useState<ConfiguratorSectionId>("paper");
   const photos = useMaterialPhotos();
   const [paperSize, setPaperSize] = useState<OrderablePaperSize>("A4");
   const [customWidth, setCustomWidth] = useState(String(DEFAULT_PAPER.width));
@@ -227,12 +213,9 @@ export default function NewOrderPage() {
   const quote = quoteInput ? quoteOrder(quoteInput) : null;
   const quoteError = parsedQuote.ok ? null : parsedQuote.error;
   const paper = PAPER_OPTIONS.find((item) => item.size === paperSize);
-  const pickedColors = selectedColors.flatMap((id) => {
-    const color = INK_COLORS.find((item) => item.id === id);
-    return color ? [color] : [];
-  });
   const artworkSlots = artworkSlotsForColors(selectedColors);
-  const showDetails = needsOrderDetailsSection({ signedIn: Boolean(user), fulfillmentMethod });
+  const needsFulfillAddress = fulfillmentNeedsAddress(fulfillmentMethod);
+  const needsFulfillTime = fulfillmentNeedsCustomerTime(fulfillmentMethod);
   const mailSendOutIso = defaultFulfillAtOneWeek().toISOString();
   const parsedFulfillAt =
     fulfillmentMethod === "mail"
@@ -259,7 +242,13 @@ export default function NewOrderPage() {
   const specPage = canLeaveSpecPage(draft);
   const identityReady = !loading && Boolean(user);
   const fulfillmentChoice = parseFulfillmentChoice({ method: fulfillmentMethod, address: fulfillAddress });
-  const fulfillmentReady = fulfillmentChoice.ok && parsedFulfillAt.ok;
+  const submitBlockReason = !fulfillmentChoice.ok
+    ? fulfillmentChoice.error
+    : !parsedFulfillAt.ok
+      ? parsedFulfillAt.error
+      : !orderReady.ok
+        ? orderReady.error
+        : null;
   const paperComplete = isPaperSectionComplete(paperSize) || (paperSize === "custom" && parsedQuote.ok);
   const inksComplete = isInkSectionComplete(inkColorCount, selectedColors);
   const quantityComplete = isQuantitySectionComplete(copyQuantity);
@@ -566,10 +555,6 @@ export default function NewOrderPage() {
   }, [draftHydrated, paperSize, customWidth, customHeight, inkColorCount, selectedColors, copyQuantity, artworkFiles, fulfillmentMethod, editedFulfillAddress, fulfillAtLocal, phase]);
 
   useEffect(() => {
-    currentSectionRef.current = currentSection;
-  }, [currentSection]);
-
-  useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia("(min-width: 1024px)");
     const apply = () => {
@@ -584,65 +569,6 @@ export default function NewOrderPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    const desktop = window.matchMedia("(min-width: 1024px)");
-    const nodes = CONFIGURATOR_SECTIONS.map((section) => document.getElementById(`order-section-${section.id}`)).filter(
-      (node): node is HTMLElement => Boolean(node),
-    );
-    if (nodes.length === 0) return undefined;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0];
-        const id = visible?.target.getAttribute("data-order-section");
-        if (id && (CONFIGURATOR_SECTIONS as readonly { id: string }[]).some((section) => section.id === id)) {
-          setCurrentSection(id as ConfiguratorSectionId);
-        }
-      },
-      {
-        root: desktop.matches ? scroller : null,
-        threshold: [0.45, 0.7, 1],
-      },
-    );
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [showDetails, draftHydrated, phase]);
-
-  function scrollToSection(section: ConfiguratorSectionId) {
-    const node = document.getElementById(`order-section-${section}`);
-    if (!node) return;
-    const reduced = prefersReducedMotion();
-    const scroller = scrollerRef.current;
-    const desktop = window.matchMedia("(min-width: 1024px)").matches;
-    if (desktop && scroller) {
-      const top = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-      scroller.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
-      return;
-    }
-    node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-  }
-
-  function maybeAdvance(
-    section: ConfiguratorSectionId,
-    isComplete: boolean,
-    context?: { signedIn: boolean; fulfillmentMethod: FulfillmentMethod | null },
-  ) {
-    const should = shouldAutoAdvanceSection({
-      section,
-      currentSection: currentSectionRef.current,
-      wasComplete: Boolean(completedRef.current[section]),
-      isComplete,
-    });
-    completedRef.current[section] = isComplete;
-    if (!should) return;
-    const next = nextConfiguratorSection(section, context ?? { signedIn: Boolean(user), fulfillmentMethod });
-    if (!next) return;
-    scrollToSection(next);
-  }
-
   function choosePaper(size: PaperChipSize | "custom") {
     if (size === "custom") {
       setPaperSize(size);
@@ -655,7 +581,6 @@ export default function NewOrderPage() {
     setCustomWidth(String(mm.width));
     setCustomHeight(String(mm.height));
     setError(null);
-    maybeAdvance("paper", true);
   }
 
   function changeDimension(field: "width" | "height", value: string) {
@@ -678,7 +603,6 @@ export default function NewOrderPage() {
     const result = toggleSelectedInk(selectedColors, id, inkColorCount);
     setSelectedColors(result.selected);
     setColorMessage(result.error ?? null);
-    maybeAdvance("inks", isInkSectionComplete(inkColorCount, result.selected));
   }
 
   function chooseQuantity(quantity: number) {
@@ -700,24 +624,8 @@ export default function NewOrderPage() {
     if (!identityReady) return;
     setFulfillmentMethod(method);
     setError(null);
-    let nextLocal = fulfillAtLocal;
-    if (fulfillmentNeedsCustomerTime(method)) {
-      if (!nextLocal) {
-        nextLocal = hongKongDateTimeLocalDefault();
-        setFulfillAtLocal(nextLocal);
-      }
-    } else {
-      nextLocal = "";
-      setFulfillAtLocal("");
-    }
-    const parsed = fulfillmentNeedsCustomerTime(method) ? parseFulfillAt(nextLocal) : { ok: true as const, iso: "" };
-    maybeAdvance(
-      "fulfillment",
-      isFulfillmentSectionComplete(method, parsed.ok ? parsed.iso || nextLocal : nextLocal),
-      {
-        signedIn: Boolean(user),
-        fulfillmentMethod: method,
-      },
+    setFulfillAtLocal(
+      fulfillmentNeedsCustomerTime(method) ? fulfillAtLocal || hongKongDateTimeLocalDefault() : "",
     );
   }
 
@@ -726,10 +634,6 @@ export default function NewOrderPage() {
     setFulfillAtLocal(value);
     const parsed = parseFulfillAt(value);
     setError(parsed.ok || value === "" ? null : parsed.error);
-    maybeAdvance("fulfillment", isFulfillmentSectionComplete(fulfillmentMethod, parsed.ok ? parsed.iso : value), {
-      signedIn: Boolean(user),
-      fulfillmentMethod,
-    });
   }
 
   async function submitOrder() {
@@ -738,8 +642,8 @@ export default function NewOrderPage() {
       setError(loading ? "正在確認登入狀態，請再按一次。" : "請先登入或註冊。");
       return;
     }
-    if (!orderReady.ok) {
-      setError(orderReady.error);
+    if (submitBlockReason) {
+      setError(submitBlockReason);
       return;
     }
     submitInProgress.current = true;
@@ -811,7 +715,7 @@ export default function NewOrderPage() {
               返回修改規格
             </button>
             <p className="font-display mt-6 text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
-            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">訂購資料</h1>
+            <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
             {draftNotice ? <p role="status" className="mt-4 max-w-xl text-sm font-bold">{draftNotice}</p> : null}
             {error ? <p role="alert" className="mt-4 max-w-xl text-sm font-bold">{error}</p> : null}
             <div className="mt-8 grid max-w-xl gap-8">
@@ -820,7 +724,7 @@ export default function NewOrderPage() {
                 <p className="text-sm leading-7">已登入 {user.displayName} · {user.email}</p>
               ) : null}
               {!loading && !user ? (
-                <MemberAuthForm inline returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
+                <LoginForm returnTo="/orders/new" beforeExternalAuth={persistDraftNow} />
               ) : null}
               {identityReady && !artworkUnlocked ? <p role="alert">請返回修改規格。</p> : null}
               {artworkUnlocked ? (
@@ -856,47 +760,44 @@ export default function NewOrderPage() {
                   })}
                   {fulfillmentMethod === "pickup" ? <p className="text-sm">{PICKUP_EXAMPLE_ADDRESS}</p> : null}
                   {fulfillmentMethod === "mail" ? <p className="text-sm">郵寄不需選時間；寄出時間會自動定為下單後一星期。</p> : null}
-                  {fulfillmentNeedsAddress(fulfillmentMethod) ? (
-                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
-                      {fulfillmentMethod === "mail" ? "郵寄地址" : "面交地址"}
-                      <Input
-                        id="fulfill-address"
-                        value={fulfillAddress}
-                        onChange={(event) => setEditedFulfillAddress(event.target.value)}
-                      />
-                    </label>
-                  ) : null}
-                  {fulfillmentNeedsCustomerTime(fulfillmentMethod) ? (
-                    <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-at-pay">
-                      交收時間
-                      <Input
-                        id="fulfill-at-pay"
-                        type="datetime-local"
-                        required
-                        min={hongKongDateTimeLocalMin()}
-                        value={fulfillAtLocal}
-                        onChange={(event) => changeFulfillAt(event.target.value)}
-                      />
-                    </label>
-                  ) : null}
+                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-address">
+                    {fulfillmentMethod === "mail" ? "郵寄地址" : fulfillmentMethod === "meetup" ? "面交地址" : "交收地址"}
+                    <Input
+                      id="fulfill-address"
+                      disabled={!needsFulfillAddress}
+                      value={needsFulfillAddress ? fulfillAddress : ""}
+                      onChange={(event) => setEditedFulfillAddress(event.target.value)}
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm font-black" htmlFor="fulfill-at-pay">
+                    交收時間
+                    <Input
+                      id="fulfill-at-pay"
+                      type="datetime-local"
+                      disabled={!needsFulfillTime}
+                      required={needsFulfillTime}
+                      min={hongKongDateTimeLocalMin()}
+                      value={needsFulfillTime ? fulfillAtLocal : ""}
+                      onChange={(event) => changeFulfillAt(event.target.value)}
+                    />
+                  </label>
                 </div>
-              <LockedBlock locked={!identityReady || !fulfillmentReady}>
                 <div className="grid gap-3 border-t border-foreground pt-5">
                   <h2 className="text-lg font-black">確認下單</h2>
-                  {identityReady && fulfillmentReady && !orderReady.ok && !error ? (
-                    <p className="text-sm font-bold">{orderReady.error}</p>
-                  ) : null}
                   <Button
                     type="button"
                     size="lg"
                     className="w-full rounded-none"
-                    disabled={submitting || !identityReady || !fulfillmentReady}
+                    disabled={submitting || Boolean(submitBlockReason)}
+                    aria-describedby={submitBlockReason ? "order-submit-reason" : undefined}
                     onClick={() => void submitOrder()}
                   >
                     {submitting ? "送出中…" : createdOrderId ? "查看已建立的訂單" : "建立訂單"}
                   </Button>
+                  {submitBlockReason ? (
+                    <p id="order-submit-reason" role="status" className="text-sm font-bold">{submitBlockReason}</p>
+                  ) : null}
                 </div>
-              </LockedBlock>
               </>
               ) : null}
             </div>
@@ -905,9 +806,7 @@ export default function NewOrderPage() {
         {phase === "specs" ? (
         <>
         <section
-          id="order-section-paper"
-          data-order-section="paper"
-          className="order-config-section order-config-paper page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10"
         >
           <p className="font-display text-sm tracking-[0.24em] uppercase">{STUDIO_EN}</p>
           <h1 className="misregister-lg mt-3 text-5xl font-black leading-[0.9] md:text-6xl">建立印單</h1>
@@ -974,9 +873,7 @@ export default function NewOrderPage() {
         </section>
 
         <section
-          id="order-section-inks"
-          data-order-section="inks"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10"
         >
           <SectionHeading title="墨色。選擇專色。" />
           <LockedBlock locked={!inksUnlocked}>
@@ -1002,31 +899,27 @@ export default function NewOrderPage() {
               const selected = selectedColors.includes(color.id);
               return (
                 <RisoDrop key={color.id} active={selected}>
-                  <span className={selected ? "block bg-white p-2" : "block"}>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      aria-label={`${color.classic} ${color.name} ${color.hex}`}
-                      onClick={() => toggleColor(color.id)}
-                      className="relative aspect-square min-h-[7rem] w-full text-center text-lg font-black"
-                      style={{ backgroundColor: color.hex, color: color.label }}
-                    >
-                      <ReferencePhoto photo={photos[color.id]} />
-                      <span className="relative">{color.name}</span>
-                    </button>
-                  </span>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={`${color.name} ${color.classic} ${color.hex}`}
+                    onClick={() => toggleColor(color.id)}
+                    className={`relative aspect-square min-h-[7rem] w-full p-2 text-center text-lg font-black ${selected ? "ring-4 ring-white ring-inset" : ""}`}
+                    style={{ backgroundColor: color.hex, color: color.label }}
+                  >
+                    <ReferencePhoto photo={photos[color.id]} />
+                    <span>{color.name}{selected ? <span aria-hidden="true"> ✓</span> : null}</span>
+                  </button>
                 </RisoDrop>
               );
             })}
           </div>
-          {colorMessage ? <p className="mt-3 text-sm font-black">{colorMessage}</p> : null}
+          {colorMessage ? <p role="status" className="mt-3 text-sm font-black">{colorMessage}</p> : null}
           </LockedBlock>
         </section>
 
         <section
-          id="order-section-quantity"
-          data-order-section="quantity"
-          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10 lg:h-full lg:min-h-full lg:snap-start lg:snap-always"
+          className="order-config-section page-pad flex min-h-[calc(100dvh-var(--site-header,0px))] flex-col justify-center py-10"
         >
           <SectionHeading title="印量。選擇張數。" />
           <div role="status" aria-atomic="true" className="mb-5 text-sm font-bold">
@@ -1079,34 +972,36 @@ export default function NewOrderPage() {
         ) : null}
       </div>
 
-      {phase === "account" ? (
-      <aside hidden={!draftHydrated} className="bg-secondary text-secondary-foreground lg:flex lg:h-full lg:w-[22rem] lg:shrink-0 lg:flex-col lg:overflow-y-auto">
+      {draftHydrated ? (
+      <aside aria-labelledby="order-summary-title" className="bg-secondary text-secondary-foreground lg:h-full lg:w-[22rem] lg:shrink-0 lg:overflow-y-auto">
         <div className="grid gap-6 px-6 py-8">
-          <h2 className="text-2xl font-black">印單</h2>
+          <h2 id="order-summary-title" className="text-2xl font-black">印單</h2>
           <dl className="grid gap-5">
-            {paperLabel ? <SummaryRow label="紙張" value={paperLabel} /> : null}
-            {pickedColors.length > 0 ? (
+            <SummaryRow label="紙張" value={paperLabel} emptyLabel="未選擇" />
             <div className="grid gap-2 border-t border-white/35 pt-4">
               <dt className="text-xs font-black tracking-[0.16em]">墨色</dt>
-              <dd className="flex flex-wrap gap-2">
-                {pickedColors.map((color) => (
-                  <span
-                    key={color.id}
-                    className="inline-flex items-center px-2 py-1 text-xs font-black"
-                    style={{
-                      backgroundColor: color.hex,
-                      color: color.label,
-                      boxShadow: "inset 0 0 0 2px #ffffff",
-                    }}
-                  >
-                    {color.name}
-                  </span>
-                ))}
+              <dd className="grid gap-2">
+                <span className="text-base font-black">已選 {selectedColors.length}／{inkColorCount} 色</span>
+                <ul className="grid grid-cols-4 gap-1.5">
+                  {INK_COLORS.map((color) => {
+                    const selected = selectedColors.includes(color.id);
+                    return (
+                      <li
+                        key={color.id}
+                        className={`px-1 py-1.5 text-center text-xs font-black ${selected ? "ring-2 ring-white ring-inset" : "opacity-75"}`}
+                        style={{ backgroundColor: color.hex, color: color.label }}
+                      >
+                        {color.name}
+                        <span className="sr-only">{selected ? "，已選" : "，未選"}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </dd>
             </div>
-            ) : null}
             <SummaryRow label="印量" value={`${copyQuantity} 張`} />
-            {artworkSummary ? <SummaryRow label="稿件" value={artworkSummary} /> : null}
+            <SummaryRow label="稿件" value={artworkSummary} emptyLabel="未選檔" />
+            <SummaryRow label="交收" value={fulfillmentMethod ? fulfillmentMethodLabel(fulfillmentMethod) : ""} emptyLabel="未選擇" />
           </dl>
           {quoteError ? <p className="text-sm font-black">{quoteError}</p> : null}
           {quote && quoteInput ? (
@@ -1200,11 +1095,9 @@ function optionFace(selected: boolean) {
 
 function LockedBlock({ locked, children }: { locked: boolean; children: ReactNode }) {
   return (
-    <div className={locked ? "cursor-not-allowed" : undefined}>
-      <div aria-disabled={locked || undefined} inert={locked ? true : undefined}>
-        {children}
-      </div>
-    </div>
+    <fieldset disabled={locked} className="min-w-0 disabled:cursor-not-allowed disabled:opacity-75">
+      {children}
+    </fieldset>
   );
 }
 
@@ -1216,11 +1109,11 @@ function SectionHeading({ title }: { title: string }) {
   );
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function SummaryRow({ label, value, emptyLabel }: { label: string; value: string; emptyLabel?: string }) {
   return (
     <div className="grid gap-1 border-t border-white/35 pt-4">
       <dt className="text-xs font-black tracking-[0.16em]">{label}</dt>
-      <dd className="text-base font-black">{value}</dd>
+      <dd className={value ? "text-base font-black" : "text-sm text-secondary-foreground/75"}>{value || emptyLabel}</dd>
     </div>
   );
 }

@@ -10,7 +10,7 @@ export function shouldPollPayment(input: {
 }): boolean {
   return (
     input.checkout === "success" &&
-    input.paymentStatus === "unpaid" &&
+    (input.paymentStatus === "unpaid" || input.paymentStatus === "awaiting_payme") &&
     input.elapsedMs < PAYMENT_POLL_LIMIT_MS
   );
 }

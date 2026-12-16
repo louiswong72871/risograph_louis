@@ -9,7 +9,7 @@ import {
   parseAdminPaymentFilter,
 } from "@/lib/admin-orders";
 import { requireAdmin } from "@/lib/auth";
-import { reviewPaymePayment, updateOrder } from "@/lib/orders-service";
+import { advanceOrderProgress, reviewPaymePayment, updateOrder } from "@/lib/orders-service";
 import type { OrderRepository } from "@/lib/orders-repo";
 import { isRealizedPayment } from "@/lib/profit";
 import { DEMO_USERS, type Order, type OrderPatch, type OrderUpdateCondition } from "@/lib/types";
@@ -65,6 +65,7 @@ function memoryRepo(seed: Order | null): { repo: OrderRepository; patches: Order
     async update(id, patch, condition?: OrderUpdateCondition) {
       if (!current || current.id !== id) return null;
       if (condition?.paymentStatus !== undefined && current.paymentStatus !== condition.paymentStatus) return null;
+      if (condition?.status !== undefined && current.status !== condition.status) return null;
       if (condition?.paymentProofObjectKey !== undefined
         && (current.paymentProofObjectKey ?? null) !== condition.paymentProofObjectKey) return null;
       patches.push({ ...patch });
@@ -111,18 +112,16 @@ describe("order contact email", () => {
     expect(response.status).toBe(status);
   });
 
-  it("updates only the contact email of a paid order", async () => {
+  it("keeps contact information read-only on a paid order", async () => {
     const order = baseOrder({
       paymentStatus: "paid",
       status: "printing",
       stripeSessionId: "cs_test_existing",
     });
     const { repo, patches } = memoryRepo(order);
-    expect(await updateOrder(order.id, { contactEmail: "  UPDATED@example.com " }, repo)).toMatchObject({
-      ok: true,
-      data: { order: { ...order, updatedAt: "2026-11-29T12:00:00.000Z", contactEmail: "updated@example.com" } },
-    });
-    expect(patches).toEqual([{ contactEmail: "updated@example.com" }]);
+    expect(await advanceOrderProgress(order.id, { contactEmail: "updated@example.com" }, repo)).toMatchObject({ status: 400 });
+    expect(await repo.get(order.id)).toEqual(order);
+    expect(patches).toEqual([]);
   });
 
   it("rejects invalid addresses and attempts to change payment through the contact form", async () => {
@@ -131,6 +130,22 @@ describe("order contact email", () => {
     expect(await updateOrder(orderId, { contactEmail: "updated@example.com", paymentStatus: "paid" }, repo))
       .toMatchObject({ status: 400 });
     expect(patches).toEqual([]);
+  });
+});
+
+describe("advanceOrderProgress", () => {
+  it("requires payment and advances paid orders one step at a time", async () => {
+    const awaiting = memoryRepo(baseOrder());
+    await expect(advanceOrderProgress(orderId, { status: "printing" }, awaiting.repo)).resolves.toMatchObject({ status: 409 });
+    const paid = memoryRepo(baseOrder({ paymentStatus: "paid" }));
+    await expect(advanceOrderProgress(orderId, { status: "completed" }, paid.repo)).resolves.toMatchObject({ status: 409 });
+    const results = await Promise.all([
+      advanceOrderProgress(orderId, { status: "printing" }, paid.repo),
+      advanceOrderProgress(orderId, { status: "printing" }, paid.repo),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    await expect(advanceOrderProgress(orderId, { status: "completed" }, paid.repo)).resolves.toMatchObject({ ok: true });
+    expect(paid.patches).toEqual([{ status: "printing" }, { status: "completed" }]);
   });
 });
 

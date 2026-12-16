@@ -33,6 +33,8 @@ export function UnpaidOrderActions({ order, access, onUpdated }: Props) {
   const [method, setMethod] = useState<FulfillmentMethod | null>(order.fulfillmentMethod ?? null);
   const [address, setAddress] = useState(order.fulfillAddress ?? "");
   const [fulfillAtLocal, setFulfillAtLocal] = useState(defaultEditFulfillAtLocal(order));
+  const needsAddress = fulfillmentNeedsAddress(method);
+  const needsTime = fulfillmentNeedsCustomerTime(method);
 
   const minLocal = useMemo(
     () => hongKongDateTimeLocalMin(new Date(order.createdAt)),
@@ -171,31 +173,31 @@ export function UnpaidOrderActions({ order, access, onUpdated }: Props) {
               。
             </p>
           ) : null}
-          {fulfillmentNeedsAddress(method) ? (
-            <label className="grid gap-2 text-sm font-black" htmlFor="edit-fulfill-address">
-              {method === "mail" ? "郵寄地址" : "面交地址"}
-              <Input
-                id="edit-fulfill-address"
-                value={address}
-                onChange={(event) => setAddress(event.target.value)}
-              />
-            </label>
-          ) : null}
-          {fulfillmentNeedsCustomerTime(method) ? (
-            <label className="grid gap-2 text-sm font-black" htmlFor="edit-fulfill-at">
-              交收時間
-              <Input
-                id="edit-fulfill-at"
-                type="datetime-local"
-                min={minLocal}
-                value={fulfillAtLocal}
-                onChange={(event) => setFulfillAtLocal(event.target.value)}
-              />
+          <label className="grid gap-2 text-sm font-black" htmlFor="edit-fulfill-address">
+            {method === "mail" ? "郵寄地址" : method === "meetup" ? "面交地址" : "交收地址"}
+            <Input
+              id="edit-fulfill-address"
+              disabled={!needsAddress}
+              value={needsAddress ? address : ""}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </label>
+          <label className="grid gap-2 text-sm font-black" htmlFor="edit-fulfill-at">
+            交收時間
+            <Input
+              id="edit-fulfill-at"
+              type="datetime-local"
+              disabled={!needsTime}
+              min={minLocal}
+              value={needsTime ? fulfillAtLocal : ""}
+              onChange={(event) => setFulfillAtLocal(event.target.value)}
+            />
+            {needsTime ? (
               <span className="font-medium text-muted-foreground">
                 最早可選原下單時間後 5 個工作天；不能選已過去的時間。
               </span>
-            </label>
-          ) : null}
+            ) : null}
+          </label>
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={busy !== null} onClick={() => void saveFulfillment()}>
               {busy === "save" ? "儲存中…" : "儲存交收"}

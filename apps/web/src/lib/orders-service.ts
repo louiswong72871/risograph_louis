@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ALL_TIME, countByPrintStatus, selectSummaryOrders, type SummaryFilter } from "@/lib/admin-summary";
 import { decideCheckoutReuse } from "@/lib/checkout-reuse";
+import { nextOrderProgress } from "@/lib/order-progress";
 import { parseInkColorIds } from "@/lib/ink-colors";
 import { contentPathForPlate, inkPlatesFromColors, parseOrderArtwork, plateForColor } from "@/lib/order-plates";
 import { deductInkForOrder, listInkInventory, type InkDeductionResult } from "@/lib/ink-inventory-store";
@@ -13,7 +14,6 @@ import {
 } from "@/lib/paper-inventory-store";
 import type { PaperAllocationView, PaperStockView } from "@/lib/paper-inventory";
 import { integrationStatus } from "@/lib/env";
-import { isDeliverableMailbox } from "@/lib/gmail-mail";
 import { getOrderRepository, type OrderRepository } from "@/lib/orders-repo";
 import { notifyOrderEvent, type OrderEventPayload } from "@/lib/n8n";
 import { sendOrderReceivedNotice, sendPaymentFinishedNotice } from "@/lib/shop-notices";
@@ -293,12 +293,13 @@ type CheckoutStartData = {
   demo: boolean;
   url: string | null;
   openUrl: string | null;
+  paymentPending?: boolean;
   order: Order;
 };
 
 function checkoutStartData(
   order: Order,
-  fields: { demo: boolean; url: string | null; openUrl?: string | null },
+  fields: { demo: boolean; url: string | null; openUrl?: string | null; paymentPending?: boolean },
 ): ServiceOk<CheckoutStartData> {
   return {
     ok: true,
@@ -306,6 +307,7 @@ function checkoutStartData(
       demo: fields.demo,
       url: fields.url,
       openUrl: fields.openUrl ?? customerOpenableCheckoutUrl(fields.url),
+      ...(fields.paymentPending ? { paymentPending: true } : {}),
       order,
     },
   };
@@ -405,6 +407,8 @@ async function startStripeCheckout(
     switch (decision.action) {
       case "reuse":
         return checkoutStartData(order, { demo: false, url: decision.url });
+      case "pending":
+        return checkoutStartData(order, { demo: false, url: null, paymentPending: true });
       case "wait":
         return checkoutStartData(order, { demo: false, url: null, openUrl: null });
       case "create":
@@ -464,12 +468,7 @@ export async function updateOrder(
     return fail(400, "不能從這個接口改付款狀態。");
   }
   if ("contactEmail" in record) {
-    if (Object.keys(record).length !== 1) return fail(400, "請單獨更新訂單聯絡電郵。");
-    const email = typeof record.contactEmail === "string" ? record.contactEmail.trim().toLowerCase() : "";
-    if (email.length > 200 || !isDeliverableMailbox(email)) return fail(400, "請輸入有效的聯絡電郵。");
-    const order = await repo.update(orderId, { contactEmail: email });
-    if (!order) return fail(404, "找不到這張訂單。");
-    return { ok: true, data: { order, inkDeduction: null, paperDeduction: null, paperAllocation: null } };
+    return fail(400, "訂單聯絡資料為唯讀。");
   }
   const current = await repo.get(orderId);
   if (!current) return fail(404, "找不到這張訂單。");
@@ -551,6 +550,29 @@ export async function updateOrder(
   }
   const paperAllocation = assigned.data.allocation ?? (await getPaperAllocation(withCosts.id));
   return { ok: true, data: { order: withCosts, inkDeduction, paperDeduction, paperAllocation } };
+}
+
+export async function advanceOrderProgress(
+  orderId: string,
+  body: unknown,
+  repo: OrderRepository = getOrderRepository(),
+): Promise<ServiceOk<{ order: Order }> | ServiceError> {
+  const record = asRecord(body);
+  const status = parsePrintStatus(record?.status);
+  if (!record || Object.keys(record).length !== 1 || !status) {
+    return fail(400, "只能提交下一個訂單進度。");
+  }
+  const current = await repo.get(orderId);
+  if (!current) return fail(404, "找不到這張訂單。");
+  if (nextOrderProgress(current) !== status) return fail(409, "請按順序更新訂單進度。");
+
+  const order = await repo.update(orderId, { status }, {
+    status: current.status,
+    paymentStatus: current.paymentStatus,
+  });
+  if (!order) return fail(409, "訂單已更新，請重新整理後查看。");
+  await notifyOrderEvent(eventPayload("order.status_changed", order, `status:${order.id}:${order.status}:${order.updatedAt}`));
+  return { ok: true, data: { order } };
 }
 
 export async function reviewPaymePayment(

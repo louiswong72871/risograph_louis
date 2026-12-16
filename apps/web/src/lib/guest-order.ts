@@ -138,6 +138,17 @@ export function toClientOrder(order: Order): Order {
   return rest;
 }
 
+export function toCustomerOrder(order: Order) {
+  const customerOrder: Omit<Order, "inkCostCents" | "paperCostCents" | "otherCostCents"> &
+    Partial<Pick<Order, "inkCostCents" | "paperCostCents" | "otherCostCents">> = toClientOrder(order);
+  delete customerOrder.inkCostCents;
+  delete customerOrder.paperCostCents;
+  delete customerOrder.otherCostCents;
+  delete customerOrder.inkCostSource;
+  delete customerOrder.paperCostSource;
+  return customerOrder;
+}
+
 export function readGuestOrderToken(input: {
   header?: string | null;
   cookie?: string | null;

@@ -94,7 +94,7 @@ export type OrderPatch = {
   paymentProofFileName?: string | null;
 };
 
-export type OrderUpdateCondition = Partial<Pick<Order, "paymentStatus" | "paymentProofObjectKey">>;
+export type OrderUpdateCondition = Partial<Pick<Order, "status" | "paymentStatus" | "paymentProofObjectKey">>;
 
 export type Profile = {
   id: string;

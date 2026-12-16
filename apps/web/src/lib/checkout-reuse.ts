@@ -1,6 +1,10 @@
 export type CheckoutSessionState = "open" | "complete" | "expired" | "unknown";
 
-export type CheckoutReuseDecision = { action: "reuse"; url: string } | { action: "create" } | { action: "wait" };
+export type CheckoutReuseDecision =
+  | { action: "reuse"; url: string }
+  | { action: "create" }
+  | { action: "pending" }
+  | { action: "wait" };
 
 export function checkoutSessionState(status: string | null): CheckoutSessionState {
   switch (status) {
@@ -22,6 +26,7 @@ export function decideCheckoutReuse(session: { status: string | null; url: strin
     case "expired":
       return { action: "create" };
     case "complete":
+      return { action: "pending" };
     case "unknown":
       return { action: "wait" };
     default: {

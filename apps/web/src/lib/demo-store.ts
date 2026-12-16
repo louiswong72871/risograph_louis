@@ -94,6 +94,7 @@ export class DemoOrderRepository {
       const order = this.db.orders.find((item) => item.id === id);
       if (!order) return null;
       if (condition?.paymentStatus !== undefined && order.paymentStatus !== condition.paymentStatus) return null;
+      if (condition?.status !== undefined && order.status !== condition.status) return null;
       if (condition?.paymentProofObjectKey !== undefined && (order.paymentProofObjectKey ?? null) !== condition.paymentProofObjectKey) return null;
       if (patch.paymentProofObjectKey && order.paymentStatus !== "unpaid" && order.paymentStatus !== "awaiting_payme") return null;
       Object.assign(order, patch, { updatedAt: new Date().toISOString() });

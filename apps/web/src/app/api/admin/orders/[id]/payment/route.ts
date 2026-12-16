@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { json } from "@/lib/http";
 import { reviewPaymePayment } from "@/lib/orders-service";
-import { grossProfitCents } from "@/lib/profit";
+import { toClientOrder } from "@/lib/guest-order";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -16,7 +16,7 @@ export async function PATCH(request: NextRequest, context: Context) {
     const result = await reviewPaymePayment(id, body);
     if (!result.ok) return json({ error: result.error }, result.status, request);
     return json(
-      { order: result.data.order, grossProfitCents: grossProfitCents(result.data.order) },
+      { order: toClientOrder(result.data.order) },
       200,
       request,
     );

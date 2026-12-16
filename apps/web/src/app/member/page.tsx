@@ -147,7 +147,7 @@ export default function MemberPage() {
       <div className="flex items-end justify-between gap-3">
         <h2 className="text-xl font-black">訂單</h2>
         <Button asChild>
-          <Link href="/orders/new">新印單</Link>
+          <Link href="/orders/new">建立印單</Link>
         </Button>
       </div>
       {error ? <p className="font-bold text-destructive">{error}</p> : null}

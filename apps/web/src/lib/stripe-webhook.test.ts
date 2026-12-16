@@ -132,6 +132,16 @@ it("resumes the same order and confirms it once through the signed webhook route
     expect(stubs.createSession).toHaveBeenCalledTimes(1);
     expect(stubs.retrieveSession).toHaveBeenCalledWith("cs_test_acceptance");
 
+    stubs.retrieveSession.mockResolvedValue({ status: "complete", url: null });
+    const confirming = await checkout(post("/api/checkout", { orderId: order.id, method: "stripe" }));
+    expect(confirming.status).toBe(200);
+    expect(await confirming.json()).toMatchObject({
+      url: null,
+      paymentPending: true,
+      order: { paymentStatus: "unpaid" },
+    });
+    expect(stubs.createSession).toHaveBeenCalledTimes(1);
+
     const payload = {
       id: "evt_test_acceptance", type: "checkout.session.completed",
       data: { object: {
@@ -149,7 +159,12 @@ it("resumes the same order and confirms it once through the signed webhook route
 
     const detail = await readOrder(new NextRequest(site + `/api/orders/${order.id}`), { params: Promise.resolve({ id: order.id }) });
     expect(detail.status).toBe(200);
-    expect(await detail.json()).toMatchObject({ order: { id: order.id, paymentStatus: "paid" } });
+    const detailPayload = await detail.json();
+    expect(detailPayload).toMatchObject({ order: { id: order.id, paymentStatus: "paid" } });
+    expect(detailPayload).not.toHaveProperty("grossProfitCents");
+    expect(detailPayload.order).not.toHaveProperty("inkCostCents");
+    expect(detailPayload.order).not.toHaveProperty("paperCostCents");
+    expect(detailPayload.order).not.toHaveProperty("otherCostCents");
   } finally {
     await rm(path.join(folder, "orders.json"), { force: true });
     await rmdir(folder);

@@ -1,6 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Link, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { formatHongKongDateTime } from "../../../../web/src/lib/fulfill-time";
+import { formatOrderRef } from "../../../../web/src/lib/order-ref";
 import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useRef, useState } from "react";
@@ -20,7 +21,6 @@ import {
   paperSizeLabel,
   paymentNote,
   paymentStatusLabel,
-  statusLabel,
   type CheckoutMethod,
   type CheckoutResponse,
   type Order,
@@ -244,9 +244,8 @@ function OrderDetails({ id }: { id?: string }) {
       {order ? (
         <View style={styles.card}>
           <Text style={styles.title}>{orderFileName(order.fileName)}</Text>
-          <Text style={styles.status}>
-            {statusLabel(order.status)} · {paymentStatusLabel(order.paymentStatus)}
-          </Text>
+          {order.orderSeq ? <Text>訂單編號 {formatOrderRef(order.orderSeq)}</Text> : null}
+          <OrderProgress order={order} />
           {waitingForPayment ? <Text style={styles.status}>正在等待入帳</Text> : null}
           <Text>
             {paperSizeLabel(order)} · {inkColorNames(order.inkColorIds, order.inkColorCount)} · {order.copyQuantity} 張
@@ -260,6 +259,8 @@ function OrderDetails({ id }: { id?: string }) {
           {order.fulfillAt && <Text>{order.fulfillmentMethod === "mail" ? "預計寄出 " : "交收時間 "}{formatHongKongDateTime(order.fulfillAt)}</Text>}
           <InkSwatches colorIds={order.inkColorIds} />
           <Text>應付 {formatHkd(order.revenueCents)}</Text>
+          {(order.contactEmail ?? order.customerEmail) ? <Text>訂單聯絡電郵 {order.contactEmail ?? order.customerEmail}</Text> : null}
+          <Text style={styles.note}>如需補稿，請回覆訂單確認信並附上訂單編號。</Text>
           <Text style={styles.note}>{paymentNote(order.paymentStatus)}</Text>
           {canPay ? (
             <View style={styles.actions}>
@@ -336,6 +337,25 @@ function InkSwatches({ colorIds }: { colorIds: string[] | undefined }) {
           <Text style={[styles.swatchText, { color: color.label }]}>{color.name}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+function OrderProgress({ order }: { order: Order }) {
+  const labels = ["已建立", "已付款", "已列印", "已完成"];
+  const paid = order.paymentStatus === "paid" || order.paymentStatus === "demo";
+  const stage = !paid ? 0 : order.status === "completed" ? 3 : order.status === "printing" ? 2 : 1;
+  const cancelled = order.paymentStatus === "cancelled";
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.status}>{cancelled ? "已取消" : labels[stage]}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {labels.map((label, index) => (
+          <Text key={label} style={index <= stage ? styles.status : styles.note}>
+            {index < stage ? "✓" : index + 1} {label}
+          </Text>
+        ))}
+      </View>
     </View>
   );
 }

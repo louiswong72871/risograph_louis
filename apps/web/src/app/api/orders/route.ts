@@ -1,15 +1,15 @@
 import type { NextRequest } from "next/server";
 
 import { getActor, requireActor } from "@/lib/auth";
-import { guestOrderCookie } from "@/lib/guest-order";
+import { guestOrderCookie, toCustomerOrder } from "@/lib/guest-order";
 import { appendSetCookie, json } from "@/lib/http";
 import { getOrderRepository } from "@/lib/orders-repo";
-import { createOrder, toClientOrder } from "@/lib/orders-service";
+import { createOrder } from "@/lib/orders-service";
 
 export async function GET(request: NextRequest) {
   const auth = await requireActor(request);
   if ("response" in auth) return auth.response;
-  const orders = (await getOrderRepository().listForUser(auth.actor.id)).map(toClientOrder);
+  const orders = (await getOrderRepository().listForUser(auth.actor.id)).map(toCustomerOrder);
   return json({ orders }, 200, request);
 }
 
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = await createOrder(actor, body);
     if (!result.ok) return json({ error: result.error, code: result.code, colorId: result.colorId }, result.status, request);
-    const payload = { order: toClientOrder(result.data.order), guestAccessToken: result.data.guestAccessToken };
+    const payload = { order: toCustomerOrder(result.data.order), guestAccessToken: result.data.guestAccessToken };
     const response = json(payload, 201, request);
     if (result.data.guestAccessToken) {
       return appendSetCookie(

@@ -57,17 +57,10 @@ export function OrderInkPlates({
               {plateLabel(plate)}
             </span>
             <span>{name ? name : "尚未附上此色稿件"}</span>
-            {showDownloads && path && downloadHref ? (
-              <span className="flex flex-wrap gap-2">
-                <Button asChild variant="outline" size="sm">
-                  <a href={path} target="_blank" rel="noopener noreferrer">
-                    查看
-                  </a>
-                </Button>
+            {showDownloads && downloadHref ? (
                 <Button asChild variant="outline" size="sm">
                   <a href={downloadHref}>下載</a>
                 </Button>
-              </span>
             ) : null}
           </li>
         );

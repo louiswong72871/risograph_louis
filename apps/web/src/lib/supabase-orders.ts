@@ -157,6 +157,7 @@ export class SupabaseOrderRepository {
     if (patch.paymentProofFileName !== undefined) row.payment_proof_file_name = patch.paymentProofFileName;
     const query = serviceClient().from("rs_orders").update(row).eq("id", id);
     if (condition?.paymentStatus !== undefined) query.eq("payment_status", condition.paymentStatus);
+    if (condition?.status !== undefined) query.eq("status", condition.status);
     if (condition?.paymentProofObjectKey === null) query.is("payment_proof_object_key", null);
     else if (condition?.paymentProofObjectKey !== undefined) {
       query.eq("payment_proof_object_key", condition.paymentProofObjectKey);
